@@ -1,4 +1,6 @@
 export * from './types';
+export * from './locales';
+export * from './i18n';
 export * from './i18n/translations';
 export * from './components/navigation/MobileHeader';
 export * from './components/navigation/MobileBottomNav';

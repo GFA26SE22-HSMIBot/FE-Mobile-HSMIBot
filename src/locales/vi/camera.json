@@ -1,0 +1,12 @@
+{
+  "title": "Màn Hình Camera Trực Tiếp",
+  "liveStream": "Camera Trực Tiếp",
+  "streamQuality": "4K AI Live Stream",
+  "ptzControl": "Điều Khiển Góc Quay PTZ",
+  "snapshot": "Chụp Ảnh",
+  "record": "Ghi Hình",
+  "nightVision": "Hồng Ngoại Ban Đêm",
+  "twoWayAudio": "Đàm Thoại 2 Chiều",
+  "motionTracking": "Bám Theo Chuyển Động",
+  "fullscreen": "Toàn Màn Hình"
+}

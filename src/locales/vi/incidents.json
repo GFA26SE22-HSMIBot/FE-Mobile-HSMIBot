@@ -1,0 +1,14 @@
+{
+  "title": "Nhật Ký Sự Cố & Cảnh Báo",
+  "allIncidents": "Tất Cả Sự Cố",
+  "securityAlerts": "Cảnh Báo An Ninh",
+  "fireAlerts": "Cảnh Báo Cháy & Khói",
+  "systemAlerts": "Cảnh Báo Hệ Thống",
+  "resolved": "Đã xử lý",
+  "unresolved": "Chưa xử lý",
+  "markResolved": "Đánh dấu đã xử lý",
+  "severityCritical": "Khẩn cấp",
+  "severityWarning": "Cảnh báo",
+  "severityInfo": "Thông tin",
+  "emptyLog": "Không có sự cố an ninh nào được ghi nhận."
+}

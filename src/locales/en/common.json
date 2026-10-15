@@ -1,0 +1,45 @@
+{
+  "appName": "HSMIBot Mobile",
+  "appSubtitle": "SMART BUTLER & SECURITY ROBOT SYSTEM",
+  "tabs": {
+    "home": "Home",
+    "camera": "Camera",
+    "map": "Map",
+    "incidents": "Log",
+    "settings": "Settings"
+  },
+  "status": {
+    "online": "ONLINE • 24ms",
+    "offline": "OFFLINE",
+    "patrolling": "Patrolling",
+    "idle": "Idle",
+    "charging": "Charging",
+    "activeStatus": "Active Now"
+  },
+  "roles": {
+    "admin": "HOMEOWNER (ADMIN)",
+    "adminShort": "Homeowner (Admin)",
+    "member": "MEMBER (FAMILY)",
+    "memberShort": "Family Member"
+  },
+  "buttons": {
+    "confirm": "Confirm",
+    "cancel": "Cancel",
+    "save": "Save Changes",
+    "back": "Back",
+    "close": "Close",
+    "view": "View",
+    "delete": "Delete",
+    "add": "Add New"
+  },
+  "modals": {
+    "confirmLanguageTitle": "Confirm Language Switch",
+    "confirmLanguageMsgToEn": "Do you want to switch the application interface to English?",
+    "confirmLanguageMsgToVi": "Do you want to switch the application interface to Vietnamese (Tiếng Việt)?"
+  },
+  "underDev": {
+    "badge": "🚧 FEATURE UNDER DEVELOPMENT",
+    "title": "Feature Under Development",
+    "description": "This screen is configured with React Native + Expo production structure. Additional details can be implemented in subsequent phases."
+  }
+}

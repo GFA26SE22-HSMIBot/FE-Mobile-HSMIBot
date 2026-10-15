@@ -1,0 +1,45 @@
+{
+  "appName": "HSMIBot Mobile",
+  "appSubtitle": "HỆ THỐNG ROBOT QUẢN GIA THÔNG MINH",
+  "tabs": {
+    "home": "Trang chủ",
+    "camera": "Camera",
+    "map": "Bản đồ",
+    "incidents": "Nhật ký",
+    "settings": "Cài đặt"
+  },
+  "status": {
+    "online": "ONLINE • 24ms",
+    "offline": "OFFLINE",
+    "patrolling": "Đang tuần tra",
+    "idle": "Nghỉ ngơi",
+    "charging": "Đang sạc",
+    "activeStatus": "Đang hoạt động"
+  },
+  "roles": {
+    "admin": "GIA CHỦ (HOMEOWNER)",
+    "adminShort": "Gia Chủ (Admin)",
+    "member": "THÀNH VIÊN (MEMBER)",
+    "memberShort": "Thành Viên (Member)"
+  },
+  "buttons": {
+    "confirm": "Xác nhận",
+    "cancel": "Hủy",
+    "save": "Lưu thay đổi",
+    "back": "Quay lại",
+    "close": "Đóng",
+    "view": "Xem",
+    "delete": "Xóa",
+    "add": "Thêm mới"
+  },
+  "modals": {
+    "confirmLanguageTitle": "Xác nhận đổi ngôn ngữ",
+    "confirmLanguageMsgToEn": "Bạn có muốn chuyển giao diện ứng dụng sang Tiếng Anh (English) không?",
+    "confirmLanguageMsgToVi": "Bạn có muốn chuyển giao diện ứng dụng sang Tiếng Việt không?"
+  },
+  "underDev": {
+    "badge": "🚧 TÍNH NĂNG ĐANG PHÁT TRIỂN",
+    "title": "Tính Năng Đang Phát Triển",
+    "description": "Màn hình này đang được thiết lập theo cấu trúc chuẩn React Native + Expo. Bạn có thể cung cấp thêm yêu cầu chi tiết cho từng màn hình ở các bước tiếp theo."
+  }
+}

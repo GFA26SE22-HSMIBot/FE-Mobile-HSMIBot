@@ -11,7 +11,8 @@ import {
   Alert,
   TextInput,
   KeyboardAvoidingView,
-  Platform
+  Platform,
+  Modal
 } from 'react-native';
 import { 
   Home, 
@@ -45,8 +46,10 @@ import {
   ArrowLeft,
   CheckCircle2,
   AlertCircle,
-  EyeOff
+  EyeOff,
+  X
 } from 'lucide-react-native';
+import { useAppTranslation, SupportedLanguage } from './src/i18n';
 
 export type UserRole = 'admin' | 'member'; // admin = Homeowner / Gia chủ, member = Family Member / Thành viên
 export type MobileTab = 'home' | 'camera' | 'map' | 'incidents' | 'settings';
@@ -81,7 +84,10 @@ export default function MobileApp() {
   const [awayMode, setAwayMode] = useState<boolean>(true);
   const [pushNotifs, setPushNotifs] = useState<boolean>(true);
   const [biometricsEnabled, setBiometricsEnabled] = useState<boolean>(true);
-  const [currentLang, setCurrentLang] = useState<'vi' | 'en'>('vi');
+  
+  // Production i18n Integration
+  const { t, currentLang, isVI, changeLanguage, supportedLanguages } = useAppTranslation();
+  const [showLangModal, setShowLangModal] = useState<boolean>(false);
 
   const handleQuickFill = (targetRole: UserRole) => {
     if (targetRole === 'admin') {
@@ -96,7 +102,7 @@ export default function MobileApp() {
   const handleLogin = () => {
     const cleanEmail = loginEmail.trim().toLowerCase();
     if (!cleanEmail || !loginPassword) {
-      Alert.alert('Lỗi đăng nhập', 'Vui lòng nhập đầy đủ Email và Mật khẩu.');
+      Alert.alert(t('auth.loginErrorTitle'), t('auth.loginErrorMsg'));
       return;
     }
 
@@ -117,19 +123,19 @@ export default function MobileApp() {
 
   const handleRegister = () => {
     if (!regFullName.trim() || !regEmail.trim() || !regRobotCode.trim() || !regPassword) {
-      Alert.alert('Lỗi đăng ký', 'Vui lòng điền đầy đủ các thông tin bắt buộc.');
+      Alert.alert(t('auth.registerErrorTitle'), t('auth.registerMissingFields'));
       return;
     }
     if (regPassword.length < 8) {
-      Alert.alert('Mật khẩu quá ngắn', 'Mật khẩu phải có độ dài tối thiểu 8 ký tự.');
+      Alert.alert(t('auth.registerErrorTitle'), t('auth.passwordTooShort'));
       return;
     }
     if (regPassword !== regConfirmPassword) {
-      Alert.alert('Mật khẩu không khớp', 'Mật khẩu xác nhận không trùng khớp với mật khẩu mới.');
+      Alert.alert(t('auth.registerErrorTitle'), t('auth.passwordMismatch'));
       return;
     }
     if (!agreeTerms) {
-      Alert.alert('Điều khoản', 'Vui lòng nhấn đồng ý với Điều khoản dịch vụ & Chính sách bảo mật.');
+      Alert.alert(t('auth.registerErrorTitle'), t('auth.termsRequired'));
       return;
     }
 
@@ -140,7 +146,7 @@ export default function MobileApp() {
     setUserEmail(newEmail);
     setIsAuthenticated(true);
     setActiveTab('home');
-    Alert.alert('Thành công', `Chào mừng ${newName}! Tài khoản Gia Chủ đã được kích hoạt thành công.`);
+    Alert.alert(t('auth.registerSuccessTitle'), t('auth.registerSuccessMsg', { name: newName }));
   };
 
   const renderContent = () => {
@@ -160,7 +166,7 @@ export default function MobileApp() {
                 />
                 <View style={styles.userInfo}>
                   <Text style={styles.roleTag}>
-                    {role === 'admin' ? 'GIA CHỦ (HOMEOWNER)' : 'THÀNH VIÊN (MEMBER)'}
+                    {role === 'admin' ? t('common.roles.admin') : t('common.roles.member')}
                   </Text>
                   <Text style={styles.userName}>
                     {userName}
@@ -168,22 +174,22 @@ export default function MobileApp() {
                 </View>
                 <View style={styles.statusBadge}>
                   <View style={styles.activeDot} />
-                  <Text style={styles.statusText}>Đang tuần tra</Text>
+                  <Text style={styles.statusText}>{t('home.patrollingStatus')}</Text>
                 </View>
               </View>
 
               {/* Robot Mini Stats */}
               <View style={styles.statsRow}>
                 <View style={styles.statBox}>
-                  <Text style={styles.statLabel}>PIN ROBOT</Text>
+                  <Text style={styles.statLabel}>{t('home.robotBattery')}</Text>
                   <Text style={styles.statValue}>88%</Text>
                 </View>
                 <View style={styles.statBox}>
-                  <Text style={styles.statLabel}>VỊ TRÍ</Text>
-                  <Text style={styles.statValue}>Phòng Khách</Text>
+                  <Text style={styles.statLabel}>{t('home.currentLocation')}</Text>
+                  <Text style={styles.statValue}>{t('home.livingRoom')}</Text>
                 </View>
                 <View style={styles.statBox}>
-                  <Text style={styles.statLabel}>NHIỆT ĐỘ</Text>
+                  <Text style={styles.statLabel}>{t('home.ambientTemp')}</Text>
                   <Text style={styles.statValue}>27.4°C</Text>
                 </View>
               </View>
@@ -199,16 +205,16 @@ export default function MobileApp() {
                 <AlertTriangle size={18} color="#FFFFFF" />
               </View>
               <View style={styles.alertTextWrapper}>
-                <Text style={styles.alertTitle}>Chuyển động lạ tại Cửa Ban Công</Text>
-                <Text style={styles.alertSub}>10 phút trước • Khu A Tầng 1</Text>
+                <Text style={styles.alertTitle}>{t('home.emergencyTitle')}</Text>
+                <Text style={styles.alertSub}>{t('home.emergencySub')}</Text>
               </View>
               <View style={styles.alertBtn}>
-                <Text style={styles.alertBtnText}>Xem</Text>
+                <Text style={styles.alertBtnText}>{t('home.emergencyView')}</Text>
               </View>
             </TouchableOpacity>
 
             {/* 3. Quick Actions Grid */}
-            <Text style={styles.sectionTitle}>Tác Vụ Nhanh Robot</Text>
+            <Text style={styles.sectionTitle}>{t('home.quickActions')}</Text>
             <View style={styles.actionGrid}>
               <TouchableOpacity 
                 style={styles.actionCard}
@@ -217,8 +223,8 @@ export default function MobileApp() {
                 <View style={[styles.actionIconBox, { backgroundColor: '#EFF6FF' }]}>
                   <Video size={20} color="#2563EB" />
                 </View>
-                <Text style={styles.actionCardTitle}>Camera Live</Text>
-                <Text style={styles.actionCardSub}>4K Stream AI</Text>
+                <Text style={styles.actionCardTitle}>{t('home.cameraLive')}</Text>
+                <Text style={styles.actionCardSub}>{t('home.cameraSub')}</Text>
               </TouchableOpacity>
 
               <TouchableOpacity 
@@ -228,30 +234,30 @@ export default function MobileApp() {
                 <View style={[styles.actionIconBox, { backgroundColor: '#ECFDF5' }]}>
                   <MapPin size={20} color="#059669" />
                 </View>
-                <Text style={styles.actionCardTitle}>Bản Đồ</Text>
-                <Text style={styles.actionCardSub}>Nav2 Waypoints</Text>
+                <Text style={styles.actionCardTitle}>{t('home.mapPatrol')}</Text>
+                <Text style={styles.actionCardSub}>{t('home.mapSub')}</Text>
               </TouchableOpacity>
 
               <TouchableOpacity 
                 style={styles.actionCard}
-                onPress={() => Alert.alert('Báo động', 'Đã kích hoạt còi báo động 105dB trên robot!')}
+                onPress={() => Alert.alert(t('home.alarmAlertTitle'), t('home.alarmAlertMsg'))}
               >
                 <View style={[styles.actionIconBox, { backgroundColor: '#FFFBEB' }]}>
                   <Volume2 size={20} color="#D97706" />
                 </View>
-                <Text style={styles.actionCardTitle}>Hú Còi Báo</Text>
-                <Text style={styles.actionCardSub}>Âm lượng 105dB</Text>
+                <Text style={styles.actionCardTitle}>{t('home.sirenAlarm')}</Text>
+                <Text style={styles.actionCardSub}>{t('home.sirenSub')}</Text>
               </TouchableOpacity>
 
               <TouchableOpacity 
                 style={styles.actionCard}
-                onPress={() => Alert.alert('Về sạc', 'Robot đang quay về Dock sạc tự động.')}
+                onPress={() => Alert.alert(t('home.dockAlertTitle'), t('home.dockAlertMsg'))}
               >
                 <View style={[styles.actionIconBox, { backgroundColor: '#FAF5FF' }]}>
                   <RotateCcw size={20} color="#9333EA" />
                 </View>
-                <Text style={styles.actionCardTitle}>Về Trạm Sạc</Text>
-                <Text style={styles.actionCardSub}>Auto-Docking</Text>
+                <Text style={styles.actionCardTitle}>{t('home.dockReturn')}</Text>
+                <Text style={styles.actionCardSub}>{t('home.dockSub')}</Text>
               </TouchableOpacity>
             </View>
 
@@ -260,21 +266,21 @@ export default function MobileApp() {
               <View style={styles.sensorHeader}>
                 <View style={{ flexDirection: 'row', alignItems: 'center', gap: 6 }}>
                   <Flame size={18} color="#EA580C" />
-                  <Text style={styles.sensorTitle}>Cảm Biến Khói & Cháy</Text>
+                  <Text style={styles.sensorTitle}>{t('home.fireSmokeSensors')}</Text>
                 </View>
                 <View style={styles.safeTag}>
-                  <Text style={styles.safeTagText}>AN TOÀN</Text>
+                  <Text style={styles.safeTagText}>{t('home.safe')}</Text>
                 </View>
               </View>
 
               <View style={styles.sensorRow}>
                 <View style={styles.sensorItem}>
-                  <Text style={styles.sensorItemLabel}>NỒNG ĐỘ KHÓI</Text>
+                  <Text style={styles.sensorItemLabel}>{t('home.smokeLevel')}</Text>
                   <Text style={styles.sensorItemValue}>110 PPM</Text>
                 </View>
                 <View style={styles.sensorItem}>
-                  <Text style={styles.sensorItemLabel}>CẢM BIẾN LỬA</Text>
-                  <Text style={[styles.sensorItemValue, { color: '#059669' }]}>Không phát hiện</Text>
+                  <Text style={styles.sensorItemLabel}>{t('home.flameSensor')}</Text>
+                  <Text style={[styles.sensorItemValue, { color: '#059669' }]}>{t('home.noFlameDetected')}</Text>
                 </View>
               </View>
             </View>
@@ -310,7 +316,7 @@ export default function MobileApp() {
                       <User size={12} color="#6D28D9" />
                     )}
                     <Text style={[styles.rolePillText, role === 'admin' ? styles.rolePillTextAdmin : styles.rolePillTextMember]}>
-                      {role === 'admin' ? 'Gia Chủ (Admin)' : 'Thành Viên (Member)'}
+                      {role === 'admin' ? t('common.roles.adminShort') : t('common.roles.memberShort')}
                     </Text>
                   </View>
                 </View>
@@ -318,7 +324,7 @@ export default function MobileApp() {
 
               {/* Role Switcher Test Bar inside Settings */}
               <View style={styles.rolePreviewContainer}>
-                <Text style={styles.rolePreviewLabel}>CHẾ ĐỘ XEM THỬ NGHIỆM:</Text>
+                <Text style={styles.rolePreviewLabel}>{t('settings.testMode')}</Text>
                 <View style={styles.rolePreviewToggleGroup}>
                   <TouchableOpacity 
                     style={[styles.rolePreviewBtn, role === 'admin' && styles.rolePreviewBtnActive]}
@@ -346,10 +352,10 @@ export default function MobileApp() {
 
             {/* 2. Admin & System Management Section */}
             <View style={styles.sectionHeaderRow}>
-              <Text style={styles.settingsSectionTitle}>QUẢN TRỊ ROBOT & HỆ THỐNG</Text>
+              <Text style={styles.settingsSectionTitle}>{t('settings.adminSectionTitle')}</Text>
               <View style={[styles.permissionTag, role === 'admin' ? styles.permissionTagAdmin : styles.permissionTagMember]}>
                 <Text style={[styles.permissionTagText, role === 'admin' ? styles.permissionTagTextAdmin : styles.permissionTagTextMember]}>
-                  {role === 'admin' ? 'TOÀN QUYỀN' : 'GIỚI HẠN'}
+                  {role === 'admin' ? t('settings.fullPermission') : t('settings.limitedPermission')}
                 </Text>
               </View>
             </View>
@@ -360,9 +366,9 @@ export default function MobileApp() {
                 style={styles.settingsItem}
                 onPress={() => {
                   if (role === 'admin') {
-                    Alert.alert('Thành Viên Gia Đình', 'Hệ thống hiện có 5 thành viên được cấp quyền truy cập. Bạn có quyền thêm mới hoặc xóa thành viên.');
+                    Alert.alert(t('settings.membersAlertAdminTitle'), t('settings.membersAlertAdminMsg'));
                   } else {
-                    Alert.alert('Quyền Bị Giới Hạn', 'Chỉ Gia Chủ (Admin) mới có quyền quản lý thành viên gia đình và phân quyền điều khiển.');
+                    Alert.alert(t('settings.membersAlertLimitedTitle'), t('settings.membersAlertLimitedMsg'));
                   }
                 }}
               >
@@ -370,9 +376,9 @@ export default function MobileApp() {
                   <Users size={18} color="#9333EA" />
                 </View>
                 <View style={styles.settingsItemContent}>
-                  <Text style={styles.settingsItemTitle}>Quản Lý Thành Viên</Text>
+                  <Text style={styles.settingsItemTitle}>{t('settings.membersTitle')}</Text>
                   <Text style={styles.settingsItemSub}>
-                    {role === 'admin' ? '5 thành viên gia đình • Phân quyền' : 'Chỉ dành cho Gia chủ (Admin)'}
+                    {role === 'admin' ? t('settings.membersSubAdmin') : t('settings.membersSubLimited')}
                   </Text>
                 </View>
                 {role === 'admin' ? (
@@ -380,7 +386,7 @@ export default function MobileApp() {
                 ) : (
                   <View style={styles.lockedBadge}>
                     <Lock size={12} color="#64748B" />
-                    <Text style={styles.lockedBadgeText}>Khóa</Text>
+                    <Text style={styles.lockedBadgeText}>{t('settings.locked')}</Text>
                   </View>
                 )}
               </TouchableOpacity>
@@ -390,9 +396,9 @@ export default function MobileApp() {
                 style={styles.settingsItem}
                 onPress={() => {
                   if (role === 'admin') {
-                    Alert.alert('Hồ Sơ Khuôn Mặt Face ID', 'Đã lưu 8 khuôn mặt AI (3 Người nhà, 5 Khách quen). Robot tự động phân biệt khi tuần tra.');
+                    Alert.alert(t('settings.faceIdAlertAdminTitle'), t('settings.faceIdAlertAdminMsg'));
                   } else {
-                    Alert.alert('Quyền Bị Giới Hạn', 'Chỉ Gia Chủ (Admin) mới có quyền thêm hoặc chỉnh sửa dữ liệu nhận diện khuôn mặt an ninh.');
+                    Alert.alert(t('settings.faceIdAlertLimitedTitle'), t('settings.faceIdAlertLimitedMsg'));
                   }
                 }}
               >
@@ -400,9 +406,9 @@ export default function MobileApp() {
                   <Eye size={18} color="#0284C7" />
                 </View>
                 <View style={styles.settingsItemContent}>
-                  <Text style={styles.settingsItemTitle}>Nhận Diện Khuôn Mặt (Face ID)</Text>
+                  <Text style={styles.settingsItemTitle}>{t('settings.faceIdTitle')}</Text>
                   <Text style={styles.settingsItemSub}>
-                    {role === 'admin' ? '8 hồ sơ khuôn mặt đã đăng ký' : 'Chỉ dành cho Gia chủ (Admin)'}
+                    {role === 'admin' ? t('settings.faceIdSubAdmin') : t('settings.faceIdSubLimited')}
                   </Text>
                 </View>
                 {role === 'admin' ? (
@@ -410,7 +416,7 @@ export default function MobileApp() {
                 ) : (
                   <View style={styles.lockedBadge}>
                     <Lock size={12} color="#64748B" />
-                    <Text style={styles.lockedBadgeText}>Khóa</Text>
+                    <Text style={styles.lockedBadgeText}>{t('settings.locked')}</Text>
                   </View>
                 )}
               </TouchableOpacity>
@@ -421,9 +427,9 @@ export default function MobileApp() {
                   <ShieldAlert size={18} color="#DC2626" />
                 </View>
                 <View style={styles.settingsItemContent}>
-                  <Text style={styles.settingsItemTitle}>Chế Độ Vắng Nhà (Away Mode)</Text>
+                  <Text style={styles.settingsItemTitle}>{t('settings.awayModeTitle')}</Text>
                   <Text style={styles.settingsItemSub}>
-                    {awayMode ? 'Đang bật: Báo động & còi hú khi có đột nhập' : 'Đang tắt: Giám sát tiêu chuẩn'}
+                    {awayMode ? t('settings.awayModeSubOn') : t('settings.awayModeSubOff')}
                   </Text>
                 </View>
                 {role === 'admin' ? (
@@ -432,14 +438,14 @@ export default function MobileApp() {
                     onPress={() => {
                       const next = !awayMode;
                       setAwayMode(next);
-                      Alert.alert('Chế Độ Vắng Nhà', next ? 'Đã kích hoạt Chế độ Vắng Nhà. Robot sẽ tuần tra liên tục và hú còi khi có chuyển động lạ.' : 'Đã tắt Chế độ Vắng Nhà.');
+                      Alert.alert(t('settings.awayModeAlertTitle'), next ? t('settings.awayModeAlertOnMsg') : t('settings.awayModeAlertOffMsg'));
                     }}
                   >
                     <View style={[styles.switchThumb, awayMode ? styles.switchThumbActive : styles.switchThumbInactive]} />
                   </TouchableOpacity>
                 ) : (
                   <View style={styles.viewOnlyBadge}>
-                    <Text style={styles.viewOnlyText}>Chỉ xem</Text>
+                    <Text style={styles.viewOnlyText}>{t('settings.viewOnly')}</Text>
                   </View>
                 )}
               </View>
@@ -449,9 +455,9 @@ export default function MobileApp() {
                 style={styles.settingsItem}
                 onPress={() => {
                   if (role === 'admin') {
-                    Alert.alert('Ngưỡng Cảm Biến An Toàn', 'Ngưỡng nhiệt độ báo cháy: >50°C. Ngưỡng nồng độ khói: >150 PPM. Tự động gửi cảnh báo khẩn cấp và gọi điện gia chủ.');
+                    Alert.alert(t('settings.fireThresholdsAlertTitle'), t('settings.fireThresholdsAlertAdminMsg'));
                   } else {
-                    Alert.alert('Thông Số Cảm Biến', 'Ngưỡng nhiệt độ an toàn: 50°C | Khói: 150 PPM. (Chế độ xem cho thành viên)');
+                    Alert.alert(t('settings.fireThresholdsAlertTitle'), t('settings.fireThresholdsAlertLimitedMsg'));
                   }
                 }}
               >
@@ -459,16 +465,16 @@ export default function MobileApp() {
                   <Flame size={18} color="#EA580C" />
                 </View>
                 <View style={styles.settingsItemContent}>
-                  <Text style={styles.settingsItemTitle}>Ngưỡng Cảm Biến Khói & Cháy</Text>
+                  <Text style={styles.settingsItemTitle}>{t('settings.fireThresholdsTitle')}</Text>
                   <Text style={styles.settingsItemSub}>
-                    {role === 'admin' ? 'Cấu hình cảnh báo >50°C & >150 PPM' : 'Ngưỡng: 50°C, 150 PPM (Chỉ xem)'}
+                    {role === 'admin' ? t('settings.fireThresholdsSubAdmin') : t('settings.fireThresholdsSubLimited')}
                   </Text>
                 </View>
                 {role === 'admin' ? (
                   <ChevronRight size={18} color="#94A3B8" />
                 ) : (
                   <View style={styles.viewOnlyBadge}>
-                    <Text style={styles.viewOnlyText}>Chỉ xem</Text>
+                    <Text style={styles.viewOnlyText}>{t('settings.viewOnly')}</Text>
                   </View>
                 )}
               </TouchableOpacity>
@@ -478,9 +484,9 @@ export default function MobileApp() {
                 style={styles.settingsItem}
                 onPress={() => {
                   if (role === 'admin') {
-                    Alert.alert('Cấu Hình Robot & Nav2', 'Tốc độ tối đa: 0.8 m/s\nMức pin tự về trạm sạc: 20%\nĐịnh vị LiDAR 360° & Nav2 Waypoints.');
+                    Alert.alert(t('settings.hardwareNav2AlertAdminTitle'), t('settings.hardwareNav2AlertAdminMsg'));
                   } else {
-                    Alert.alert('Quyền Bị Giới Hạn', 'Chỉ Gia Chủ (Admin) mới có quyền tinh chỉnh phần cứng và thông số điều hướng của Robot.');
+                    Alert.alert(t('settings.hardwareNav2AlertLimitedTitle'), t('settings.hardwareNav2AlertLimitedMsg'));
                   }
                 }}
               >
@@ -488,9 +494,9 @@ export default function MobileApp() {
                   <Sliders size={18} color="#16A34A" />
                 </View>
                 <View style={styles.settingsItemContent}>
-                  <Text style={styles.settingsItemTitle}>Cấu Hình Tuần Tra & Trạm Sạc</Text>
+                  <Text style={styles.settingsItemTitle}>{t('settings.hardwareNav2Title')}</Text>
                   <Text style={styles.settingsItemSub}>
-                    {role === 'admin' ? 'Tốc độ 0.8 m/s • Tự sạc khi pin < 20%' : 'Chỉ dành cho Gia chủ (Admin)'}
+                    {role === 'admin' ? t('settings.hardwareNav2SubAdmin') : t('settings.hardwareNav2SubLimited')}
                   </Text>
                 </View>
                 {role === 'admin' ? (
@@ -498,26 +504,26 @@ export default function MobileApp() {
                 ) : (
                   <View style={styles.lockedBadge}>
                     <Lock size={12} color="#64748B" />
-                    <Text style={styles.lockedBadgeText}>Khóa</Text>
+                    <Text style={styles.lockedBadgeText}>{t('settings.locked')}</Text>
                   </View>
                 )}
               </TouchableOpacity>
             </View>
 
             {/* 3. Personal Account & Security Section */}
-            <Text style={styles.settingsSectionTitle}>TÀI KHOẢN & BẢO MẬT</Text>
+            <Text style={styles.settingsSectionTitle}>{t('settings.personalSectionTitle')}</Text>
             <View style={styles.settingsGroup}>
               {/* Edit Personal Info */}
               <TouchableOpacity 
                 style={styles.settingsItem}
-                onPress={() => Alert.alert('Thông Tin Cá Nhân', `Tài khoản: ${role === 'admin' ? 'Luan H. Bao Khang' : 'Bảo Châu'}\nEmail: ${role === 'admin' ? 'homeowner.khang@hsmibot.io' : 'member.chau@hsmibot.io'}\nSĐT: +84 908 889 999`)}
+                onPress={() => Alert.alert(t('settings.personalInfoAlertTitle'), t('settings.personalInfoAlertMsg', { name: role === 'admin' ? 'Luan H. Bao Khang' : 'Bảo Châu', email: userEmail }))}
               >
                 <View style={[styles.settingsIconBox, { backgroundColor: '#EFF6FF' }]}>
                   <User size={18} color="#2563EB" />
                 </View>
                 <View style={styles.settingsItemContent}>
-                  <Text style={styles.settingsItemTitle}>Thông Tin Cá Nhân</Text>
-                  <Text style={styles.settingsItemSub}>Tên hiển thị, số điện thoại, vai trò</Text>
+                  <Text style={styles.settingsItemTitle}>{t('settings.personalInfoTitle')}</Text>
+                  <Text style={styles.settingsItemSub}>{t('settings.personalInfoSub')}</Text>
                 </View>
                 <ChevronRight size={18} color="#94A3B8" />
               </TouchableOpacity>
@@ -525,14 +531,14 @@ export default function MobileApp() {
               {/* Change Password */}
               <TouchableOpacity 
                 style={styles.settingsItem}
-                onPress={() => Alert.alert('Đổi Mật Khẩu', 'Vui lòng kiểm tra email để nhận mã xác nhận OTP thiết lập mật khẩu mới.')}
+                onPress={() => Alert.alert(t('settings.changePasswordAlertTitle'), t('settings.changePasswordAlertMsg'))}
               >
                 <View style={[styles.settingsIconBox, { backgroundColor: '#FEF3C7' }]}>
                   <KeyRound size={18} color="#D97706" />
                 </View>
                 <View style={styles.settingsItemContent}>
-                  <Text style={styles.settingsItemTitle}>Đổi Mật Khẩu</Text>
-                  <Text style={styles.settingsItemSub}>Cập nhật mật khẩu bảo vệ tài khoản</Text>
+                  <Text style={styles.settingsItemTitle}>{t('settings.changePasswordTitle')}</Text>
+                  <Text style={styles.settingsItemSub}>{t('settings.changePasswordSub')}</Text>
                 </View>
                 <ChevronRight size={18} color="#94A3B8" />
               </TouchableOpacity>
@@ -543,12 +549,16 @@ export default function MobileApp() {
                   <Smartphone size={18} color="#7C3AED" />
                 </View>
                 <View style={styles.settingsItemContent}>
-                  <Text style={styles.settingsItemTitle}>Sinh Trắc Học (Face ID / Vân tay)</Text>
-                  <Text style={styles.settingsItemSub}>Đăng nhập nhanh an toàn trên điện thoại</Text>
+                  <Text style={styles.settingsItemTitle}>{t('settings.biometricsTitle')}</Text>
+                  <Text style={styles.settingsItemSub}>{t('settings.biometricsSub')}</Text>
                 </View>
                 <TouchableOpacity 
                   style={[styles.switchTrack, biometricsEnabled ? styles.switchTrackActive : styles.switchTrackInactive]}
-                  onPress={() => setBiometricsEnabled(!biometricsEnabled)}
+                  onPress={() => {
+                    const next = !biometricsEnabled;
+                    setBiometricsEnabled(next);
+                    Alert.alert(t('settings.biometricsAlertTitle'), next ? t('settings.biometricsAlertOnMsg') : t('settings.biometricsAlertOffMsg'));
+                  }}
                 >
                   <View style={[styles.switchThumb, biometricsEnabled ? styles.switchThumbActive : styles.switchThumbInactive]} />
                 </TouchableOpacity>
@@ -556,7 +566,7 @@ export default function MobileApp() {
             </View>
 
             {/* 4. Application Preferences Section */}
-            <Text style={styles.settingsSectionTitle}>HỆ THỐNG & ỨNG DỤNG</Text>
+            <Text style={styles.settingsSectionTitle}>{t('settings.appPreferencesSectionTitle')}</Text>
             <View style={styles.settingsGroup}>
               {/* Push Notifications */}
               <View style={styles.settingsItem}>
@@ -564,12 +574,16 @@ export default function MobileApp() {
                   <Bell size={18} color="#2563EB" />
                 </View>
                 <View style={styles.settingsItemContent}>
-                  <Text style={styles.settingsItemTitle}>Thông Báo Đẩy Khẩn Cấp</Text>
-                  <Text style={styles.settingsItemSub}>Cảnh báo tức thì khi có sự cố bất thường</Text>
+                  <Text style={styles.settingsItemTitle}>{t('settings.notificationsTitle')}</Text>
+                  <Text style={styles.settingsItemSub}>{t('settings.notificationsSub')}</Text>
                 </View>
                 <TouchableOpacity 
                   style={[styles.switchTrack, pushNotifs ? styles.switchTrackActive : styles.switchTrackInactive]}
-                  onPress={() => setPushNotifs(!pushNotifs)}
+                  onPress={() => {
+                    const next = !pushNotifs;
+                    setPushNotifs(next);
+                    Alert.alert(t('settings.notificationsAlertTitle'), next ? t('settings.notificationsAlertOnMsg') : t('settings.notificationsAlertOffMsg'));
+                  }}
                 >
                   <View style={[styles.switchThumb, pushNotifs ? styles.switchThumbActive : styles.switchThumbInactive]} />
                 </TouchableOpacity>
@@ -578,41 +592,40 @@ export default function MobileApp() {
               {/* Language Selection */}
               <TouchableOpacity 
                 style={styles.settingsItem}
-                onPress={() => {
-                  const nextLang = currentLang === 'vi' ? 'en' : 'vi';
-                  setCurrentLang(nextLang);
-                  Alert.alert('Ngôn Ngữ', `Đã chuyển ngôn ngữ sang: ${nextLang === 'vi' ? 'Tiếng Việt 🇻🇳' : 'English 🇺🇸'}`);
-                }}
+                onPress={() => setShowLangModal(true)}
               >
                 <View style={[styles.settingsIconBox, { backgroundColor: '#ECFDF5' }]}>
                   <Globe size={18} color="#059669" />
                 </View>
                 <View style={styles.settingsItemContent}>
-                  <Text style={styles.settingsItemTitle}>Ngôn Ngữ Hiển Thị</Text>
+                  <Text style={styles.settingsItemTitle}>{t('settings.languageTitle')}</Text>
                   <Text style={styles.settingsItemSub}>
-                    {currentLang === 'vi' ? 'Tiếng Việt (VI)' : 'English (EN)'}
+                    {isVI ? 'Tiếng Việt (VI)' : 'English (EN)'}
                   </Text>
                 </View>
                 <View style={styles.langPill}>
                   <Text style={styles.langPillText}>
-                    {currentLang === 'vi' ? '🇻🇳 VI' : '🇺🇸 EN'}
+                    {isVI ? '🇻🇳 VI' : '🇺🇸 EN'}
                   </Text>
                 </View>
               </TouchableOpacity>
 
               {/* Paired Robot */}
-              <View style={styles.settingsItem}>
+              <TouchableOpacity 
+                style={styles.settingsItem}
+                onPress={() => Alert.alert(t('settings.pairedRobotAlertTitle'), t('settings.pairedRobotAlertMsg'))}
+              >
                 <View style={[styles.settingsIconBox, { backgroundColor: '#FAF5FF' }]}>
                   <Cpu size={18} color="#9333EA" />
                 </View>
                 <View style={styles.settingsItemContent}>
-                  <Text style={styles.settingsItemTitle}>Robot Ghép Nối</Text>
-                  <Text style={styles.settingsItemSub}>HSMI-BOT Alpha Sentry • ROS2 DDS</Text>
+                  <Text style={styles.settingsItemTitle}>{t('settings.pairedRobotTitle')}</Text>
+                  <Text style={styles.settingsItemSub}>{t('settings.pairedRobotSub')}</Text>
                 </View>
                 <View style={styles.connectedPill}>
                   <Text style={styles.connectedPillText}>ONLINE</Text>
                 </View>
-              </View>
+              </TouchableOpacity>
 
               {/* App Version Info */}
               <View style={styles.settingsItem}>
@@ -620,10 +633,10 @@ export default function MobileApp() {
                   <Bot size={18} color="#475569" />
                 </View>
                 <View style={styles.settingsItemContent}>
-                  <Text style={styles.settingsItemTitle}>Phiên Bản Ứng Dụng</Text>
-                  <Text style={styles.settingsItemSub}>HSMIBot Mobile • FPT SEP490</Text>
+                  <Text style={styles.settingsItemTitle}>{t('settings.appVersionTitle')}</Text>
+                  <Text style={styles.settingsItemSub}>{t('settings.appVersionSub')}</Text>
                 </View>
-                <Text style={styles.versionText}>v1.2.4 PRO</Text>
+                <Text style={styles.versionText}>{t('settings.versionTag')}</Text>
               </View>
             </View>
 
@@ -633,12 +646,12 @@ export default function MobileApp() {
               activeOpacity={0.8}
               onPress={() => {
                 Alert.alert(
-                  'Đăng Xuất',
-                  'Bạn có chắc chắn muốn đăng xuất khỏi tài khoản HSMIBot?',
+                  t('settings.logoutConfirmTitle'),
+                  t('settings.logoutConfirmMsg'),
                   [
-                    { text: 'Hủy', style: 'cancel' },
+                    { text: t('common.buttons.cancel'), style: 'cancel' },
                     { 
-                      text: 'Đăng Xuất', 
+                      text: t('settings.logoutBtn'), 
                       style: 'destructive',
                       onPress: () => {
                         setIsAuthenticated(false);
@@ -650,7 +663,7 @@ export default function MobileApp() {
               }}
             >
               <LogOut size={18} color="#DC2626" />
-              <Text style={styles.logoutBtnText}>Đăng Xuất Khỏi Thiết Bị</Text>
+              <Text style={styles.logoutBtnText}>{t('settings.logoutBtn')}</Text>
             </TouchableOpacity>
           </ScrollView>
         );
@@ -666,15 +679,15 @@ export default function MobileApp() {
               {activeTab === 'incidents' && <ShieldAlert size={32} color="#DC2626" />}
             </View>
             <Text style={styles.placeholderTitle}>
-              {activeTab === 'camera' && 'Màn Hình Camera Trực Tiếp'}
-              {activeTab === 'map' && 'Màn Hình Bản Đồ & Điều Hướng'}
-              {activeTab === 'incidents' && 'Nhật Ký Sự Cố & Cảnh Báo'}
+              {activeTab === 'camera' && t('camera.title')}
+              {activeTab === 'map' && t('map.title')}
+              {activeTab === 'incidents' && t('incidents.title')}
             </Text>
             <View style={styles.devTag}>
-              <Text style={styles.devTagText}>🚧 TÍNH NĂNG ĐANG PHÁT TRIỂN</Text>
+              <Text style={styles.devTagText}>{t('common.underDev.badge')}</Text>
             </View>
             <Text style={styles.placeholderSub}>
-              Màn hình này đang được thiết lập theo cấu trúc chuẩn React Native + Expo. Bạn có thể cung cấp thêm yêu cầu chi tiết cho từng màn hình ở các bước tiếp theo.
+              {t('common.underDev.description')}
             </Text>
           </View>
         );
@@ -683,23 +696,36 @@ export default function MobileApp() {
 
   const renderLoginScreen = () => (
     <ScrollView contentContainerStyle={styles.authScrollContainer} showsVerticalScrollIndicator={false}>
+      {/* Top Language Switcher Bar on Auth Screen */}
+      <View style={styles.authTopLangBar}>
+        <TouchableOpacity 
+          style={styles.authLangPill}
+          onPress={() => setShowLangModal(true)}
+        >
+          <Globe size={14} color="#2563EB" />
+          <Text style={styles.authLangPillText}>
+            {isVI ? '🇻🇳 Tiếng Việt' : '🇺🇸 English'}
+          </Text>
+        </TouchableOpacity>
+      </View>
+
       {/* Top Branding */}
       <View style={styles.authBrandHeader}>
         <View style={styles.authLogoBox}>
           <Bot size={34} color="#2563EB" />
         </View>
         <Text style={styles.authAppTitle}>HSMIBot</Text>
-        <Text style={styles.authAppSubtitle}>HỆ THỐNG ROBOT QUẢN GIA THÔNG MINH</Text>
+        <Text style={styles.authAppSubtitle}>{t('common.appSubtitle')}</Text>
       </View>
 
       {/* Login Card */}
       <View style={styles.authCard}>
-        <Text style={styles.authCardTitle}>Đăng Nhập</Text>
-        <Text style={styles.authCardDesc}>Nhập thông tin tài khoản để truy cập hệ thống điều khiển</Text>
+        <Text style={styles.authCardTitle}>{t('auth.loginTitle')}</Text>
+        <Text style={styles.authCardDesc}>{t('auth.loginDesc')}</Text>
 
         {/* Quick Fill Demo Box */}
         <View style={styles.quickFillContainer}>
-          <Text style={styles.quickFillLabel}>ĐIỀN NHANH TÀI KHOẢN MẪU:</Text>
+          <Text style={styles.quickFillLabel}>{t('auth.quickFillLabel')}</Text>
           <View style={styles.quickFillRow}>
             <TouchableOpacity 
               style={[styles.quickFillBtn, loginEmail.includes('khang') && styles.quickFillBtnActive]}
@@ -707,7 +733,7 @@ export default function MobileApp() {
             >
               <ShieldCheck size={14} color={loginEmail.includes('khang') ? '#1D4ED8' : '#64748B'} />
               <Text style={[styles.quickFillBtnText, loginEmail.includes('khang') && styles.quickFillBtnTextActive]}>
-                Gia Chủ (Admin)
+                {t('auth.quickFillAdmin')}
               </Text>
             </TouchableOpacity>
 
@@ -717,7 +743,7 @@ export default function MobileApp() {
             >
               <User size={14} color={loginEmail.includes('chau') ? '#6D28D9' : '#64748B'} />
               <Text style={[styles.quickFillBtnText, loginEmail.includes('chau') && styles.quickFillBtnTextActiveMember]}>
-                Thành Viên (Member)
+                {t('auth.quickFillMember')}
               </Text>
             </TouchableOpacity>
           </View>
@@ -725,12 +751,12 @@ export default function MobileApp() {
 
         {/* Email Input */}
         <View style={styles.inputGroup}>
-          <Text style={styles.inputLabel}>EMAIL ĐĂNG NHẬP</Text>
+          <Text style={styles.inputLabel}>{t('auth.emailLabel')}</Text>
           <View style={styles.inputWrapper}>
             <Mail size={18} color="#64748B" />
             <TextInput 
               style={styles.inputField}
-              placeholder="VD: homeowner@hsmibot.io"
+              placeholder={t('auth.emailPlaceholder')}
               placeholderTextColor="#94A3B8"
               value={loginEmail}
               onChangeText={setLoginEmail}
@@ -744,16 +770,16 @@ export default function MobileApp() {
         {/* Password Input */}
         <View style={styles.inputGroup}>
           <View style={styles.inputLabelRow}>
-            <Text style={styles.inputLabel}>MẬT KHẨU</Text>
-            <TouchableOpacity onPress={() => Alert.alert('Quên Mật Khẩu', 'Vui lòng liên hệ Quản trị viên hoặc gửi email tới support@hsmibot.io để thiết lập lại mật khẩu.')}>
-              <Text style={styles.forgotPassText}>Quên mật khẩu?</Text>
+            <Text style={styles.inputLabel}>{t('auth.passwordLabel')}</Text>
+            <TouchableOpacity onPress={() => Alert.alert(t('auth.forgotPasswordAlertTitle'), t('auth.forgotPasswordAlertMsg'))}>
+              <Text style={styles.forgotPassText}>{t('auth.forgotPassword')}</Text>
             </TouchableOpacity>
           </View>
           <View style={styles.inputWrapper}>
             <Lock size={18} color="#64748B" />
             <TextInput 
               style={styles.inputField}
-              placeholder="Nhập mật khẩu..."
+              placeholder={t('auth.passwordPlaceholder')}
               placeholderTextColor="#94A3B8"
               value={loginPassword}
               onChangeText={setLoginPassword}
@@ -776,15 +802,15 @@ export default function MobileApp() {
           onPress={handleLogin}
           activeOpacity={0.85}
         >
-          <Text style={styles.authPrimaryBtnText}>Đăng Nhập Ngay</Text>
+          <Text style={styles.authPrimaryBtnText}>{t('auth.loginButton')}</Text>
           <ArrowRight size={18} color="#FFFFFF" />
         </TouchableOpacity>
 
         {/* Switch to Register */}
         <View style={styles.authFooterRow}>
-          <Text style={styles.authFooterText}>Chưa có tài khoản? </Text>
+          <Text style={styles.authFooterText}>{t('auth.noAccountPrompt')} </Text>
           <TouchableOpacity onPress={() => setAuthScreen('register')}>
-            <Text style={styles.authLinkText}>Đăng ký ngay</Text>
+            <Text style={styles.authLinkText}>{t('auth.registerNowLink')}</Text>
           </TouchableOpacity>
         </View>
       </View>
@@ -797,7 +823,7 @@ export default function MobileApp() {
           setActiveTab('home');
         }}
       >
-        <Text style={styles.guestDemoText}>Khám phá nhanh chế độ dùng thử →</Text>
+        <Text style={styles.guestDemoText}>{t('settings.guestDemoBtn')}</Text>
       </TouchableOpacity>
     </ScrollView>
   );
@@ -810,30 +836,30 @@ export default function MobileApp() {
         onPress={() => setAuthScreen('login')}
       >
         <ArrowLeft size={18} color="#1E293B" />
-        <Text style={styles.regBackBtnText}>Quay lại Đăng nhập</Text>
+        <Text style={styles.regBackBtnText}>{t('settings.backToLogin')}</Text>
       </TouchableOpacity>
 
       {/* Register Card */}
       <View style={styles.authCard}>
         <View style={styles.regHeaderBadgeRow}>
-          <Text style={styles.authCardTitle}>Đăng Ký Tài Khoản</Text>
+          <Text style={styles.authCardTitle}>{t('auth.registerTitle')}</Text>
           <View style={styles.adminOnlyBadge}>
             <ShieldCheck size={12} color="#1D4ED8" />
-            <Text style={styles.adminOnlyBadgeText}>Gia Chủ</Text>
+            <Text style={styles.adminOnlyBadgeText}>{t('common.roles.adminShort')}</Text>
           </View>
         </View>
         <Text style={styles.authCardDesc}>
-          Thiết lập tài khoản Gia Chủ & kích hoạt liên kết Robot HSMIBot trong gia đình
+          {t('auth.registerDesc')}
         </Text>
 
         {/* Full Name */}
         <View style={styles.inputGroup}>
-          <Text style={styles.inputLabel}>HỌ VÀ TÊN</Text>
+          <Text style={styles.inputLabel}>{t('auth.fullNameLabel')}</Text>
           <View style={styles.inputWrapper}>
             <User size={18} color="#64748B" />
             <TextInput 
               style={styles.inputField}
-              placeholder="VD: Nguyễn Văn Bảo"
+              placeholder={t('auth.fullNamePlaceholder')}
               placeholderTextColor="#94A3B8"
               value={regFullName}
               onChangeText={setRegFullName}
@@ -843,12 +869,12 @@ export default function MobileApp() {
 
         {/* Email */}
         <View style={styles.inputGroup}>
-          <Text style={styles.inputLabel}>EMAIL LIÊN HỆ</Text>
+          <Text style={styles.inputLabel}>{t('auth.regEmailLabel')}</Text>
           <View style={styles.inputWrapper}>
             <Mail size={18} color="#64748B" />
             <TextInput 
               style={styles.inputField}
-              placeholder="VD: gia.chu@gmail.com"
+              placeholder={t('auth.regEmailPlaceholder')}
               placeholderTextColor="#94A3B8"
               value={regEmail}
               onChangeText={setRegEmail}
@@ -860,12 +886,12 @@ export default function MobileApp() {
 
         {/* Phone */}
         <View style={styles.inputGroup}>
-          <Text style={styles.inputLabel}>SỐ ĐIỆN THOẠI</Text>
+          <Text style={styles.inputLabel}>{t('auth.regPhoneLabel')}</Text>
           <View style={styles.inputWrapper}>
             <Phone size={18} color="#64748B" />
             <TextInput 
               style={styles.inputField}
-              placeholder="VD: 0908 123 456"
+              placeholder={t('auth.regPhonePlaceholder')}
               placeholderTextColor="#94A3B8"
               value={regPhone}
               onChangeText={setRegPhone}
@@ -876,12 +902,12 @@ export default function MobileApp() {
 
         {/* Robot Pairing Code */}
         <View style={styles.inputGroup}>
-          <Text style={styles.inputLabel}>MÃ GHÉP NỐI ROBOT (SERIAL CODE)</Text>
+          <Text style={styles.inputLabel}>{t('auth.robotCodeLabel')}</Text>
           <View style={styles.inputWrapper}>
             <Cpu size={18} color="#64748B" />
             <TextInput 
               style={styles.inputField}
-              placeholder="VD: HSMI-BOT-9042-X"
+              placeholder={t('auth.robotCodePlaceholder')}
               placeholderTextColor="#94A3B8"
               value={regRobotCode}
               onChangeText={setRegRobotCode}
@@ -892,12 +918,12 @@ export default function MobileApp() {
 
         {/* Password */}
         <View style={styles.inputGroup}>
-          <Text style={styles.inputLabel}>MẬT KHẨU (TỐI THIỂU 8 KÝ TỰ)</Text>
+          <Text style={styles.inputLabel}>{t('auth.regPasswordLabel')}</Text>
           <View style={styles.inputWrapper}>
             <Lock size={18} color="#64748B" />
             <TextInput 
               style={styles.inputField}
-              placeholder="Tối thiểu 8 ký tự..."
+              placeholder={t('auth.regPasswordPlaceholder')}
               placeholderTextColor="#94A3B8"
               value={regPassword}
               onChangeText={setRegPassword}
@@ -916,12 +942,12 @@ export default function MobileApp() {
 
         {/* Confirm Password */}
         <View style={styles.inputGroup}>
-          <Text style={styles.inputLabel}>XÁC NHẬN MẬT KHẨU</Text>
+          <Text style={styles.inputLabel}>{t('auth.confirmPasswordLabel')}</Text>
           <View style={styles.inputWrapper}>
             <Lock size={18} color="#64748B" />
             <TextInput 
               style={styles.inputField}
-              placeholder="Nhập lại mật khẩu..."
+              placeholder={t('auth.confirmPasswordPlaceholder')}
               placeholderTextColor="#94A3B8"
               value={regConfirmPassword}
               onChangeText={setRegConfirmPassword}
@@ -941,7 +967,7 @@ export default function MobileApp() {
             {agreeTerms && <Check size={14} color="#FFFFFF" />}
           </View>
           <Text style={styles.termsText}>
-            Tôi đồng ý với <Text style={styles.termsLink}>Điều khoản dịch vụ</Text> & <Text style={styles.termsLink}>Chính sách bảo mật</Text> của HSMIBot.
+            {t('auth.agreeTerms')}
           </Text>
         </TouchableOpacity>
 
@@ -951,19 +977,96 @@ export default function MobileApp() {
           onPress={handleRegister}
           activeOpacity={0.85}
         >
-          <Text style={styles.authPrimaryBtnText}>Kích Hoạt Tài Khoản</Text>
+          <Text style={styles.authPrimaryBtnText}>{t('auth.registerButton')}</Text>
           <CheckCircle2 size={18} color="#FFFFFF" />
         </TouchableOpacity>
 
         {/* Switch back to Login */}
         <View style={styles.authFooterRow}>
-          <Text style={styles.authFooterText}>Đã có tài khoản? </Text>
+          <Text style={styles.authFooterText}>{t('auth.alreadyAccountPrompt')} </Text>
           <TouchableOpacity onPress={() => setAuthScreen('login')}>
-            <Text style={styles.authLinkText}>Đăng nhập ngay</Text>
+            <Text style={styles.authLinkText}>{t('auth.loginNowLink')}</Text>
           </TouchableOpacity>
         </View>
       </View>
     </ScrollView>
+  );
+
+  // Language Selection Modal Component
+  const renderLanguageModal = () => (
+    <Modal
+      visible={showLangModal}
+      transparent
+      animationType="fade"
+      onRequestClose={() => setShowLangModal(false)}
+    >
+      <TouchableOpacity 
+        style={styles.modalOverlay}
+        activeOpacity={1}
+        onPress={() => setShowLangModal(false)}
+      >
+        <TouchableOpacity activeOpacity={1} style={styles.langModalCard}>
+          <View style={styles.modalHeader}>
+            <View style={styles.modalHeaderTitleGroup}>
+              <View style={styles.langModalIconBox}>
+                <Globe size={18} color="#2563EB" />
+              </View>
+              <Text style={styles.modalTitle}>{t('settings.selectLanguageModalTitle')}</Text>
+            </View>
+            <TouchableOpacity 
+              style={styles.modalCloseBtn}
+              onPress={() => setShowLangModal(false)}
+            >
+              <X size={18} color="#64748B" />
+            </TouchableOpacity>
+          </View>
+
+          <View style={styles.langOptionsList}>
+            {supportedLanguages.map((item) => {
+              const isActive = currentLang === item.code;
+              return (
+                <TouchableOpacity
+                  key={item.code}
+                  style={[styles.langOptionItem, isActive && styles.langOptionItemActive]}
+                  onPress={async () => {
+                    await changeLanguage(item.code);
+                    setShowLangModal(false);
+                  }}
+                  activeOpacity={0.8}
+                >
+                  <View style={styles.langOptionLeft}>
+                    <View style={styles.langFlagCircle}>
+                      <Text style={styles.langFlagText}>{item.flag}</Text>
+                    </View>
+                    <View>
+                      <View style={styles.langNativeRow}>
+                        <Text style={[styles.langNativeName, isActive && styles.langNativeNameActive]}>
+                          {item.nativeName}
+                        </Text>
+                        {isActive && (
+                          <View style={styles.activeLangTag}>
+                            <Text style={styles.activeLangTagText}>
+                              {isVI ? 'ĐANG DÙNG' : 'ACTIVE'}
+                            </Text>
+                          </View>
+                        )}
+                      </View>
+                      <Text style={styles.langSubName}>
+                        {item.name} • {item.region}
+                      </Text>
+                    </View>
+                  </View>
+
+                  <View style={[styles.langRadioCircle, isActive && styles.langRadioCircleActive]}>
+                    {isActive && <Check size={14} color="#FFFFFF" />}
+                  </View>
+                </TouchableOpacity>
+              );
+            })}
+          </View>
+        </TouchableOpacity>
+      </TouchableOpacity>
+    </Modal>
   );
 
   // Authentication Gate: Render Login or Register if not logged in
@@ -977,6 +1080,7 @@ export default function MobileApp() {
         >
           {authScreen === 'login' ? renderLoginScreen() : renderRegisterScreen()}
         </KeyboardAvoidingView>
+        {renderLanguageModal()}
       </SafeAreaView>
     );
   }
@@ -1012,7 +1116,9 @@ export default function MobileApp() {
           onPress={() => setActiveTab('home')}
         >
           <Home size={22} color={activeTab === 'home' ? '#2563EB' : '#94A3B8'} />
-          <Text style={[styles.navText, activeTab === 'home' && styles.navTextActive]}>Trang chủ</Text>
+          <Text style={[styles.navText, activeTab === 'home' && styles.navTextActive]}>
+            {t('common.tabs.home')}
+          </Text>
         </TouchableOpacity>
 
         <TouchableOpacity 
@@ -1020,7 +1126,9 @@ export default function MobileApp() {
           onPress={() => setActiveTab('camera')}
         >
           <Video size={22} color={activeTab === 'camera' ? '#2563EB' : '#94A3B8'} />
-          <Text style={[styles.navText, activeTab === 'camera' && styles.navTextActive]}>Camera</Text>
+          <Text style={[styles.navText, activeTab === 'camera' && styles.navTextActive]}>
+            {t('common.tabs.camera')}
+          </Text>
         </TouchableOpacity>
 
         <TouchableOpacity 
@@ -1028,7 +1136,9 @@ export default function MobileApp() {
           onPress={() => setActiveTab('map')}
         >
           <MapPin size={22} color={activeTab === 'map' ? '#2563EB' : '#94A3B8'} />
-          <Text style={[styles.navText, activeTab === 'map' && styles.navTextActive]}>Bản đồ</Text>
+          <Text style={[styles.navText, activeTab === 'map' && styles.navTextActive]}>
+            {t('common.tabs.map')}
+          </Text>
         </TouchableOpacity>
 
         <TouchableOpacity 
@@ -1036,7 +1146,9 @@ export default function MobileApp() {
           onPress={() => setActiveTab('incidents')}
         >
           <ShieldAlert size={22} color={activeTab === 'incidents' ? '#2563EB' : '#94A3B8'} />
-          <Text style={[styles.navText, activeTab === 'incidents' && styles.navTextActive]}>Nhật ký</Text>
+          <Text style={[styles.navText, activeTab === 'incidents' && styles.navTextActive]}>
+            {t('common.tabs.incidents')}
+          </Text>
         </TouchableOpacity>
 
         <TouchableOpacity 
@@ -1044,9 +1156,13 @@ export default function MobileApp() {
           onPress={() => setActiveTab('settings')}
         >
           <Settings size={22} color={activeTab === 'settings' ? '#2563EB' : '#94A3B8'} />
-          <Text style={[styles.navText, activeTab === 'settings' && styles.navTextActive]}>Cài đặt</Text>
+          <Text style={[styles.navText, activeTab === 'settings' && styles.navTextActive]}>
+            {t('common.tabs.settings')}
+          </Text>
         </TouchableOpacity>
       </View>
+
+      {renderLanguageModal()}
     </SafeAreaView>
   );
 }
@@ -1964,5 +2080,166 @@ const styles = StyleSheet.create({
   termsLink: {
     color: '#2563EB',
     fontWeight: '700',
+  },
+
+  // Auth Screen Language Switcher
+  authTopLangBar: {
+    flexDirection: 'row',
+    justifyContent: 'flex-end',
+    marginBottom: 10,
+    paddingHorizontal: 4,
+  },
+  authLangPill: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 6,
+    backgroundColor: '#EFF6FF',
+    paddingHorizontal: 12,
+    paddingVertical: 6,
+    borderRadius: 20,
+    borderWidth: 1,
+    borderColor: '#BFDBFE',
+  },
+  authLangPillText: {
+    fontSize: 12,
+    fontWeight: '700',
+    color: '#1D4ED8',
+  },
+
+  // Language Selection Modal Styles
+  modalOverlay: {
+    flex: 1,
+    backgroundColor: 'rgba(15, 23, 42, 0.65)',
+    justifyContent: 'center',
+    alignItems: 'center',
+    padding: 20,
+  },
+  langModalCard: {
+    width: '100%',
+    maxWidth: 340,
+    backgroundColor: '#FFFFFF',
+    borderRadius: 28,
+    padding: 22,
+    shadowColor: '#000',
+    shadowOffset: { width: 0, height: 10 },
+    shadowOpacity: 0.25,
+    shadowRadius: 20,
+    elevation: 10,
+  },
+  modalHeader: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    marginBottom: 18,
+    paddingBottom: 12,
+    borderBottomWidth: 1,
+    borderBottomColor: '#F1F5F9',
+  },
+  modalHeaderTitleGroup: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 10,
+  },
+  langModalIconBox: {
+    width: 32,
+    height: 32,
+    borderRadius: 10,
+    backgroundColor: '#EFF6FF',
+    justifyContent: 'center',
+    alignItems: 'center',
+  },
+  modalTitle: {
+    fontSize: 15,
+    fontWeight: '800',
+    color: '#0F172A',
+  },
+  modalCloseBtn: {
+    width: 32,
+    height: 32,
+    borderRadius: 16,
+    backgroundColor: '#F1F5F9',
+    justifyContent: 'center',
+    alignItems: 'center',
+  },
+  langOptionsList: {
+    gap: 10,
+  },
+  langOptionItem: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    padding: 14,
+    borderRadius: 18,
+    borderWidth: 1.5,
+    borderColor: '#E2E8F0',
+    backgroundColor: '#F8FAFC',
+  },
+  langOptionItemActive: {
+    borderColor: '#2563EB',
+    backgroundColor: '#EFF6FF',
+  },
+  langOptionLeft: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 12,
+    flex: 1,
+  },
+  langFlagCircle: {
+    width: 40,
+    height: 40,
+    borderRadius: 14,
+    backgroundColor: '#FFFFFF',
+    justifyContent: 'center',
+    alignItems: 'center',
+    borderWidth: 1,
+    borderColor: '#E2E8F0',
+  },
+  langFlagText: {
+    fontSize: 22,
+  },
+  langNativeRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 8,
+  },
+  langNativeName: {
+    fontSize: 14,
+    fontWeight: '800',
+    color: '#1E293B',
+  },
+  langNativeNameActive: {
+    color: '#1D4ED8',
+  },
+  activeLangTag: {
+    backgroundColor: '#2563EB',
+    paddingHorizontal: 6,
+    paddingVertical: 1,
+    borderRadius: 6,
+  },
+  activeLangTagText: {
+    fontSize: 8,
+    fontWeight: '900',
+    fontFamily: 'monospace',
+    color: '#FFFFFF',
+  },
+  langSubName: {
+    fontSize: 11,
+    fontWeight: '500',
+    color: '#64748B',
+    marginTop: 2,
+  },
+  langRadioCircle: {
+    width: 24,
+    height: 24,
+    borderRadius: 12,
+    borderWidth: 2,
+    borderColor: '#CBD5E1',
+    justifyContent: 'center',
+    alignItems: 'center',
+    backgroundColor: '#FFFFFF',
+  },
+  langRadioCircleActive: {
+    borderColor: '#2563EB',
+    backgroundColor: '#2563EB',
   },
 });

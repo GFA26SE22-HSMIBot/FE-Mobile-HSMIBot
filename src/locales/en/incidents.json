@@ -1,0 +1,14 @@
+{
+  "title": "Incident & Security Log",
+  "allIncidents": "All Incidents",
+  "securityAlerts": "Security Alerts",
+  "fireAlerts": "Fire & Smoke Alerts",
+  "systemAlerts": "System Alerts",
+  "resolved": "Resolved",
+  "unresolved": "Unresolved",
+  "markResolved": "Mark as resolved",
+  "severityCritical": "Critical",
+  "severityWarning": "Warning",
+  "severityInfo": "Info",
+  "emptyLog": "No recorded security incidents at this time."
+}

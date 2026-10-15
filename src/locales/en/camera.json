@@ -1,0 +1,12 @@
+{
+  "title": "Live Camera Feed",
+  "liveStream": "Live Camera",
+  "streamQuality": "4K AI Live Stream",
+  "ptzControl": "PTZ Pan-Tilt Controls",
+  "snapshot": "Snapshot",
+  "record": "Record Video",
+  "nightVision": "Night Vision IR",
+  "twoWayAudio": "2-Way Audio Intercom",
+  "motionTracking": "Motion Tracking AI",
+  "fullscreen": "Fullscreen View"
+}
