@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useState, useEffect } from 'react';
 import { 
   StyleSheet, 
   Text, 
@@ -12,7 +12,8 @@ import {
   TextInput,
   KeyboardAvoidingView,
   Platform,
-  Modal
+  Modal,
+  ActivityIndicator
 } from 'react-native';
 import { 
   Home, 
@@ -47,9 +48,15 @@ import {
   CheckCircle2,
   AlertCircle,
   EyeOff,
-  X
+  X,
+  Clock,
+  RefreshCw,
+  Send,
+  Sparkles
 } from 'lucide-react-native';
 import { useAppTranslation, SupportedLanguage } from './src/i18n';
+import { authApi, accountApi, authStorage } from './src/services';
+import { BackendAccount } from './src/types';
 
 export type UserRole = 'admin' | 'member'; // admin = Homeowner / Gia chủ, member = Family Member / Thành viên
 export type MobileTab = 'home' | 'camera' | 'map' | 'incidents' | 'settings';
@@ -57,28 +64,58 @@ export type MobileTab = 'home' | 'camera' | 'map' | 'incidents' | 'settings';
 export default function MobileApp() {
   // Authentication & Screen Flow State
   const [isAuthenticated, setIsAuthenticated] = useState<boolean>(false);
-  const [authScreen, setAuthScreen] = useState<'login' | 'register'>('login');
+  const [authScreen, setAuthScreen] = useState<'login' | 'register' | 'verify_otp'>('login');
+  const [isAuthLoading, setIsAuthLoading] = useState<boolean>(false);
 
   // Login Form States
-  const [loginEmail, setLoginEmail] = useState<string>('homeowner.khang@hsmibot.io');
-  const [loginPassword, setLoginPassword] = useState<string>('HomeOwnerSecure99!');
+  const [loginEmail, setLoginEmail] = useState<string>('');
+  const [loginPassword, setLoginPassword] = useState<string>('');
   const [showLoginPassword, setShowLoginPassword] = useState<boolean>(false);
+  const [showGoogleModal, setShowGoogleModal] = useState<boolean>(false);
+  const [googleIdTokenInput, setGoogleIdTokenInput] = useState<string>('');
 
-  // Register Form States
+  // Register Form States (Cleaned up: No extraneous robot code)
   const [regFullName, setRegFullName] = useState<string>('');
   const [regEmail, setRegEmail] = useState<string>('');
   const [regPhone, setRegPhone] = useState<string>('');
-  const [regRobotCode, setRegRobotCode] = useState<string>('HSMI-BOT-9042-X');
   const [regPassword, setRegPassword] = useState<string>('');
   const [regConfirmPassword, setRegConfirmPassword] = useState<string>('');
   const [showRegPassword, setShowRegPassword] = useState<boolean>(false);
   const [agreeTerms, setAgreeTerms] = useState<boolean>(true);
 
-  // App Navigation & User Info State
+  // OTP Verification States
+  const [otpEmail, setOtpEmail] = useState<string>('');
+  const [otpCode, setOtpCode] = useState<string>('');
+  const [otpLoading, setOtpLoading] = useState<boolean>(false);
+  const [resendCooldown, setResendCooldown] = useState<number>(0);
+  const [resendLoading, setResendLoading] = useState<boolean>(false);
+
+  // User Account Data from Backend
+  const [userAccount, setUserAccount] = useState<BackendAccount | null>(null);
   const [activeTab, setActiveTab] = useState<MobileTab>('home');
   const [role, setRole] = useState<UserRole>('admin');
-  const [userName, setUserName] = useState<string>('Luan H. Bao Khang');
-  const [userEmail, setUserEmail] = useState<string>('homeowner.khang@hsmibot.io');
+  const [userName, setUserName] = useState<string>('HSMIBot User');
+  const [userEmail, setUserEmail] = useState<string>('');
+  const [userPhone, setUserPhone] = useState<string>('');
+  const [userAvatar, setUserAvatar] = useState<string>('https://images.unsplash.com/photo-1535713875002-d1d0cf377fde?w=120&auto=format&fit=crop&q=80');
+
+  // Modals in Settings
+  const [showEditProfileModal, setShowEditProfileModal] = useState<boolean>(false);
+  const [editFullName, setEditFullName] = useState<string>('');
+  const [editPhone, setEditPhone] = useState<string>('');
+  const [editAvatarUrl, setEditAvatarUrl] = useState<string>('');
+  const [isSavingProfile, setIsSavingProfile] = useState<boolean>(false);
+
+  const [showChangePasswordModal, setShowChangePasswordModal] = useState<boolean>(false);
+  const [currentPwd, setCurrentPwd] = useState<string>('');
+  const [newPwd, setNewPwd] = useState<string>('');
+  const [confirmNewPwd, setConfirmNewPwd] = useState<string>('');
+  const [isSavingPassword, setIsSavingPassword] = useState<boolean>(false);
+
+  const [showLinkGoogleModal, setShowLinkGoogleModal] = useState<boolean>(false);
+  const [linkGoogleToken, setLinkGoogleToken] = useState<string>('');
+  const [linkGooglePassword, setLinkGooglePassword] = useState<string>('');
+  const [isLinkingGoogle, setIsLinkingGoogle] = useState<boolean>(false);
 
   // Settings interactive state
   const [awayMode, setAwayMode] = useState<boolean>(true);
@@ -89,40 +126,122 @@ export default function MobileApp() {
   const { t, currentLang, isVI, changeLanguage, supportedLanguages } = useAppTranslation();
   const [showLangModal, setShowLangModal] = useState<boolean>(false);
 
-  const handleQuickFill = (targetRole: UserRole) => {
-    if (targetRole === 'admin') {
-      setLoginEmail('homeowner.khang@hsmibot.io');
-      setLoginPassword('HomeOwnerSecure99!');
-    } else {
-      setLoginEmail('member.chau@hsmibot.io');
-      setLoginPassword('FamilyMemberPass2026!');
-    }
-  };
+  // 1. Session check on mount
+  useEffect(() => {
+    const checkSession = async () => {
+      try {
+        const token = await authStorage.getAccessToken();
+        if (token) {
+          const acc = await accountApi.getMe();
+          setUserAccount(acc);
+          setUserName(acc.fullName || acc.email);
+          setUserEmail(acc.email);
+          setUserPhone(acc.phone || '');
+          if (acc.avatarUrl) setUserAvatar(acc.avatarUrl);
+          setIsAuthenticated(true);
+        }
+      } catch {
+        // Token hết hạn hoặc không hợp lệ -> xóa sạch
+        await authStorage.clearAll();
+        setIsAuthenticated(false);
+      }
+    };
+    checkSession();
+  }, []);
 
-  const handleLogin = () => {
+  // 2. Cooldown timer for OTP resend
+  useEffect(() => {
+    if (resendCooldown <= 0) return;
+    const timer = setInterval(() => {
+      setResendCooldown((prev) => (prev > 0 ? prev - 1 : 0));
+    }, 1000);
+    return () => clearInterval(timer);
+  }, [resendCooldown]);
+
+  // Handle Login via Backend API
+  const handleLogin = async () => {
     const cleanEmail = loginEmail.trim().toLowerCase();
     if (!cleanEmail || !loginPassword) {
       Alert.alert(t('auth.loginErrorTitle'), t('auth.loginErrorMsg'));
       return;
     }
 
-    const isMember = cleanEmail.includes('member') || cleanEmail.includes('chau');
-    if (isMember) {
-      setRole('member');
-      setUserName('Bảo Châu');
-      setUserEmail(cleanEmail);
-    } else {
-      setRole('admin');
-      setUserName('Luan H. Bao Khang');
-      setUserEmail(cleanEmail);
-    }
+    setIsAuthLoading(true);
+    try {
+      const { account } = await authApi.login({
+        email: cleanEmail,
+        password: loginPassword,
+      });
 
-    setIsAuthenticated(true);
-    setActiveTab('home');
+      setUserAccount(account);
+      setUserName(account.fullName || account.email);
+      setUserEmail(account.email);
+      setUserPhone(account.phone || '');
+      if (account.avatarUrl) setUserAvatar(account.avatarUrl);
+
+      setIsAuthenticated(true);
+      setActiveTab('home');
+    } catch (err: any) {
+      const msg = err.message || 'Đăng nhập không thành công.';
+      if (msg.includes('chưa xác minh') || msg.includes('EMAIL_NOT_VERIFIED')) {
+        Alert.alert(
+          'Tài khoản chưa xác minh',
+          'Tài khoản chưa kích hoạt mã OTP. Bạn có muốn nhập mã OTP để kích hoạt ngay?',
+          [
+            { text: 'Hủy', style: 'cancel' },
+            {
+              text: 'Nhập OTP',
+              onPress: () => {
+                setOtpEmail(cleanEmail);
+                setAuthScreen('verify_otp');
+                setResendCooldown(60);
+              },
+            },
+          ]
+        );
+      } else {
+        Alert.alert(t('auth.loginErrorTitle'), msg);
+      }
+    } finally {
+      setIsAuthLoading(false);
+    }
   };
 
-  const handleRegister = () => {
-    if (!regFullName.trim() || !regEmail.trim() || !regRobotCode.trim() || !regPassword) {
+  // Handle Google Login via ID Token
+  const handleGoogleLogin = async () => {
+    const token = googleIdTokenInput.trim();
+    if (!token) {
+      Alert.alert('Google Sign-In', 'Vui lòng nhập Google ID Token.');
+      return;
+    }
+
+    setIsAuthLoading(true);
+    try {
+      const { account } = await authApi.loginWithGoogle(token);
+      setUserAccount(account);
+      setUserName(account.fullName || account.email);
+      setUserEmail(account.email);
+      setUserPhone(account.phone || '');
+      if (account.avatarUrl) setUserAvatar(account.avatarUrl);
+
+      setShowGoogleModal(false);
+      setGoogleIdTokenInput('');
+      setIsAuthenticated(true);
+      setActiveTab('home');
+    } catch (err: any) {
+      Alert.alert('Google Login Thất Bại', err.message || 'Không thể đăng nhập bằng Google.');
+    } finally {
+      setIsAuthLoading(false);
+    }
+  };
+
+  // Handle Register via Backend API (Cleaned up fields)
+  const handleRegister = async () => {
+    const cleanFullName = regFullName.trim();
+    const cleanEmail = regEmail.trim().toLowerCase();
+    const cleanPhone = regPhone.trim();
+
+    if (!cleanFullName || !cleanEmail || !regPassword) {
       Alert.alert(t('auth.registerErrorTitle'), t('auth.registerMissingFields'));
       return;
     }
@@ -139,14 +258,200 @@ export default function MobileApp() {
       return;
     }
 
-    const newName = regFullName.trim();
-    const newEmail = regEmail.trim().toLowerCase();
-    setRole('admin');
-    setUserName(newName);
-    setUserEmail(newEmail);
-    setIsAuthenticated(true);
-    setActiveTab('home');
-    Alert.alert(t('auth.registerSuccessTitle'), t('auth.registerSuccessMsg', { name: newName }));
+    setIsAuthLoading(true);
+    try {
+      await authApi.register({
+        fullName: cleanFullName,
+        email: cleanEmail,
+        password: regPassword,
+        phone: cleanPhone || null,
+      });
+
+      // Đăng ký thành công -> Chuyển sang màn hình xác minh OTP
+      setOtpEmail(cleanEmail);
+      setOtpCode('');
+      setResendCooldown(60);
+      setAuthScreen('verify_otp');
+      Alert.alert(
+        'Đăng ký thành công',
+        'Mã xác thực OTP (6 chữ số) đã được gửi đến email của bạn. Vui lòng kiểm tra hộp thư để xác minh.'
+      );
+    } catch (err: any) {
+      const msg = err.message || 'Đăng ký không thành công.';
+      if (msg.includes('Tài khoản chưa xác minh vẫn được giữ') || msg.includes('Chưa thể gửi email')) {
+        setOtpEmail(cleanEmail);
+        setOtpCode('');
+        setResendCooldown(60);
+        setAuthScreen('verify_otp');
+        Alert.alert(
+          'Đăng ký tài khoản',
+          'Tài khoản đã tạo nhưng gửi email ban đầu gặp sự cố. Bạn có thể bấm "Gửi lại mã OTP" sau giây lát.'
+        );
+      } else {
+        Alert.alert(t('auth.registerErrorTitle'), msg);
+      }
+    } finally {
+      setIsAuthLoading(false);
+    }
+  };
+
+  // Handle Verify OTP
+  const handleVerifyOtp = async () => {
+    const cleanOtp = otpCode.trim();
+    if (cleanOtp.length !== 6) {
+      Alert.alert('Xác minh OTP', 'Mã OTP phải gồm đúng 6 chữ số.');
+      return;
+    }
+
+    setOtpLoading(true);
+    try {
+      const msg = await authApi.verifyEmail(otpEmail, cleanOtp);
+      Alert.alert('Thành công', msg || 'Xác minh tài khoản thành công! Bạn có thể đăng nhập ngay.', [
+        {
+          text: 'Đăng nhập',
+          onPress: () => {
+            setLoginEmail(otpEmail);
+            setAuthScreen('login');
+          },
+        },
+      ]);
+    } catch (err: any) {
+      Alert.alert('Xác minh OTP thất bại', err.message || 'Mã OTP không đúng hoặc đã hết hạn.');
+    } finally {
+      setOtpLoading(false);
+    }
+  };
+
+  // Handle Resend OTP (60s cooldown)
+  const handleResendOtp = async () => {
+    if (resendCooldown > 0 || resendLoading || !otpEmail) return;
+
+    setResendLoading(true);
+    try {
+      const msg = await authApi.requestOtp(otpEmail);
+      setResendCooldown(60);
+      Alert.alert('Gửi lại mã OTP', msg || 'Đã gửi mã xác thực mới đến email của bạn.');
+    } catch (err: any) {
+      Alert.alert('Không thể gửi lại mã', err.message || 'Vui lòng thử lại sau.');
+    } finally {
+      setResendLoading(false);
+    }
+  };
+
+  // Handle Save Profile
+  const handleSaveProfile = async () => {
+    if (!editFullName.trim()) {
+      Alert.alert('Lỗi', 'Họ và tên không được để trống.');
+      return;
+    }
+    setIsSavingProfile(true);
+    try {
+      const updated = await accountApi.updateProfile({
+        fullName: editFullName.trim(),
+        phone: editPhone.trim() || null,
+        avatarUrl: editAvatarUrl.trim() || null,
+      });
+      setUserAccount(updated);
+      setUserName(updated.fullName);
+      setUserPhone(updated.phone || '');
+      if (updated.avatarUrl) setUserAvatar(updated.avatarUrl);
+      setShowEditProfileModal(false);
+      Alert.alert('Thành công', 'Đã cập nhật thông tin cá nhân.');
+    } catch (e: any) {
+      Alert.alert('Lỗi', e.message || 'Cập nhật thông tin thất bại.');
+    } finally {
+      setIsSavingProfile(false);
+    }
+  };
+
+  // Handle Save Password Change
+  const handleSavePassword = async () => {
+    if (!currentPwd || !newPwd) {
+      Alert.alert('Lỗi', 'Vui lòng nhập mật khẩu hiện tại và mật khẩu mới.');
+      return;
+    }
+    if (newPwd.length < 8) {
+      Alert.alert('Lỗi', 'Mật khẩu mới phải có tối thiểu 8 ký tự.');
+      return;
+    }
+    if (newPwd !== confirmNewPwd) {
+      Alert.alert('Lỗi', 'Xác nhận mật khẩu mới không khớp.');
+      return;
+    }
+
+    setIsSavingPassword(true);
+    try {
+      const msg = await accountApi.changePassword({
+        currentPassword: currentPwd,
+        newPassword: newPwd,
+      });
+      setShowChangePasswordModal(false);
+      setCurrentPwd('');
+      setNewPwd('');
+      setConfirmNewPwd('');
+      Alert.alert('Thành công', msg, [
+        {
+          text: 'Đăng nhập lại',
+          onPress: async () => {
+            await authApi.logout();
+            setIsAuthenticated(false);
+            setAuthScreen('login');
+          },
+        },
+      ]);
+    } catch (e: any) {
+      Alert.alert('Đổi mật khẩu thất bại', e.message || 'Có lỗi xảy ra.');
+    } finally {
+      setIsSavingPassword(false);
+    }
+  };
+
+  // Handle Link Google Account
+  const handleSaveLinkGoogle = async () => {
+    if (!linkGooglePassword || !linkGoogleToken.trim()) {
+      Alert.alert('Lỗi', 'Vui lòng nhập mật khẩu hiện tại và Google ID Token.');
+      return;
+    }
+
+    setIsLinkingGoogle(true);
+    try {
+      const msg = await accountApi.linkGoogle({
+        currentPassword: linkGooglePassword,
+        idToken: linkGoogleToken.trim(),
+      });
+      setShowLinkGoogleModal(false);
+      setLinkGoogleToken('');
+      setLinkGooglePassword('');
+      Alert.alert('Thành công', msg);
+    } catch (e: any) {
+      Alert.alert('Liên kết thất bại', e.message || 'Không thể liên kết Google.');
+    } finally {
+      setIsLinkingGoogle(false);
+    }
+  };
+
+  // Handle Logout
+  const handleLogout = () => {
+    Alert.alert(
+      t('settings.logoutConfirmTitle'),
+      t('settings.logoutConfirmMsg'),
+      [
+        { text: t('common.buttons.cancel'), style: 'cancel' },
+        {
+          text: t('settings.logoutBtn'),
+          style: 'destructive',
+          onPress: async () => {
+            try {
+              await authApi.logout();
+            } catch {
+              // ignore
+            }
+            setIsAuthenticated(false);
+            setAuthScreen('login');
+          },
+        },
+      ]
+    );
   };
 
   const renderContent = () => {
@@ -322,31 +627,17 @@ export default function MobileApp() {
                 </View>
               </View>
 
-              {/* Role Switcher Test Bar inside Settings */}
-              <View style={styles.rolePreviewContainer}>
-                <Text style={styles.rolePreviewLabel}>{t('settings.testMode')}</Text>
-                <View style={styles.rolePreviewToggleGroup}>
-                  <TouchableOpacity 
-                    style={[styles.rolePreviewBtn, role === 'admin' && styles.rolePreviewBtnActive]}
-                    onPress={() => {
-                      setRole('admin');
-                      setUserName('Luan H. Bao Khang');
-                      setUserEmail('homeowner.khang@hsmibot.io');
-                    }}
-                  >
-                    <Text style={[styles.rolePreviewBtnText, role === 'admin' && styles.rolePreviewBtnTextActive]}>Admin</Text>
-                  </TouchableOpacity>
-                  <TouchableOpacity 
-                    style={[styles.rolePreviewBtn, role === 'member' && styles.rolePreviewBtnActive]}
-                    onPress={() => {
-                      setRole('member');
-                      setUserName('Bảo Châu');
-                      setUserEmail('member.chau@hsmibot.io');
-                    }}
-                  >
-                    <Text style={[styles.rolePreviewBtnText, role === 'member' && styles.rolePreviewBtnTextActive]}>Member</Text>
-                  </TouchableOpacity>
+              {/* Real Account Status Info */}
+              <View style={styles.accountStatusRow}>
+                <View style={styles.statusIndicatorBadge}>
+                  <View style={styles.activeDot} />
+                  <Text style={styles.statusIndicatorText}>
+                    {userAccount?.status === 'ACTIVE' ? 'Đã kích hoạt (Active)' : 'Đang hoạt động'}
+                  </Text>
                 </View>
+                {userPhone ? (
+                  <Text style={styles.accountPhoneText}>📱 {userPhone}</Text>
+                ) : null}
               </View>
             </View>
 
@@ -516,14 +807,19 @@ export default function MobileApp() {
               {/* Edit Personal Info */}
               <TouchableOpacity 
                 style={styles.settingsItem}
-                onPress={() => Alert.alert(t('settings.personalInfoAlertTitle'), t('settings.personalInfoAlertMsg', { name: role === 'admin' ? 'Luan H. Bao Khang' : 'Bảo Châu', email: userEmail }))}
+                onPress={() => {
+                  setEditFullName(userName);
+                  setEditPhone(userPhone);
+                  setEditAvatarUrl(userAvatar);
+                  setShowEditProfileModal(true);
+                }}
               >
                 <View style={[styles.settingsIconBox, { backgroundColor: '#EFF6FF' }]}>
                   <User size={18} color="#2563EB" />
                 </View>
                 <View style={styles.settingsItemContent}>
                   <Text style={styles.settingsItemTitle}>{t('settings.personalInfoTitle')}</Text>
-                  <Text style={styles.settingsItemSub}>{t('settings.personalInfoSub')}</Text>
+                  <Text style={styles.settingsItemSub}>{userEmail || t('settings.personalInfoSub')}</Text>
                 </View>
                 <ChevronRight size={18} color="#94A3B8" />
               </TouchableOpacity>
@@ -531,7 +827,12 @@ export default function MobileApp() {
               {/* Change Password */}
               <TouchableOpacity 
                 style={styles.settingsItem}
-                onPress={() => Alert.alert(t('settings.changePasswordAlertTitle'), t('settings.changePasswordAlertMsg'))}
+                onPress={() => {
+                  setCurrentPwd('');
+                  setNewPwd('');
+                  setConfirmNewPwd('');
+                  setShowChangePasswordModal(true);
+                }}
               >
                 <View style={[styles.settingsIconBox, { backgroundColor: '#FEF3C7' }]}>
                   <KeyRound size={18} color="#D97706" />
@@ -539,6 +840,25 @@ export default function MobileApp() {
                 <View style={styles.settingsItemContent}>
                   <Text style={styles.settingsItemTitle}>{t('settings.changePasswordTitle')}</Text>
                   <Text style={styles.settingsItemSub}>{t('settings.changePasswordSub')}</Text>
+                </View>
+                <ChevronRight size={18} color="#94A3B8" />
+              </TouchableOpacity>
+
+              {/* Link Google Account */}
+              <TouchableOpacity 
+                style={styles.settingsItem}
+                onPress={() => {
+                  setLinkGooglePassword('');
+                  setLinkGoogleToken('');
+                  setShowLinkGoogleModal(true);
+                }}
+              >
+                <View style={[styles.settingsIconBox, { backgroundColor: '#EEF2FF' }]}>
+                  <Sparkles size={18} color="#4F46E5" />
+                </View>
+                <View style={styles.settingsItemContent}>
+                  <Text style={styles.settingsItemTitle}>Liên kết Google</Text>
+                  <Text style={styles.settingsItemSub}>Liên kết tài khoản Google để đăng nhập nhanh</Text>
                 </View>
                 <ChevronRight size={18} color="#94A3B8" />
               </TouchableOpacity>
@@ -644,23 +964,7 @@ export default function MobileApp() {
             <TouchableOpacity 
               style={styles.logoutBtn}
               activeOpacity={0.8}
-              onPress={() => {
-                Alert.alert(
-                  t('settings.logoutConfirmTitle'),
-                  t('settings.logoutConfirmMsg'),
-                  [
-                    { text: t('common.buttons.cancel'), style: 'cancel' },
-                    { 
-                      text: t('settings.logoutBtn'), 
-                      style: 'destructive',
-                      onPress: () => {
-                        setIsAuthenticated(false);
-                        setAuthScreen('login');
-                      }
-                    }
-                  ]
-                );
-              }}
+              onPress={handleLogout}
             >
               <LogOut size={18} color="#DC2626" />
               <Text style={styles.logoutBtnText}>{t('settings.logoutBtn')}</Text>
@@ -723,32 +1027,6 @@ export default function MobileApp() {
         <Text style={styles.authCardTitle}>{t('auth.loginTitle')}</Text>
         <Text style={styles.authCardDesc}>{t('auth.loginDesc')}</Text>
 
-        {/* Quick Fill Demo Box */}
-        <View style={styles.quickFillContainer}>
-          <Text style={styles.quickFillLabel}>{t('auth.quickFillLabel')}</Text>
-          <View style={styles.quickFillRow}>
-            <TouchableOpacity 
-              style={[styles.quickFillBtn, loginEmail.includes('khang') && styles.quickFillBtnActive]}
-              onPress={() => handleQuickFill('admin')}
-            >
-              <ShieldCheck size={14} color={loginEmail.includes('khang') ? '#1D4ED8' : '#64748B'} />
-              <Text style={[styles.quickFillBtnText, loginEmail.includes('khang') && styles.quickFillBtnTextActive]}>
-                {t('auth.quickFillAdmin')}
-              </Text>
-            </TouchableOpacity>
-
-            <TouchableOpacity 
-              style={[styles.quickFillBtn, loginEmail.includes('chau') && styles.quickFillBtnActive]}
-              onPress={() => handleQuickFill('member')}
-            >
-              <User size={14} color={loginEmail.includes('chau') ? '#6D28D9' : '#64748B'} />
-              <Text style={[styles.quickFillBtnText, loginEmail.includes('chau') && styles.quickFillBtnTextActiveMember]}>
-                {t('auth.quickFillMember')}
-              </Text>
-            </TouchableOpacity>
-          </View>
-        </View>
-
         {/* Email Input */}
         <View style={styles.inputGroup}>
           <Text style={styles.inputLabel}>{t('auth.emailLabel')}</Text>
@@ -763,6 +1041,7 @@ export default function MobileApp() {
               keyboardType="email-address"
               autoCapitalize="none"
               autoCorrect={false}
+              editable={!isAuthLoading}
             />
           </View>
         </View>
@@ -785,6 +1064,7 @@ export default function MobileApp() {
               onChangeText={setLoginPassword}
               secureTextEntry={!showLoginPassword}
               autoCapitalize="none"
+              editable={!isAuthLoading}
             />
             <TouchableOpacity onPress={() => setShowLoginPassword(!showLoginPassword)} style={styles.eyeBtn}>
               {showLoginPassword ? (
@@ -798,12 +1078,37 @@ export default function MobileApp() {
 
         {/* Submit Login Button */}
         <TouchableOpacity 
-          style={styles.authPrimaryBtn}
+          style={[styles.authPrimaryBtn, isAuthLoading && { opacity: 0.7 }]}
           onPress={handleLogin}
+          disabled={isAuthLoading}
           activeOpacity={0.85}
         >
-          <Text style={styles.authPrimaryBtnText}>{t('auth.loginButton')}</Text>
-          <ArrowRight size={18} color="#FFFFFF" />
+          {isAuthLoading ? (
+            <ActivityIndicator size="small" color="#FFFFFF" />
+          ) : (
+            <>
+              <Text style={styles.authPrimaryBtnText}>{t('auth.loginButton')}</Text>
+              <ArrowRight size={18} color="#FFFFFF" />
+            </>
+          )}
+        </TouchableOpacity>
+
+        {/* Divider OR */}
+        <View style={styles.authDividerRow}>
+          <View style={styles.authDividerLine} />
+          <Text style={styles.authDividerText}>{t('auth.orDivider') || 'HOẶC'}</Text>
+          <View style={styles.authDividerLine} />
+        </View>
+
+        {/* Google Sign In Button */}
+        <TouchableOpacity 
+          style={styles.googleLoginBtn}
+          onPress={() => setShowGoogleModal(true)}
+          activeOpacity={0.85}
+          disabled={isAuthLoading}
+        >
+          <Sparkles size={18} color="#4F46E5" />
+          <Text style={styles.googleLoginBtnText}>{t('auth.loginWithGoogle') || 'Đăng nhập với Google'}</Text>
         </TouchableOpacity>
 
         {/* Switch to Register */}
@@ -814,17 +1119,6 @@ export default function MobileApp() {
           </TouchableOpacity>
         </View>
       </View>
-
-      {/* Guest Demo Button */}
-      <TouchableOpacity 
-        style={styles.guestDemoBtn}
-        onPress={() => {
-          setIsAuthenticated(true);
-          setActiveTab('home');
-        }}
-      >
-        <Text style={styles.guestDemoText}>{t('settings.guestDemoBtn')}</Text>
-      </TouchableOpacity>
     </ScrollView>
   );
 
@@ -834,6 +1128,7 @@ export default function MobileApp() {
       <TouchableOpacity 
         style={styles.regBackBtn}
         onPress={() => setAuthScreen('login')}
+        disabled={isAuthLoading}
       >
         <ArrowLeft size={18} color="#1E293B" />
         <Text style={styles.regBackBtnText}>{t('settings.backToLogin')}</Text>
@@ -843,9 +1138,9 @@ export default function MobileApp() {
       <View style={styles.authCard}>
         <View style={styles.regHeaderBadgeRow}>
           <Text style={styles.authCardTitle}>{t('auth.registerTitle')}</Text>
-          <View style={styles.adminOnlyBadge}>
-            <ShieldCheck size={12} color="#1D4ED8" />
-            <Text style={styles.adminOnlyBadgeText}>{t('common.roles.adminShort')}</Text>
+          <View style={styles.accountTypeBadge}>
+            <User size={12} color="#2563EB" />
+            <Text style={styles.accountTypeBadgeText}>Account</Text>
           </View>
         </View>
         <Text style={styles.authCardDesc}>
@@ -863,6 +1158,7 @@ export default function MobileApp() {
               placeholderTextColor="#94A3B8"
               value={regFullName}
               onChangeText={setRegFullName}
+              editable={!isAuthLoading}
             />
           </View>
         </View>
@@ -880,6 +1176,8 @@ export default function MobileApp() {
               onChangeText={setRegEmail}
               keyboardType="email-address"
               autoCapitalize="none"
+              autoCorrect={false}
+              editable={!isAuthLoading}
             />
           </View>
         </View>
@@ -896,22 +1194,7 @@ export default function MobileApp() {
               value={regPhone}
               onChangeText={setRegPhone}
               keyboardType="phone-pad"
-            />
-          </View>
-        </View>
-
-        {/* Robot Pairing Code */}
-        <View style={styles.inputGroup}>
-          <Text style={styles.inputLabel}>{t('auth.robotCodeLabel')}</Text>
-          <View style={styles.inputWrapper}>
-            <Cpu size={18} color="#64748B" />
-            <TextInput 
-              style={styles.inputField}
-              placeholder={t('auth.robotCodePlaceholder')}
-              placeholderTextColor="#94A3B8"
-              value={regRobotCode}
-              onChangeText={setRegRobotCode}
-              autoCapitalize="characters"
+              editable={!isAuthLoading}
             />
           </View>
         </View>
@@ -929,6 +1212,7 @@ export default function MobileApp() {
               onChangeText={setRegPassword}
               secureTextEntry={!showRegPassword}
               autoCapitalize="none"
+              editable={!isAuthLoading}
             />
             <TouchableOpacity onPress={() => setShowRegPassword(!showRegPassword)} style={styles.eyeBtn}>
               {showRegPassword ? (
@@ -953,6 +1237,7 @@ export default function MobileApp() {
               onChangeText={setRegConfirmPassword}
               secureTextEntry={!showRegPassword}
               autoCapitalize="none"
+              editable={!isAuthLoading}
             />
           </View>
         </View>
@@ -962,6 +1247,7 @@ export default function MobileApp() {
           style={styles.termsRow}
           onPress={() => setAgreeTerms(!agreeTerms)}
           activeOpacity={0.8}
+          disabled={isAuthLoading}
         >
           <View style={[styles.checkboxBox, agreeTerms && styles.checkboxBoxActive]}>
             {agreeTerms && <Check size={14} color="#FFFFFF" />}
@@ -973,23 +1259,440 @@ export default function MobileApp() {
 
         {/* Submit Register Button */}
         <TouchableOpacity 
-          style={styles.authPrimaryBtn}
+          style={[styles.authPrimaryBtn, isAuthLoading && { opacity: 0.7 }]}
           onPress={handleRegister}
+          disabled={isAuthLoading}
           activeOpacity={0.85}
         >
-          <Text style={styles.authPrimaryBtnText}>{t('auth.registerButton')}</Text>
-          <CheckCircle2 size={18} color="#FFFFFF" />
+          {isAuthLoading ? (
+            <ActivityIndicator size="small" color="#FFFFFF" />
+          ) : (
+            <>
+              <Text style={styles.authPrimaryBtnText}>{t('auth.registerButton')}</Text>
+              <CheckCircle2 size={18} color="#FFFFFF" />
+            </>
+          )}
         </TouchableOpacity>
 
         {/* Switch back to Login */}
         <View style={styles.authFooterRow}>
           <Text style={styles.authFooterText}>{t('auth.alreadyAccountPrompt')} </Text>
-          <TouchableOpacity onPress={() => setAuthScreen('login')}>
+          <TouchableOpacity onPress={() => setAuthScreen('login')} disabled={isAuthLoading}>
             <Text style={styles.authLinkText}>{t('auth.loginNowLink')}</Text>
           </TouchableOpacity>
         </View>
       </View>
     </ScrollView>
+  );
+
+  // OTP Verification Screen
+  const renderOtpScreen = () => (
+    <ScrollView contentContainerStyle={styles.authScrollContainer} showsVerticalScrollIndicator={false}>
+      {/* Back to Login */}
+      <TouchableOpacity 
+        style={styles.regBackBtn}
+        onPress={() => setAuthScreen('login')}
+        disabled={otpLoading}
+      >
+        <ArrowLeft size={18} color="#1E293B" />
+        <Text style={styles.regBackBtnText}>{t('settings.backToLogin')}</Text>
+      </TouchableOpacity>
+
+      <View style={styles.authCard}>
+        <View style={styles.otpHeaderIconBox}>
+          <Mail size={32} color="#2563EB" />
+        </View>
+
+        <Text style={styles.authCardTitle}>Xác minh Email</Text>
+        <Text style={styles.authCardDesc}>
+          Hệ thống đã gửi mã OTP 6 chữ số tới địa chỉ email của bạn:
+        </Text>
+
+        {/* Email Badge */}
+        <View style={styles.otpEmailBadge}>
+          <Mail size={14} color="#2563EB" />
+          <Text style={styles.otpEmailText}>{otpEmail}</Text>
+        </View>
+
+        {/* OTP Input Field */}
+        <View style={styles.inputGroup}>
+          <Text style={styles.inputLabel}>Nhập mã xác thực (6 số)</Text>
+          <View style={styles.inputWrapper}>
+            <KeyRound size={18} color="#64748B" />
+            <TextInput 
+              style={[styles.inputField, styles.otpInputField]}
+              placeholder="000000"
+              placeholderTextColor="#94A3B8"
+              value={otpCode}
+              onChangeText={(txt) => setOtpCode(txt.replace(/[^0-9]/g, '').slice(0, 6))}
+              keyboardType="number-pad"
+              maxLength={6}
+              editable={!otpLoading}
+            />
+          </View>
+        </View>
+
+        {/* Confirm OTP Button */}
+        <TouchableOpacity 
+          style={[styles.authPrimaryBtn, (otpLoading || otpCode.length !== 6) && { opacity: 0.7 }]}
+          onPress={handleVerifyOtp}
+          disabled={otpLoading || otpCode.length !== 6}
+          activeOpacity={0.85}
+        >
+          {otpLoading ? (
+            <ActivityIndicator size="small" color="#FFFFFF" />
+          ) : (
+            <>
+              <Text style={styles.authPrimaryBtnText}>Kích hoạt tài khoản</Text>
+              <CheckCircle2 size={18} color="#FFFFFF" />
+            </>
+          )}
+        </TouchableOpacity>
+
+        {/* Resend OTP Row with Cooldown */}
+        <View style={styles.otpResendContainer}>
+          <Text style={styles.authFooterText}>Không nhận được mã? </Text>
+          {resendCooldown > 0 ? (
+            <View style={styles.cooldownBadge}>
+              <Clock size={12} color="#64748B" />
+              <Text style={styles.cooldownText}>Gửi lại sau ({resendCooldown}s)</Text>
+            </View>
+          ) : (
+            <TouchableOpacity 
+              onPress={handleResendOtp}
+              disabled={resendLoading}
+              style={styles.resendBtn}
+            >
+              {resendLoading ? (
+                <ActivityIndicator size="small" color="#2563EB" />
+              ) : (
+                <Text style={styles.authLinkText}>Gửi lại mã OTP</Text>
+              )}
+            </TouchableOpacity>
+          )}
+        </View>
+      </View>
+    </ScrollView>
+  );
+
+  // Google Login Token Input Modal
+  const renderGoogleModal = () => (
+    <Modal
+      visible={showGoogleModal}
+      transparent
+      animationType="fade"
+      onRequestClose={() => !isAuthLoading && setShowGoogleModal(false)}
+    >
+      <TouchableOpacity 
+        style={styles.modalOverlay}
+        activeOpacity={1}
+        onPress={() => !isAuthLoading && setShowGoogleModal(false)}
+      >
+        <TouchableOpacity activeOpacity={1} style={styles.actionModalCard}>
+          <View style={styles.modalHeader}>
+            <View style={styles.modalHeaderTitleGroup}>
+              <View style={[styles.langModalIconBox, { backgroundColor: '#EEF2FF' }]}>
+                <Sparkles size={18} color="#4F46E5" />
+              </View>
+              <Text style={styles.modalTitle}>Đăng nhập với Google</Text>
+            </View>
+            <TouchableOpacity 
+              style={styles.modalCloseBtn}
+              onPress={() => setShowGoogleModal(false)}
+              disabled={isAuthLoading}
+            >
+              <X size={18} color="#64748B" />
+            </TouchableOpacity>
+          </View>
+
+          <Text style={styles.modalDesc}>
+            Dán Google ID Token được cung cấp từ Google Sign-In SDK để đăng nhập tài khoản.
+          </Text>
+
+          <View style={styles.inputGroup}>
+            <Text style={styles.inputLabel}>Google ID Token (RS256 JWT)</Text>
+            <TextInput 
+              style={[styles.inputField, styles.modalTextArea]}
+              placeholder="eyJhbGciOiJSUzI1NiIsImtpZCI6..."
+              placeholderTextColor="#94A3B8"
+              value={googleIdTokenInput}
+              onChangeText={setGoogleIdTokenInput}
+              multiline
+              numberOfLines={4}
+              autoCapitalize="none"
+              editable={!isAuthLoading}
+            />
+          </View>
+
+          <TouchableOpacity 
+            style={[styles.modalPrimaryBtn, isAuthLoading && { opacity: 0.7 }]}
+            onPress={handleGoogleLogin}
+            disabled={isAuthLoading}
+            activeOpacity={0.85}
+          >
+            {isAuthLoading ? (
+              <ActivityIndicator size="small" color="#FFFFFF" />
+            ) : (
+              <Text style={styles.modalPrimaryBtnText}>Xác thực & Đăng nhập</Text>
+            )}
+          </TouchableOpacity>
+        </TouchableOpacity>
+      </TouchableOpacity>
+    </Modal>
+  );
+
+  // Edit Profile Modal
+  const renderEditProfileModal = () => (
+    <Modal
+      visible={showEditProfileModal}
+      transparent
+      animationType="fade"
+      onRequestClose={() => !isSavingProfile && setShowEditProfileModal(false)}
+    >
+      <TouchableOpacity 
+        style={styles.modalOverlay}
+        activeOpacity={1}
+        onPress={() => !isSavingProfile && setShowEditProfileModal(false)}
+      >
+        <TouchableOpacity activeOpacity={1} style={styles.actionModalCard}>
+          <View style={styles.modalHeader}>
+            <View style={styles.modalHeaderTitleGroup}>
+              <View style={[styles.langModalIconBox, { backgroundColor: '#EFF6FF' }]}>
+                <User size={18} color="#2563EB" />
+              </View>
+              <Text style={styles.modalTitle}>Cập nhật thông tin cá nhân</Text>
+            </View>
+            <TouchableOpacity 
+              style={styles.modalCloseBtn}
+              onPress={() => setShowEditProfileModal(false)}
+              disabled={isSavingProfile}
+            >
+              <X size={18} color="#64748B" />
+            </TouchableOpacity>
+          </View>
+
+          <View style={styles.inputGroup}>
+            <Text style={styles.inputLabel}>Họ và tên *</Text>
+            <TextInput 
+              style={styles.modalInput}
+              placeholder="Nhập họ và tên đầy đủ"
+              placeholderTextColor="#94A3B8"
+              value={editFullName}
+              onChangeText={setEditFullName}
+              editable={!isSavingProfile}
+            />
+          </View>
+
+          <View style={styles.inputGroup}>
+            <Text style={styles.inputLabel}>Số điện thoại</Text>
+            <TextInput 
+              style={styles.modalInput}
+              placeholder="VD: 0912345678"
+              placeholderTextColor="#94A3B8"
+              value={editPhone}
+              onChangeText={setEditPhone}
+              keyboardType="phone-pad"
+              editable={!isSavingProfile}
+            />
+          </View>
+
+          <View style={styles.inputGroup}>
+            <Text style={styles.inputLabel}>Đường dẫn ảnh đại diện (Avatar URL)</Text>
+            <TextInput 
+              style={styles.modalInput}
+              placeholder="https://..."
+              placeholderTextColor="#94A3B8"
+              value={editAvatarUrl}
+              onChangeText={setEditAvatarUrl}
+              autoCapitalize="none"
+              editable={!isSavingProfile}
+            />
+          </View>
+
+          <TouchableOpacity 
+            style={[styles.modalPrimaryBtn, isSavingProfile && { opacity: 0.7 }]}
+            onPress={handleSaveProfile}
+            disabled={isSavingProfile}
+            activeOpacity={0.85}
+          >
+            {isSavingProfile ? (
+              <ActivityIndicator size="small" color="#FFFFFF" />
+            ) : (
+              <Text style={styles.modalPrimaryBtnText}>Lưu thay đổi</Text>
+            )}
+          </TouchableOpacity>
+        </TouchableOpacity>
+      </TouchableOpacity>
+    </Modal>
+  );
+
+  // Change Password Modal
+  const renderChangePasswordModal = () => (
+    <Modal
+      visible={showChangePasswordModal}
+      transparent
+      animationType="fade"
+      onRequestClose={() => !isSavingPassword && setShowChangePasswordModal(false)}
+    >
+      <TouchableOpacity 
+        style={styles.modalOverlay}
+        activeOpacity={1}
+        onPress={() => !isSavingPassword && setShowChangePasswordModal(false)}
+      >
+        <TouchableOpacity activeOpacity={1} style={styles.actionModalCard}>
+          <View style={styles.modalHeader}>
+            <View style={styles.modalHeaderTitleGroup}>
+              <View style={[styles.langModalIconBox, { backgroundColor: '#FEF3C7' }]}>
+                <KeyRound size={18} color="#D97706" />
+              </View>
+              <Text style={styles.modalTitle}>Đổi mật khẩu</Text>
+            </View>
+            <TouchableOpacity 
+              style={styles.modalCloseBtn}
+              onPress={() => setShowChangePasswordModal(false)}
+              disabled={isSavingPassword}
+            >
+              <X size={18} color="#64748B" />
+            </TouchableOpacity>
+          </View>
+
+          <View style={styles.inputGroup}>
+            <Text style={styles.inputLabel}>Mật khẩu hiện tại *</Text>
+            <TextInput 
+              style={styles.modalInput}
+              placeholder="Nhập mật khẩu hiện tại"
+              placeholderTextColor="#94A3B8"
+              value={currentPwd}
+              onChangeText={setCurrentPwd}
+              secureTextEntry
+              autoCapitalize="none"
+              editable={!isSavingPassword}
+            />
+          </View>
+
+          <View style={styles.inputGroup}>
+            <Text style={styles.inputLabel}>Mật khẩu mới (tối thiểu 8 ký tự) *</Text>
+            <TextInput 
+              style={styles.modalInput}
+              placeholder="Nhập mật khẩu mới"
+              placeholderTextColor="#94A3B8"
+              value={newPwd}
+              onChangeText={setNewPwd}
+              secureTextEntry
+              autoCapitalize="none"
+              editable={!isSavingPassword}
+            />
+          </View>
+
+          <View style={styles.inputGroup}>
+            <Text style={styles.inputLabel}>Xác nhận mật khẩu mới *</Text>
+            <TextInput 
+              style={styles.modalInput}
+              placeholder="Nhập lại mật khẩu mới"
+              placeholderTextColor="#94A3B8"
+              value={confirmNewPwd}
+              onChangeText={setConfirmNewPwd}
+              secureTextEntry
+              autoCapitalize="none"
+              editable={!isSavingPassword}
+            />
+          </View>
+
+          <TouchableOpacity 
+            style={[styles.modalPrimaryBtn, isSavingPassword && { opacity: 0.7 }]}
+            onPress={handleSavePassword}
+            disabled={isSavingPassword}
+            activeOpacity={0.85}
+          >
+            {isSavingPassword ? (
+              <ActivityIndicator size="small" color="#FFFFFF" />
+            ) : (
+              <Text style={styles.modalPrimaryBtnText}>Cập nhật mật khẩu</Text>
+            )}
+          </TouchableOpacity>
+        </TouchableOpacity>
+      </TouchableOpacity>
+    </Modal>
+  );
+
+  // Link Google Account Modal
+  const renderLinkGoogleModal = () => (
+    <Modal
+      visible={showLinkGoogleModal}
+      transparent
+      animationType="fade"
+      onRequestClose={() => !isLinkingGoogle && setShowLinkGoogleModal(false)}
+    >
+      <TouchableOpacity 
+        style={styles.modalOverlay}
+        activeOpacity={1}
+        onPress={() => !isLinkingGoogle && setShowLinkGoogleModal(false)}
+      >
+        <TouchableOpacity activeOpacity={1} style={styles.actionModalCard}>
+          <View style={styles.modalHeader}>
+            <View style={styles.modalHeaderTitleGroup}>
+              <View style={[styles.langModalIconBox, { backgroundColor: '#EEF2FF' }]}>
+                <Sparkles size={18} color="#4F46E5" />
+              </View>
+              <Text style={styles.modalTitle}>Liên kết tài khoản Google</Text>
+            </View>
+            <TouchableOpacity 
+              style={styles.modalCloseBtn}
+              onPress={() => setShowLinkGoogleModal(false)}
+              disabled={isLinkingGoogle}
+            >
+              <X size={18} color="#64748B" />
+            </TouchableOpacity>
+          </View>
+
+          <Text style={styles.modalDesc}>
+            Nhập mật khẩu hiện tại và Google ID Token để liên kết danh tính Google vào tài khoản HSMIBot này.
+          </Text>
+
+          <View style={styles.inputGroup}>
+            <Text style={styles.inputLabel}>Mật khẩu tài khoản hiện tại *</Text>
+            <TextInput 
+              style={styles.modalInput}
+              placeholder="Nhập mật khẩu tài khoản"
+              placeholderTextColor="#94A3B8"
+              value={linkGooglePassword}
+              onChangeText={setLinkGooglePassword}
+              secureTextEntry
+              autoCapitalize="none"
+              editable={!isLinkingGoogle}
+            />
+          </View>
+
+          <View style={styles.inputGroup}>
+            <Text style={styles.inputLabel}>Google ID Token (RS256 JWT) *</Text>
+            <TextInput 
+              style={[styles.inputField, styles.modalTextArea]}
+              placeholder="eyJhbGciOiJSUzI1NiIsImtpZCI6..."
+              placeholderTextColor="#94A3B8"
+              value={linkGoogleToken}
+              onChangeText={setLinkGoogleToken}
+              multiline
+              numberOfLines={4}
+              autoCapitalize="none"
+              editable={!isLinkingGoogle}
+            />
+          </View>
+
+          <TouchableOpacity 
+            style={[styles.modalPrimaryBtn, isLinkingGoogle && { opacity: 0.7 }]}
+            onPress={handleSaveLinkGoogle}
+            disabled={isLinkingGoogle}
+            activeOpacity={0.85}
+          >
+            {isLinkingGoogle ? (
+              <ActivityIndicator size="small" color="#FFFFFF" />
+            ) : (
+              <Text style={styles.modalPrimaryBtnText}>Xác nhận liên kết</Text>
+            )}
+          </TouchableOpacity>
+        </TouchableOpacity>
+      </TouchableOpacity>
+    </Modal>
   );
 
   // Language Selection Modal Component
@@ -1069,7 +1772,7 @@ export default function MobileApp() {
     </Modal>
   );
 
-  // Authentication Gate: Render Login or Register if not logged in
+  // Authentication Gate: Render Login, Register, or Verify OTP if not logged in
   if (!isAuthenticated) {
     return (
       <SafeAreaView style={styles.container}>
@@ -1078,9 +1781,12 @@ export default function MobileApp() {
           behavior={Platform.OS === 'ios' ? 'padding' : undefined}
           style={{ flex: 1 }}
         >
-          {authScreen === 'login' ? renderLoginScreen() : renderRegisterScreen()}
+          {authScreen === 'login' && renderLoginScreen()}
+          {authScreen === 'register' && renderRegisterScreen()}
+          {authScreen === 'verify_otp' && renderOtpScreen()}
         </KeyboardAvoidingView>
         {renderLanguageModal()}
+        {renderGoogleModal()}
       </SafeAreaView>
     );
   }
@@ -1163,6 +1869,9 @@ export default function MobileApp() {
       </View>
 
       {renderLanguageModal()}
+      {renderEditProfileModal()}
+      {renderChangePasswordModal()}
+      {renderLinkGoogleModal()}
     </SafeAreaView>
   );
 }
@@ -2241,5 +2950,193 @@ const styles = StyleSheet.create({
   langRadioCircleActive: {
     borderColor: '#2563EB',
     backgroundColor: '#2563EB',
+  },
+  // Auth divider
+  authDividerRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    marginVertical: 14,
+    gap: 10,
+  },
+  authDividerLine: {
+    flex: 1,
+    height: 1,
+    backgroundColor: '#E2E8F0',
+  },
+  authDividerText: {
+    fontSize: 12,
+    fontWeight: '700',
+    color: '#94A3B8',
+  },
+  // Google sign in button
+  googleLoginBtn: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'center',
+    gap: 8,
+    backgroundColor: '#FFFFFF',
+    borderWidth: 1.5,
+    borderColor: '#E2E8F0',
+    borderRadius: 14,
+    paddingVertical: 12,
+    marginBottom: 8,
+  },
+  googleLoginBtnText: {
+    fontSize: 14,
+    fontWeight: '700',
+    color: '#1E293B',
+  },
+  // Register Account Badge
+  accountTypeBadge: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 4,
+    backgroundColor: '#EFF6FF',
+    paddingHorizontal: 8,
+    paddingVertical: 3,
+    borderRadius: 8,
+    borderWidth: 1,
+    borderColor: '#DBEAFE',
+  },
+  accountTypeBadgeText: {
+    fontSize: 11,
+    fontWeight: '700',
+    color: '#2563EB',
+  },
+  // OTP Screen Styles
+  otpHeaderIconBox: {
+    width: 64,
+    height: 64,
+    borderRadius: 32,
+    backgroundColor: '#EFF6FF',
+    alignSelf: 'center',
+    justifyContent: 'center',
+    alignItems: 'center',
+    marginBottom: 16,
+    borderWidth: 1,
+    borderColor: '#DBEAFE',
+  },
+  otpEmailBadge: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    alignSelf: 'center',
+    gap: 6,
+    backgroundColor: '#F1F5F9',
+    paddingHorizontal: 12,
+    paddingVertical: 6,
+    borderRadius: 20,
+    marginBottom: 20,
+    borderWidth: 1,
+    borderColor: '#E2E8F0',
+  },
+  otpEmailText: {
+    fontSize: 13,
+    fontWeight: '700',
+    color: '#1E293B',
+  },
+  otpInputField: {
+    fontSize: 22,
+    fontWeight: '800',
+    letterSpacing: 6,
+    textAlign: 'center',
+  },
+  otpResendContainer: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'center',
+    marginTop: 16,
+    gap: 6,
+  },
+  cooldownBadge: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 4,
+    backgroundColor: '#F1F5F9',
+    paddingHorizontal: 8,
+    paddingVertical: 4,
+    borderRadius: 8,
+  },
+  cooldownText: {
+    fontSize: 12,
+    fontWeight: '600',
+    color: '#64748B',
+  },
+  resendBtn: {
+    paddingVertical: 4,
+    paddingHorizontal: 6,
+  },
+  // Modal Cards
+  actionModalCard: {
+    backgroundColor: '#FFFFFF',
+    borderRadius: 24,
+    padding: 20,
+    width: '100%',
+    maxWidth: 420,
+    shadowColor: '#000',
+    shadowOffset: { width: 0, height: 10 },
+    shadowOpacity: 0.15,
+    shadowRadius: 20,
+    elevation: 8,
+  },
+  modalDesc: {
+    fontSize: 13,
+    color: '#64748B',
+    lineHeight: 18,
+    marginBottom: 16,
+  },
+  modalInput: {
+    backgroundColor: '#F8FAFC',
+    borderWidth: 1,
+    borderColor: '#E2E8F0',
+    borderRadius: 12,
+    paddingHorizontal: 14,
+    paddingVertical: 10,
+    fontSize: 14,
+    color: '#0F172A',
+  },
+  modalTextArea: {
+    minHeight: 80,
+    textAlignVertical: 'top',
+  },
+  modalPrimaryBtn: {
+    backgroundColor: '#2563EB',
+    borderRadius: 14,
+    paddingVertical: 13,
+    alignItems: 'center',
+    justifyContent: 'center',
+    marginTop: 8,
+  },
+  modalPrimaryBtnText: {
+    color: '#FFFFFF',
+    fontSize: 14,
+    fontWeight: '700',
+  },
+  // Settings Account Status Row
+  accountStatusRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    paddingTop: 12,
+    borderTopWidth: 1,
+    borderTopColor: '#F1F5F9',
+  },
+  statusIndicatorBadge: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 6,
+    backgroundColor: '#ECFDF5',
+    paddingHorizontal: 8,
+    paddingVertical: 3,
+    borderRadius: 8,
+  },
+  statusIndicatorText: {
+    fontSize: 11,
+    fontWeight: '700',
+    color: '#059669',
+  },
+  accountPhoneText: {
+    fontSize: 12,
+    fontWeight: '600',
+    color: '#64748B',
   },
 });
