@@ -1,0 +1,341 @@
+import { getApiBaseUrl } from './apiConfig';
+import { authStorage } from './authStorage';
+import { BackendAccount, MobileUserProfile } from '../types';
+
+export interface RegisterRequest {
+  email: string;
+  password: string;
+  fullName: string;
+  phone?: string | null;
+}
+
+export interface LoginRequest {
+  email: string;
+  password: string;
+}
+
+export interface AuthSessionResult {
+  user: MobileUserProfile;
+  accessToken: string;
+  refreshToken?: string;
+  account: BackendAccount;
+}
+
+export const authApi = {
+  /**
+   * Đăng ký tài khoản độc lập mới
+   * Method: POST /api/auth/register
+   * Body: { email, password, fullName, phone }
+   * Header: X-Client-Type: mobile
+   */
+  async register(data: RegisterRequest): Promise<BackendAccount> {
+    const baseUrl = getApiBaseUrl();
+    const res = await fetch(`${baseUrl}/api/auth/register`, {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        'X-Client-Type': 'mobile',
+      },
+      body: JSON.stringify({
+        email: data.email.trim().toLowerCase(),
+        password: data.password,
+        fullName: data.fullName.trim(),
+        phone: data.phone?.trim() || null,
+      }),
+    });
+
+    const resJson = await res.json().catch(() => null);
+
+    if (!res.ok) {
+      const code = resJson?.code;
+      let errorMsg = resJson?.message;
+      if (res.status === 409 || code === 'DUPLICATE_EMAIL') {
+        errorMsg = 'Email này đã tồn tại trong hệ thống.';
+      } else if (!errorMsg) {
+        errorMsg = 'Đăng ký tài khoản không thành công. Vui lòng thử lại.';
+      }
+      throw new Error(errorMsg);
+    }
+
+    return resJson.data as BackendAccount;
+  },
+
+  /**
+   * Yêu cầu gửi hoặc gửi lại mã OTP xác minh email
+   * Method: POST /api/auth/email/otp/request (Public)
+   * Header: X-Client-Type: mobile
+   */
+  async requestOtp(email: string): Promise<string> {
+    const baseUrl = getApiBaseUrl();
+    const res = await fetch(`${baseUrl}/api/auth/email/otp/request`, {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        'X-Client-Type': 'mobile',
+      },
+      body: JSON.stringify({
+        email: email.trim().toLowerCase(),
+      }),
+    });
+
+    const resJson = await res.json().catch(() => null);
+
+    if (!res.ok) {
+      const errorMsg = resJson?.message || 'Không thể gửi mã xác minh. Vui lòng thử lại sau.';
+      throw new Error(errorMsg);
+    }
+
+    return resJson?.data?.message || 'Yêu cầu gửi mã xác minh đã được tiếp nhận.';
+  },
+
+  /**
+   * Xác thực mã OTP email 6 số
+   * Method: POST /api/auth/email/verify (Public)
+   * Header: X-Client-Type: mobile
+   */
+  async verifyEmail(email: string, otp: string): Promise<string> {
+    const baseUrl = getApiBaseUrl();
+    const res = await fetch(`${baseUrl}/api/auth/email/verify`, {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        'X-Client-Type': 'mobile',
+      },
+      body: JSON.stringify({
+        email: email.trim().toLowerCase(),
+        otp: otp.trim(),
+      }),
+    });
+
+    const resJson = await res.json().catch(() => null);
+
+    if (!res.ok) {
+      const code = resJson?.code;
+      let errorMsg = resJson?.message;
+      if (res.status === 400 || code === 'INVALID_OTP') {
+        errorMsg = 'Mã OTP không đúng, đã hết hạn hoặc đã được sử dụng.';
+      } else if (res.status === 429 || code === 'OTP_RATE_LIMITED') {
+        errorMsg = 'Bạn đã nhập sai quá số lần quy định. Vui lòng thử lại sau.';
+      } else if (!errorMsg) {
+        errorMsg = 'Xác minh email không thành công.';
+      }
+      throw new Error(errorMsg);
+    }
+
+    return resJson?.data?.message || 'Xác minh email thành công. Vui lòng đăng nhập.';
+  },
+
+  /**
+   * Đăng nhập bằng email và mật khẩu (Mobile transport)
+   * Method: POST /api/auth/login
+   * Native Mobile nhận refreshToken trong JSON body.
+   */
+  async login(data: LoginRequest): Promise<AuthSessionResult> {
+    const baseUrl = getApiBaseUrl();
+    const res = await fetch(`${baseUrl}/api/auth/login`, {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        'X-Client-Type': 'mobile',
+      },
+      body: JSON.stringify({
+        email: data.email.trim().toLowerCase(),
+        password: data.password,
+      }),
+    });
+
+    const resJson = await res.json().catch(() => null);
+
+    if (!res.ok) {
+      const code = resJson?.code;
+      let errorMsg = resJson?.message;
+      if (res.status === 401 || code === 'INVALID_CREDENTIALS') {
+        errorMsg = 'Email hoặc mật khẩu không chính xác.';
+      } else if (res.status === 403 || code === 'EMAIL_NOT_VERIFIED') {
+        errorMsg = 'Tài khoản chưa được kích hoạt hoặc chưa xác minh email.';
+      } else if (!errorMsg) {
+        errorMsg = 'Đăng nhập không thành công.';
+      }
+      throw new Error(errorMsg);
+    }
+
+    const { accessToken, refreshToken, account } = resJson.data;
+
+    if (accessToken) await authStorage.setAccessToken(accessToken);
+    if (refreshToken) await authStorage.setRefreshToken(refreshToken);
+    if (account) await authStorage.setBackendAccount(account);
+
+    const user: MobileUserProfile = {
+      id: `usr_${account.accountId}`,
+      name: account.fullName || account.email,
+      email: account.email,
+      role: 'admin', // Mặc định Mobile UI, role thực tế sẽ map từ HouseMember
+      avatar: account.avatarUrl || 'https://images.unsplash.com/photo-1535713875002-d1d0cf377fde?w=150&auto=format&fit=crop&q=80',
+      phone: account.phone || '',
+      robotId: 'HSMI-BOT-9042-X',
+      robotName: 'HSMIBot Alpha Sentry',
+      memberSince: account.createdAt ? new Date(account.createdAt).toLocaleDateString('vi-VN') : '2026',
+      twoFactorEnabled: false,
+      accessLevel: 'full',
+      lastActive: 'Vừa xong',
+    };
+
+    await authStorage.setUser(user);
+    return { user, accessToken, refreshToken, account };
+  },
+
+  /**
+   * Đăng nhập bằng Google ID Token (Mobile transport)
+   * Method: POST /api/auth/google
+   */
+  async loginWithGoogle(idToken: string): Promise<AuthSessionResult> {
+    const baseUrl = getApiBaseUrl();
+    const res = await fetch(`${baseUrl}/api/auth/google`, {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        'X-Client-Type': 'mobile',
+      },
+      body: JSON.stringify({ idToken: idToken.trim() }),
+    });
+
+    const resJson = await res.json().catch(() => null);
+
+    if (!res.ok) {
+      const code = resJson?.code;
+      let errorMsg = resJson?.message;
+      if (res.status === 409 || code === 'GOOGLE_LINK_REQUIRED') {
+        errorMsg = 'Email tài khoản Google này đã tồn tại trong hệ thống. Vui lòng đăng nhập bằng mật khẩu trước để liên kết Google.';
+      } else if (res.status === 401 || code === 'INVALID_GOOGLE_TOKEN') {
+        errorMsg = 'Google ID Token không hợp lệ hoặc đã hết hạn.';
+      } else if (!errorMsg) {
+        errorMsg = 'Đăng nhập bằng Google không thành công.';
+      }
+      throw new Error(errorMsg);
+    }
+
+    const { accessToken, refreshToken, account } = resJson.data;
+
+    if (accessToken) await authStorage.setAccessToken(accessToken);
+    if (refreshToken) await authStorage.setRefreshToken(refreshToken);
+    if (account) await authStorage.setBackendAccount(account);
+
+    const user: MobileUserProfile = {
+      id: `usr_${account.accountId}`,
+      name: account.fullName || account.email,
+      email: account.email,
+      role: 'admin',
+      avatar: account.avatarUrl || 'https://images.unsplash.com/photo-1535713875002-d1d0cf377fde?w=150&auto=format&fit=crop&q=80',
+      phone: account.phone || '',
+      robotId: 'HSMI-BOT-9042-X',
+      robotName: 'HSMIBot Alpha Sentry',
+      memberSince: account.createdAt ? new Date(account.createdAt).toLocaleDateString('vi-VN') : '2026',
+      twoFactorEnabled: false,
+      accessLevel: 'full',
+      lastActive: 'Vừa xong',
+    };
+
+    await authStorage.setUser(user);
+    return { user, accessToken, refreshToken, account };
+  },
+
+  /**
+   * Cấp mới Access Token bằng Refresh Token (Mobile transport)
+   * Method: POST /api/auth/refresh
+   * Body: { refreshToken }
+   */
+  async refresh(): Promise<string> {
+    const refreshToken = await authStorage.getRefreshToken();
+    if (!refreshToken) {
+      await authStorage.clearAll();
+      throw new Error('Phiên đăng nhập đã hết hạn.');
+    }
+
+    const baseUrl = getApiBaseUrl();
+    const res = await fetch(`${baseUrl}/api/auth/refresh`, {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        'X-Client-Type': 'mobile',
+      },
+      body: JSON.stringify({ refreshToken }),
+    });
+
+    const resJson = await res.json().catch(() => null);
+
+    if (!res.ok) {
+      await authStorage.clearAll();
+      throw new Error(resJson?.message || 'Phiên đăng nhập đã hết hạn. Vui lòng đăng nhập lại.');
+    }
+
+    const { accessToken, refreshToken: newRefreshToken } = resJson.data;
+    if (accessToken) await authStorage.setAccessToken(accessToken);
+    if (newRefreshToken) await authStorage.setRefreshToken(newRefreshToken);
+
+    return accessToken;
+  },
+
+  /**
+   * Đăng xuất phiên làm việc hiện tại
+   * Method: POST /api/auth/logout
+   */
+  async logout(): Promise<void> {
+    try {
+      const refreshToken = await authStorage.getRefreshToken();
+      const baseUrl = getApiBaseUrl();
+      if (refreshToken) {
+        await fetch(`${baseUrl}/api/auth/logout`, {
+          method: 'POST',
+          headers: {
+            'Content-Type': 'application/json',
+            'X-Client-Type': 'mobile',
+          },
+          body: JSON.stringify({ refreshToken }),
+        });
+      }
+    } catch {
+      // Bỏ qua lỗi network khi logout
+    } finally {
+      await authStorage.clearAll();
+    }
+  },
+
+  /**
+   * Fetch helper tự động kèm Bearer Token và tự động refresh nếu nhận 401
+   */
+  async authFetch(input: string, init?: RequestInit): Promise<Response> {
+    let token = await authStorage.getAccessToken();
+    const baseUrl = getApiBaseUrl();
+    const fullUrl = input.startsWith('http') ? input : `${baseUrl}${input.startsWith('/') ? '' : '/'}${input}`;
+
+    const headers = new Headers(init?.headers || {});
+    if (token) {
+      headers.set('Authorization', `Bearer ${token}`);
+    }
+    if (!headers.has('Content-Type')) {
+      headers.set('Content-Type', 'application/json');
+    }
+    headers.set('X-Client-Type', 'mobile');
+
+    let response = await fetch(fullUrl, {
+      ...init,
+      headers,
+    });
+
+    if (response.status === 401) {
+      try {
+        const newToken = await this.refresh();
+        headers.set('Authorization', `Bearer ${newToken}`);
+        response = await fetch(fullUrl, {
+          ...init,
+          headers,
+        });
+      } catch (err) {
+        await authStorage.clearAll();
+        throw err;
+      }
+    }
+
+    return response;
+  },
+};

@@ -1,5 +1,20 @@
 export type MobileLanguage = 'vi' | 'en';
 export type MobileUserRole = 'admin' | 'member'; // 'admin' = Homeowner / Gia chủ, 'member' = Family member
+export type AccountStatus = 'ACTIVE' | 'INACTIVE' | 'PENDING_VERIFICATION';
+
+export interface BackendAccount {
+  accountId: number;
+  email: string;
+  fullName: string;
+  phone?: string | null;
+  avatarUrl?: string | null;
+  status: AccountStatus;
+  emailVerified: boolean;
+  emailVerifiedAt?: string | null;
+  hasPassword?: boolean;
+  createdAt?: string;
+  updatedAt?: string;
+}
 
 export interface MobileUserProfile {
   id: string;
