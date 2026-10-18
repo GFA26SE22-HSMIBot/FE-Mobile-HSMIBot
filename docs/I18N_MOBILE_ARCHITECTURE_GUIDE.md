@@ -217,3 +217,26 @@ Hệ thống duy trì file Adapter `src/i18n/translations.ts` với việc gộp
 2. **Cập nhật đồng thời cả hai ngôn ngữ**: Khi thêm một khóa mới vào `vi/*.json`, bắt buộc phải bổ sung khóa tương ứng vào `en/*.json` để tránh hiện tượng rớt về key thô trên giao diện.
 3. **Sử dụng Interpolation cho dữ liệu động**: Không cộng chuỗi (VD: `t('count') + ' người'`). Hãy định nghĩa `{{count}} thành viên` và truyền `{ count }`.
 4. **Chuẩn bị cho hệ thống dịch TMS**: Các file JSON phân tách theo namespace này hoàn toàn tương thích với các nền tảng dịch thuật chuyên nghiệp như **Crowdin**, **Lokalise**, hoặc dịch tự động qua AI Agent.
+
+---
+
+## 7. ⚠️ Lưu Ý Quan Trọng Trong Môi Trường React Native / Expo
+
+### 7.1. Cấu hình `compatibilityJSON: 'v3'`
+Môi trường JavaScript engine trên thiết bị di động (Hermes / JSC) chưa hỗ trợ đầy đủ bộ API `Intl.PluralRules`. Do đó, trong cấu hình `i18n.init(...)`, bắt buộc phải có thuộc tính:
+```ts
+compatibilityJSON: 'v3'
+```
+Điều này loại bỏ hoàn toàn cảnh báo:
+`ERROR i18next::pluralResolver: Your environment seems not to be Intl API compatible, use an Intl.PluralRules polyfill. Will fallback to the compatibilityJSON v3 format handling.`
+
+### 7.2. Cấu trúc Bundle đa cấp (Dual Resolution)
+Để các lập trình viên có thể linh hoạt sử dụng cả cú pháp chấm `t('auth.loginTitle')`, cú pháp namespace `t('auth:loginTitle')`, lẫn cú pháp phẳng `t('loginTitle')`, `src/locales/index.ts` đóng gói toàn bộ các module con vào namespace gốc `translation` và đồng thời export từng namespace độc lập.
+
+### 7.3. Sử dụng `react-native-safe-area-context`
+Từ React Native 0.82+ và Expo SDK 52+, component `SafeAreaView` từ package `react-native` gốc đã bị deprecated. Toàn bộ mã nguồn nên import từ:
+```tsx
+import { SafeAreaView } from 'react-native-safe-area-context';
+```
+để đảm bảo tương thích hoàn hảo với thanh tai thỏ (Notch) và Dynamic Island trên iOS & Android.
+

@@ -16,6 +16,8 @@
   "faceIdSubLimited": "Admin (Homeowner) only",
   "faceIdAlertAdminTitle": "Face ID Profiles",
   "faceIdAlertAdminMsg": "8 AI facial profiles registered (3 Family, 5 Regular Guests). The robot automatically distinguishes them during patrol.",
+  "faceIdAlertLimitedTitle": "Restricted Permission",
+  "faceIdAlertLimitedMsg": "Only the Homeowner (Admin) can add or edit face recognition security profiles.",
   "awayModeTitle": "Away Mode",
   "awayModeSubOn": "Enabled: Active alarm & siren upon intrusion",
   "awayModeSubOff": "Disabled: Standard monitoring",

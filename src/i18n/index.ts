@@ -35,11 +35,12 @@ export const detectInitialLanguage = async (): Promise<SupportedLanguage> => {
 i18n
   .use(initReactI18next)
   .init({
+    compatibilityJSON: 'v3',
     resources,
     lng: DEFAULT_LANGUAGE,
     fallbackLng: DEFAULT_LANGUAGE,
-    ns: ['common', 'auth', 'home', 'settings', 'map', 'camera', 'incidents'],
-    defaultNS: 'common',
+    defaultNS: 'translation',
+    fallbackNS: ['common', 'auth', 'home', 'settings', 'map', 'camera', 'incidents'],
     interpolation: {
       escapeValue: false
     },

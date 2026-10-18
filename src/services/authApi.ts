@@ -21,7 +21,41 @@ export interface AuthSessionResult {
   account: BackendAccount;
 }
 
+async function safeFetch(url: string, init?: RequestInit): Promise<Response> {
+  try {
+    return await fetch(url, init);
+  } catch (err: any) {
+    const raw = err?.message || String(err);
+    if (
+      raw.includes('ConnectException') ||
+      raw.includes('Network request failed') ||
+      raw.includes('Failed to connect') ||
+      raw.includes('fetch failed')
+    ) {
+      throw new Error(
+        `Không thể kết nối tới máy chủ Backend tại:\n${url}\n\nVui lòng kiểm tra:\n1. Backend đang chạy ở cổng 8080\n2. Điện thoại và máy tính kết nối chung mạng Wi-Fi\n3. Địa chỉ IP máy tính đã đúng (xem bằng ipconfig)`
+      );
+    }
+    throw err;
+  }
+}
+
 export const authApi = {
+  /**
+   * Kiểm tra kết nối tới Backend server
+   */
+  async pingServer(targetUrl?: string): Promise<{ ok: boolean; status?: number; error?: string }> {
+    const baseUrl = targetUrl ? targetUrl.trim().replace(/\/+$/, '') : getApiBaseUrl();
+    try {
+      const res = await fetch(`${baseUrl}/swagger-ui/index.html`, {
+        method: 'GET',
+      });
+      return { ok: res.ok || res.status < 500, status: res.status };
+    } catch (e: any) {
+      return { ok: false, error: e?.message || 'Không thể kết nối' };
+    }
+  },
+
   /**
    * Đăng ký tài khoản độc lập mới
    * Method: POST /api/auth/register
@@ -30,7 +64,7 @@ export const authApi = {
    */
   async register(data: RegisterRequest): Promise<BackendAccount> {
     const baseUrl = getApiBaseUrl();
-    const res = await fetch(`${baseUrl}/api/auth/register`, {
+    const res = await safeFetch(`${baseUrl}/api/auth/register`, {
       method: 'POST',
       headers: {
         'Content-Type': 'application/json',
@@ -67,7 +101,7 @@ export const authApi = {
    */
   async requestOtp(email: string): Promise<string> {
     const baseUrl = getApiBaseUrl();
-    const res = await fetch(`${baseUrl}/api/auth/email/otp/request`, {
+    const res = await safeFetch(`${baseUrl}/api/auth/email/otp/request`, {
       method: 'POST',
       headers: {
         'Content-Type': 'application/json',
@@ -95,7 +129,7 @@ export const authApi = {
    */
   async verifyEmail(email: string, otp: string): Promise<string> {
     const baseUrl = getApiBaseUrl();
-    const res = await fetch(`${baseUrl}/api/auth/email/verify`, {
+    const res = await safeFetch(`${baseUrl}/api/auth/email/verify`, {
       method: 'POST',
       headers: {
         'Content-Type': 'application/json',
@@ -132,7 +166,7 @@ export const authApi = {
    */
   async login(data: LoginRequest): Promise<AuthSessionResult> {
     const baseUrl = getApiBaseUrl();
-    const res = await fetch(`${baseUrl}/api/auth/login`, {
+    const res = await safeFetch(`${baseUrl}/api/auth/login`, {
       method: 'POST',
       headers: {
         'Content-Type': 'application/json',
@@ -190,7 +224,7 @@ export const authApi = {
    */
   async loginWithGoogle(idToken: string): Promise<AuthSessionResult> {
     const baseUrl = getApiBaseUrl();
-    const res = await fetch(`${baseUrl}/api/auth/google`, {
+    const res = await safeFetch(`${baseUrl}/api/auth/google`, {
       method: 'POST',
       headers: {
         'Content-Type': 'application/json',
@@ -252,7 +286,7 @@ export const authApi = {
     }
 
     const baseUrl = getApiBaseUrl();
-    const res = await fetch(`${baseUrl}/api/auth/refresh`, {
+    const res = await safeFetch(`${baseUrl}/api/auth/refresh`, {
       method: 'POST',
       headers: {
         'Content-Type': 'application/json',
@@ -284,7 +318,7 @@ export const authApi = {
       const refreshToken = await authStorage.getRefreshToken();
       const baseUrl = getApiBaseUrl();
       if (refreshToken) {
-        await fetch(`${baseUrl}/api/auth/logout`, {
+        await safeFetch(`${baseUrl}/api/auth/logout`, {
           method: 'POST',
           headers: {
             'Content-Type': 'application/json',
@@ -317,7 +351,7 @@ export const authApi = {
     }
     headers.set('X-Client-Type', 'mobile');
 
-    let response = await fetch(fullUrl, {
+    let response = await safeFetch(fullUrl, {
       ...init,
       headers,
     });
@@ -326,7 +360,7 @@ export const authApi = {
       try {
         const newToken = await this.refresh();
         headers.set('Authorization', `Bearer ${newToken}`);
-        response = await fetch(fullUrl, {
+        response = await safeFetch(fullUrl, {
           ...init,
           headers,
         });
