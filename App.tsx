@@ -1,4 +1,4 @@
-import React, { useState, useEffect } from 'react';
+import React, { useState, useEffect, useRef } from 'react';
 import { 
   StyleSheet, 
   Text, 
@@ -6,15 +6,17 @@ import {
   ScrollView, 
   TouchableOpacity, 
   Image, 
-  SafeAreaView, 
   StatusBar, 
-  Alert,
-  TextInput,
-  KeyboardAvoidingView,
-  Platform,
-  Modal,
-  ActivityIndicator
+  Alert, 
+  TextInput, 
+  KeyboardAvoidingView, 
+  Platform, 
+  Modal, 
+  ActivityIndicator,
+  Animated,
+  Easing
 } from 'react-native';
+import { SafeAreaView } from 'react-native-safe-area-context';
 import { 
   Home, 
   Video, 
@@ -52,10 +54,20 @@ import {
   Clock,
   RefreshCw,
   Send,
-  Sparkles
+  Sparkles,
+  Server
 } from 'lucide-react-native';
 import { useAppTranslation, SupportedLanguage } from './src/i18n';
-import { authApi, accountApi, authStorage } from './src/services';
+import { 
+  authApi, 
+  accountApi, 
+  authStorage, 
+  initApiBaseUrl, 
+  getApiBaseUrl, 
+  setApiBaseUrl, 
+  resetApiBaseUrl, 
+  DEFAULT_API_BASE_URL 
+} from './src/services';
 import { BackendAccount } from './src/types';
 
 export type UserRole = 'admin' | 'member'; // admin = Homeowner / Gia chủ, member = Family Member / Thành viên
@@ -126,10 +138,70 @@ export default function MobileApp() {
   const { t, currentLang, isVI, changeLanguage, supportedLanguages } = useAppTranslation();
   const [showLangModal, setShowLangModal] = useState<boolean>(false);
 
-  // 1. Session check on mount
+  // Backend Server URL Configuration State
+  const [showServerModal, setShowServerModal] = useState<boolean>(false);
+  const [currentServerUrl, setCurrentServerUrl] = useState<string>(getApiBaseUrl());
+  const [inputServerUrl, setInputServerUrl] = useState<string>(getApiBaseUrl());
+  const [isTestingServer, setIsTestingServer] = useState<boolean>(false);
+  const [serverPingStatus, setServerPingStatus] = useState<{ ok?: boolean; message?: string } | null>(null);
+
+  // Robot Hero Animation: Floating & Radar Pulse
+  const floatAnim = useRef(new Animated.Value(0)).current;
+  const pulseAnim = useRef(new Animated.Value(1)).current;
+  const pulseOpacity = useRef(new Animated.Value(0.6)).current;
+
+  useEffect(() => {
+    const floatLoop = Animated.loop(
+      Animated.sequence([
+        Animated.timing(floatAnim, {
+          toValue: -8,
+          duration: 1800,
+          easing: Easing.inOut(Easing.sin),
+          useNativeDriver: true,
+        }),
+        Animated.timing(floatAnim, {
+          toValue: 0,
+          duration: 1800,
+          easing: Easing.inOut(Easing.sin),
+          useNativeDriver: true,
+        }),
+      ])
+    );
+
+    const pulseLoop = Animated.loop(
+      Animated.parallel([
+        Animated.timing(pulseAnim, {
+          toValue: 1.4,
+          duration: 2200,
+          easing: Easing.out(Easing.ease),
+          useNativeDriver: true,
+        }),
+        Animated.timing(pulseOpacity, {
+          toValue: 0,
+          duration: 2200,
+          easing: Easing.out(Easing.ease),
+          useNativeDriver: true,
+        }),
+      ])
+    );
+
+    floatLoop.start();
+    pulseLoop.start();
+
+    return () => {
+      floatLoop.stop();
+      pulseLoop.stop();
+    };
+  }, []);
+
+  // 1. Session check on mount & init Server URL
   useEffect(() => {
     const checkSession = async () => {
       try {
+        const activeUrl = await initApiBaseUrl();
+        setCurrentServerUrl(activeUrl);
+        setInputServerUrl(activeUrl);
+
         const token = await authStorage.getAccessToken();
         if (token) {
           const acc = await accountApi.getMe();
@@ -947,6 +1019,25 @@ export default function MobileApp() {
                 </View>
               </TouchableOpacity>
 
+              {/* Backend Server URL */}
+              <TouchableOpacity 
+                style={styles.settingsItem}
+                onPress={() => {
+                  setInputServerUrl(currentServerUrl);
+                  setServerPingStatus(null);
+                  setShowServerModal(true);
+                }}
+              >
+                <View style={[styles.settingsIconBox, { backgroundColor: '#EFF6FF' }]}>
+                  <Server size={18} color="#2563EB" />
+                </View>
+                <View style={styles.settingsItemContent}>
+                  <Text style={styles.settingsItemTitle}>{isVI ? 'Máy chủ Backend' : 'Backend Server'}</Text>
+                  <Text style={styles.settingsItemSub} numberOfLines={1}>{currentServerUrl}</Text>
+                </View>
+                <ChevronRight size={16} color="#94A3B8" />
+              </TouchableOpacity>
+
               {/* App Version Info */}
               <View style={styles.settingsItem}>
                 <View style={[styles.settingsIconBox, { backgroundColor: '#F1F5F9' }]}>
@@ -1005,27 +1096,69 @@ export default function MobileApp() {
         <TouchableOpacity 
           style={styles.authLangPill}
           onPress={() => setShowLangModal(true)}
+          activeOpacity={0.8}
         >
-          <Globe size={14} color="#2563EB" />
+          <Globe size={13} color="#2563EB" />
           <Text style={styles.authLangPillText}>
             {isVI ? '🇻🇳 Tiếng Việt' : '🇺🇸 English'}
           </Text>
         </TouchableOpacity>
       </View>
 
-      {/* Top Branding */}
+      {/* Top Branding with Animated Futuristic Robot Hero */}
       <View style={styles.authBrandHeader}>
-        <View style={styles.authLogoBox}>
-          <Bot size={34} color="#2563EB" />
-        </View>
+        <TouchableOpacity
+          activeOpacity={0.9}
+          onLongPress={() => {
+            setInputServerUrl(currentServerUrl);
+            setServerPingStatus(null);
+            setShowServerModal(true);
+          }}
+          style={styles.robotAvatarContainer}
+        >
+          {/* Animated Pulsing Radar Wave */}
+          <Animated.View 
+            style={[
+              styles.robotPulseWave,
+              {
+                transform: [{ scale: pulseAnim }],
+                opacity: pulseOpacity,
+              }
+            ]}
+          />
+
+          {/* Secondary Concentric Soft Glow */}
+          <View style={styles.robotGlowBackdrop} />
+
+          {/* Floating Robot Main Avatar */}
+          <Animated.View 
+            style={[
+              styles.authLogoBox,
+              {
+                transform: [{ translateY: floatAnim }]
+              }
+            ]}
+          >
+            <Bot size={40} color="#2563EB" />
+            {/* Online Green Status Beacon */}
+            <View style={styles.robotBeaconBadge}>
+              <View style={styles.robotBeaconDot} />
+            </View>
+          </Animated.View>
+        </TouchableOpacity>
+
         <Text style={styles.authAppTitle}>HSMIBot</Text>
-        <Text style={styles.authAppSubtitle}>{t('common.appSubtitle')}</Text>
+        <View style={styles.authSubtitleBadge}>
+          <Sparkles size={11} color="#2563EB" style={{ marginRight: 4 }} />
+          <Text style={styles.authAppSubtitle}>{t('common.appSubtitle')}</Text>
+        </View>
       </View>
 
       {/* Login Card */}
       <View style={styles.authCard}>
-        <Text style={styles.authCardTitle}>{t('auth.loginTitle')}</Text>
-        <Text style={styles.authCardDesc}>{t('auth.loginDesc')}</Text>
+        <View style={styles.loginCardHeader}>
+          <Text style={styles.authCardTitle}>{t('auth.loginTitle')}</Text>
+        </View>
 
         {/* Email Input */}
         <View style={styles.inputGroup}>
@@ -1136,16 +1269,9 @@ export default function MobileApp() {
 
       {/* Register Card */}
       <View style={styles.authCard}>
-        <View style={styles.regHeaderBadgeRow}>
+        <View style={styles.regHeaderContainer}>
           <Text style={styles.authCardTitle}>{t('auth.registerTitle')}</Text>
-          <View style={styles.accountTypeBadge}>
-            <User size={12} color="#2563EB" />
-            <Text style={styles.accountTypeBadgeText}>Account</Text>
-          </View>
         </View>
-        <Text style={styles.authCardDesc}>
-          {t('auth.registerDesc')}
-        </Text>
 
         {/* Full Name */}
         <View style={styles.inputGroup}>
@@ -1772,6 +1898,164 @@ export default function MobileApp() {
     </Modal>
   );
 
+  // Backend Server URL Configuration Modal
+  const renderServerModal = () => (
+    <Modal
+      visible={showServerModal}
+      transparent
+      animationType="fade"
+      onRequestClose={() => setShowServerModal(false)}
+    >
+      <TouchableOpacity 
+        style={styles.modalOverlay}
+        activeOpacity={1}
+        onPress={() => setShowServerModal(false)}
+      >
+        <TouchableOpacity activeOpacity={1} style={styles.serverModalCard}>
+          <View style={styles.modalHeader}>
+            <View style={styles.modalHeaderTitleGroup}>
+              <View style={[styles.langModalIconBox, { backgroundColor: '#EFF6FF' }]}>
+                <Server size={18} color="#2563EB" />
+              </View>
+              <Text style={styles.modalTitle}>
+                {isVI ? 'Cấu Hình Máy Chủ' : 'Server Configuration'}
+              </Text>
+            </View>
+            <TouchableOpacity 
+              style={styles.modalCloseBtn}
+              onPress={() => setShowServerModal(false)}
+            >
+              <X size={18} color="#64748B" />
+            </TouchableOpacity>
+          </View>
+
+          <Text style={styles.serverModalDesc}>
+            {isVI 
+              ? 'Địa chỉ Backend HSMIBot (Spring Boot port 8080). Hãy nhập IP Wi-Fi của máy tính khi dùng điện thoại thật.'
+              : 'HSMIBot Backend URL (Spring Boot port 8080). Use PC LAN Wi-Fi IP on physical device.'}
+          </Text>
+
+          {/* Input URL */}
+          <View style={styles.serverInputGroup}>
+            <Text style={styles.inputLabel}>{isVI ? 'ĐỊA CHỈ SERVER BASE URL' : 'SERVER BASE URL'}</Text>
+            <View style={styles.inputWrapper}>
+              <Server size={18} color="#64748B" />
+              <TextInput 
+                style={styles.inputField}
+                placeholder="http://10.1.156.164:8080"
+                placeholderTextColor="#94A3B8"
+                value={inputServerUrl}
+                onChangeText={(val) => {
+                  setInputServerUrl(val);
+                  setServerPingStatus(null);
+                }}
+                autoCapitalize="none"
+                autoCorrect={false}
+              />
+            </View>
+          </View>
+
+          {/* Quick Presets */}
+          <Text style={styles.presetLabel}>{isVI ? 'GỢI Ý NHANH:' : 'QUICK PRESETS:'}</Text>
+          <View style={styles.presetRow}>
+            <TouchableOpacity 
+              style={styles.presetPill}
+              onPress={() => {
+                setInputServerUrl('http://10.1.156.164:8080');
+                setServerPingStatus(null);
+              }}
+            >
+              <Text style={styles.presetPillText}>Wi-Fi (10.1.156.164)</Text>
+            </TouchableOpacity>
+
+            <TouchableOpacity 
+              style={styles.presetPill}
+              onPress={() => {
+                setInputServerUrl('http://10.0.2.2:8080');
+                setServerPingStatus(null);
+              }}
+            >
+              <Text style={styles.presetPillText}>Emulator (10.0.2.2)</Text>
+            </TouchableOpacity>
+          </View>
+
+          {/* Ping status notification if tested */}
+          {serverPingStatus && (
+            <View style={[
+              styles.serverPingBox, 
+              serverPingStatus.ok ? styles.serverPingBoxSuccess : styles.serverPingBoxError
+            ]}>
+              {serverPingStatus.ok ? (
+                <CheckCircle2 size={16} color="#16A34A" />
+              ) : (
+                <AlertCircle size={16} color="#DC2626" />
+              )}
+              <Text style={[
+                styles.serverPingText,
+                serverPingStatus.ok ? styles.serverPingTextSuccess : styles.serverPingTextError
+              ]}>
+                {serverPingStatus.message}
+              </Text>
+            </View>
+          )}
+
+          {/* Action buttons */}
+          <View style={styles.serverActionRow}>
+            <TouchableOpacity 
+              style={styles.serverTestBtn}
+              disabled={isTestingServer}
+              onPress={async () => {
+                setIsTestingServer(true);
+                setServerPingStatus(null);
+                const result = await authApi.pingServer(inputServerUrl);
+                setIsTestingServer(false);
+                if (result.ok) {
+                  setServerPingStatus({
+                    ok: true,
+                    message: isVI ? 'Kết nối máy chủ thành công!' : 'Connected successfully!',
+                  });
+                } else {
+                  setServerPingStatus({
+                    ok: false,
+                    message: isVI 
+                      ? 'Không thể kết nối. Kiểm tra lại IP hoặc Backend chưa chạy.' 
+                      : 'Connection failed. Check IP or Backend server.',
+                  });
+                }
+              }}
+            >
+              {isTestingServer ? (
+                <ActivityIndicator size="small" color="#2563EB" />
+              ) : (
+                <Text style={styles.serverTestBtnText}>{isVI ? 'Kiểm tra' : 'Test Ping'}</Text>
+              )}
+            </TouchableOpacity>
+
+            <TouchableOpacity 
+              style={styles.serverSaveBtn}
+              onPress={async () => {
+                const target = inputServerUrl.trim();
+                if (!target) {
+                  Alert.alert(isVI ? 'Lỗi' : 'Error', isVI ? 'Vui lòng nhập Server URL' : 'Please enter Server URL');
+                  return;
+                }
+                const saved = await setApiBaseUrl(target);
+                setCurrentServerUrl(saved);
+                setShowServerModal(false);
+                Alert.alert(
+                  isVI ? 'Thành công' : 'Success',
+                  isVI ? `Đã lưu URL máy chủ:\n${saved}` : `Server URL saved:\n${saved}`
+                );
+              }}
+            >
+              <Text style={styles.serverSaveBtnText}>{isVI ? 'Lưu' : 'Save'}</Text>
+            </TouchableOpacity>
+          </View>
+        </TouchableOpacity>
+      </TouchableOpacity>
+    </Modal>
+  );
+
   // Authentication Gate: Render Login, Register, or Verify OTP if not logged in
   if (!isAuthenticated) {
     return (
@@ -1787,6 +2071,7 @@ export default function MobileApp() {
         </KeyboardAvoidingView>
         {renderLanguageModal()}
         {renderGoogleModal()}
+        {renderServerModal()}
       </SafeAreaView>
     );
   }
@@ -1872,6 +2157,7 @@ export default function MobileApp() {
       {renderEditProfileModal()}
       {renderChangePasswordModal()}
       {renderLinkGoogleModal()}
+      {renderServerModal()}
     </SafeAreaView>
   );
 }
@@ -2530,55 +2816,112 @@ const styles = StyleSheet.create({
   },
   authBrandHeader: {
     alignItems: 'center',
-    marginTop: 20,
+    marginTop: 8,
     marginBottom: 20,
   },
-  authLogoBox: {
-    width: 64,
-    height: 64,
-    borderRadius: 20,
+  robotAvatarContainer: {
+    width: 104,
+    height: 104,
+    alignItems: 'center',
+    justifyContent: 'center',
+    marginBottom: 10,
+  },
+  robotPulseWave: {
+    position: 'absolute',
+    width: 96,
+    height: 96,
+    borderRadius: 36,
+    backgroundColor: '#DBEAFE',
+    borderWidth: 1.5,
+    borderColor: '#93C5FD',
+  },
+  robotGlowBackdrop: {
+    position: 'absolute',
+    width: 84,
+    height: 84,
+    borderRadius: 30,
     backgroundColor: '#EFF6FF',
-    borderWidth: 1,
+  },
+  authLogoBox: {
+    width: 74,
+    height: 74,
+    borderRadius: 24,
+    backgroundColor: '#FFFFFF',
+    borderWidth: 2,
     borderColor: '#BFDBFE',
     justifyContent: 'center',
     alignItems: 'center',
-    marginBottom: 10,
     shadowColor: '#2563EB',
-    shadowOffset: { width: 0, height: 4 },
-    shadowOpacity: 0.15,
-    shadowRadius: 8,
+    shadowOffset: { width: 0, height: 8 },
+    shadowOpacity: 0.25,
+    shadowRadius: 14,
+    elevation: 6,
+  },
+  robotBeaconBadge: {
+    position: 'absolute',
+    top: -3,
+    right: -3,
+    width: 16,
+    height: 16,
+    borderRadius: 8,
+    backgroundColor: '#FFFFFF',
+    alignItems: 'center',
+    justifyContent: 'center',
+    shadowColor: '#22C55E',
+    shadowOffset: { width: 0, height: 2 },
+    shadowOpacity: 0.4,
+    shadowRadius: 4,
     elevation: 3,
   },
+  robotBeaconDot: {
+    width: 9,
+    height: 9,
+    borderRadius: 4.5,
+    backgroundColor: '#22C55E',
+  },
   authAppTitle: {
-    fontSize: 24,
+    fontSize: 26,
     fontWeight: '900',
     color: '#0F172A',
     letterSpacing: -0.5,
   },
+  authSubtitleBadge: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    backgroundColor: '#EFF6FF',
+    borderWidth: 1,
+    borderColor: '#DBEAFE',
+    paddingHorizontal: 10,
+    paddingVertical: 4,
+    borderRadius: 20,
+    marginTop: 6,
+  },
   authAppSubtitle: {
-    fontSize: 9,
-    fontFamily: 'monospace',
+    fontSize: 9.5,
     fontWeight: '800',
     color: '#2563EB',
-    marginTop: 4,
-    letterSpacing: 0.5,
+    letterSpacing: 0.8,
+  },
+  loginCardHeader: {
+    marginBottom: 20,
   },
   authCard: {
     backgroundColor: '#FFFFFF',
-    borderRadius: 24,
-    padding: 20,
-    borderWidth: 1,
-    borderColor: '#E2E8F0',
-    shadowColor: '#000',
-    shadowOffset: { width: 0, height: 4 },
-    shadowOpacity: 0.05,
-    shadowRadius: 10,
-    elevation: 3,
+    borderRadius: 28,
+    padding: 22,
+    borderWidth: 1.5,
+    borderColor: '#F1F5F9',
+    shadowColor: '#0F172A',
+    shadowOffset: { width: 0, height: 8 },
+    shadowOpacity: 0.08,
+    shadowRadius: 20,
+    elevation: 5,
   },
   authCardTitle: {
-    fontSize: 18,
+    fontSize: 20,
     fontWeight: '900',
     color: '#0F172A',
+    letterSpacing: -0.3,
   },
   authCardDesc: {
     fontSize: 12,
@@ -2738,10 +3081,8 @@ const styles = StyleSheet.create({
     fontWeight: '700',
     color: '#1E293B',
   },
-  regHeaderBadgeRow: {
-    flexDirection: 'row',
-    justifyContent: 'space-between',
-    alignItems: 'center',
+  regHeaderContainer: {
+    marginBottom: 20,
   },
   adminOnlyBadge: {
     flexDirection: 'row',
@@ -2791,12 +3132,30 @@ const styles = StyleSheet.create({
     fontWeight: '700',
   },
 
-  // Auth Screen Language Switcher
+  // Auth Screen Top Language Bar
   authTopLangBar: {
     flexDirection: 'row',
     justifyContent: 'flex-end',
-    marginBottom: 10,
+    alignItems: 'center',
+    marginBottom: 6,
     paddingHorizontal: 4,
+  },
+  authServerPill: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 6,
+    backgroundColor: '#EFF6FF',
+    paddingHorizontal: 10,
+    paddingVertical: 6,
+    borderRadius: 20,
+    borderWidth: 1,
+    borderColor: '#BFDBFE',
+    maxWidth: '52%',
+  },
+  authServerPillText: {
+    fontSize: 11,
+    fontWeight: '700',
+    color: '#1D4ED8',
   },
   authLangPill: {
     flexDirection: 'row',
@@ -2813,6 +3172,117 @@ const styles = StyleSheet.create({
     fontSize: 12,
     fontWeight: '700',
     color: '#1D4ED8',
+  },
+
+  // Server Modal Styles
+  serverModalCard: {
+    width: '100%',
+    maxWidth: 360,
+    backgroundColor: '#FFFFFF',
+    borderRadius: 24,
+    padding: 20,
+    shadowColor: '#000',
+    shadowOffset: { width: 0, height: 10 },
+    shadowOpacity: 0.15,
+    shadowRadius: 20,
+    elevation: 8,
+  },
+  serverModalDesc: {
+    fontSize: 12,
+    color: '#64748B',
+    lineHeight: 18,
+    marginBottom: 14,
+  },
+  serverInputGroup: {
+    marginBottom: 12,
+  },
+  presetLabel: {
+    fontSize: 10,
+    fontWeight: '800',
+    color: '#64748B',
+    marginBottom: 6,
+    letterSpacing: 0.5,
+  },
+  presetRow: {
+    flexDirection: 'row',
+    flexWrap: 'wrap',
+    gap: 6,
+    marginBottom: 14,
+  },
+  presetPill: {
+    backgroundColor: '#F1F5F9',
+    paddingHorizontal: 10,
+    paddingVertical: 5,
+    borderRadius: 12,
+    borderWidth: 1,
+    borderColor: '#E2E8F0',
+  },
+  presetPillText: {
+    fontSize: 11,
+    fontWeight: '600',
+    color: '#334155',
+  },
+  serverPingBox: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 8,
+    padding: 10,
+    borderRadius: 12,
+    marginBottom: 14,
+  },
+  serverPingBoxSuccess: {
+    backgroundColor: '#DCFCE7',
+    borderWidth: 1,
+    borderColor: '#86EFAC',
+  },
+  serverPingBoxError: {
+    backgroundColor: '#FEE2E2',
+    borderWidth: 1,
+    borderColor: '#FCA5A5',
+  },
+  serverPingText: {
+    fontSize: 12,
+    fontWeight: '700',
+    flex: 1,
+  },
+  serverPingTextSuccess: {
+    color: '#15803D',
+  },
+  serverPingTextError: {
+    color: '#B91C1C',
+  },
+  serverActionRow: {
+    flexDirection: 'row',
+    gap: 10,
+    marginTop: 4,
+  },
+  serverTestBtn: {
+    flex: 1,
+    height: 44,
+    borderRadius: 12,
+    borderWidth: 1,
+    borderColor: '#BFDBFE',
+    backgroundColor: '#EFF6FF',
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  serverTestBtnText: {
+    fontSize: 13,
+    fontWeight: '700',
+    color: '#2563EB',
+  },
+  serverSaveBtn: {
+    flex: 1,
+    height: 44,
+    borderRadius: 12,
+    backgroundColor: '#2563EB',
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  serverSaveBtnText: {
+    fontSize: 13,
+    fontWeight: '700',
+    color: '#FFFFFF',
   },
 
   // Language Selection Modal Styles

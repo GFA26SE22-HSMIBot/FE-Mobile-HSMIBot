@@ -16,6 +16,8 @@
   "faceIdSubLimited": "Chỉ dành cho Gia chủ (Admin)",
   "faceIdAlertAdminTitle": "Hồ Sơ Khuôn Mặt Face ID",
   "faceIdAlertAdminMsg": "Đã lưu 8 khuôn mặt AI (3 Người nhà, 5 Khách quen). Robot tự động phân biệt khi tuần tra.",
+  "faceIdAlertLimitedTitle": "Quyền Bị Giới Hạn",
+  "faceIdAlertLimitedMsg": "Chỉ Gia Chủ (Admin) mới có quyền thêm hoặc chỉnh sửa dữ liệu nhận diện khuôn mặt an ninh.",
   "awayModeTitle": "Chế Độ Vắng Nhà (Away Mode)",
   "awayModeSubOn": "Đang bật: Báo động & còi hú khi có đột nhập",
   "awayModeSubOff": "Đang tắt: Giám sát tiêu chuẩn",
