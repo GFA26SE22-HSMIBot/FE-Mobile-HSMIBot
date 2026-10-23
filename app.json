@@ -3,6 +3,7 @@
     "name": "HSMIBot Mobile",
     "slug": "hsmibot-mobile",
     "version": "1.0.0",
+    "scheme": "hsmibot",
     "orientation": "portrait",
     "userInterfaceStyle": "dark",
     "splash": {
@@ -10,9 +11,11 @@
       "backgroundColor": "#090d16"
     },
     "ios": {
-      "supportsTablet": true
+      "supportsTablet": true,
+      "bundleIdentifier": "com.hsmibot.mobile"
     },
     "android": {
+      "package": "com.hsmibot.mobile",
       "adaptiveIcon": {
         "backgroundColor": "#090d16"
       }

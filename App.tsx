@@ -1,4 +1,7 @@
 import React, { useState, useEffect, useRef } from 'react';
+import * as WebBrowser from 'expo-web-browser';
+import * as Google from 'expo-auth-session/providers/google';
+import { ResponseType } from 'expo-auth-session';
 import { 
   StyleSheet, 
   Text, 
@@ -74,6 +77,13 @@ import { HouseDetail, MemberView, houseApi } from './src/services/houseApi';
 import { HouseMembersModal } from './src/components/house/HouseMembersModal';
 import { AlertsPanel } from './src/components/alerts/AlertsPanel';
 import { MapPanel } from './src/components/map/MapPanel';
+import {
+  googleAuthConfig,
+  googleClientIdFallback,
+  hasGoogleAuthConfig,
+} from './src/services/googleAuthConfig';
+
+WebBrowser.maybeCompleteAuthSession();
 
 export type UserRole = 'admin' | 'member'; // admin = Homeowner / Gia chủ, member = Family Member / Thành viên
 export type MobileTab = 'home' | 'camera' | 'map' | 'incidents' | 'settings';
@@ -127,6 +137,15 @@ export default function MobileApp() {
   const [renameMemberName, setRenameMemberName] = useState('');
   const [showInviteMemberModal, setShowInviteMemberModal] = useState(false);
   const [inviteMemberEmail, setInviteMemberEmail] = useState('');
+
+  const [googleRequest, , googlePromptAsync] = Google.useAuthRequest({
+    // ID token is what the BE verifies at POST /api/auth/google.
+    responseType: ResponseType.IdToken,
+    webClientId: googleAuthConfig.webClientId || googleClientIdFallback,
+    androidClientId: googleAuthConfig.androidClientId || googleClientIdFallback,
+    iosClientId: googleAuthConfig.iosClientId || googleClientIdFallback,
+    selectAccount: true,
+  });
 
   // Modals in Settings
   const [showEditProfileModal, setShowEditProfileModal] = useState<boolean>(false);
@@ -329,22 +348,44 @@ export default function MobileApp() {
     }
   };
 
-  // Handle Google Login via ID Token
+  // Handle Google OAuth login and exchange the returned ID token with the BE.
   const handleGoogleLogin = async () => {
-    const token = googleIdTokenInput.trim();
-    if (!token) {
-      Alert.alert('Google Sign-In', 'Vui lòng nhập Google ID Token.');
+    const platformClientId = Platform.select({
+      android: googleAuthConfig.androidClientId,
+      ios: googleAuthConfig.iosClientId,
+      default: googleAuthConfig.webClientId,
+    });
+    if (!hasGoogleAuthConfig || !platformClientId) {
+      Alert.alert(
+        'Google Sign-In',
+        'App chưa có Google Client ID đúng cho nền tảng này. Hãy thêm EXPO_PUBLIC_GOOGLE_ANDROID_CLIENT_ID hoặc EXPO_PUBLIC_GOOGLE_IOS_CLIENT_ID vào file .env rồi khởi động lại Expo.'
+      );
+      return;
+    }
+    if (!googleRequest) {
+      Alert.alert('Google Sign-In', 'Google Sign-In chưa sẵn sàng. Vui lòng thử lại.');
       return;
     }
 
     setIsAuthLoading(true);
     try {
+      const result = await googlePromptAsync();
+      if (result.type !== 'success') {
+        if (result.type !== 'cancel' && result.type !== 'dismiss') {
+          Alert.alert('Google Login Thất Bại', 'Không thể hoàn tất xác thực Google.');
+        }
+        return;
+      }
+
+      const token = result.params?.id_token;
+      if (!token) {
+        throw new Error('Google không trả về ID token.');
+      }
+
       const { account } = await authApi.loginWithGoogle(token);
       applyAccount(account);
       await loadHouseContext();
 
-      setShowGoogleModal(false);
-      setGoogleIdTokenInput('');
       setIsAuthenticated(true);
       setActiveTab('home');
     } catch (err: any) {
@@ -1338,7 +1379,7 @@ export default function MobileApp() {
         {/* Google Sign In Button */}
         <TouchableOpacity 
           style={styles.googleLoginBtn}
-          onPress={() => setShowGoogleModal(true)}
+          onPress={handleGoogleLogin}
           activeOpacity={0.85}
           disabled={isAuthLoading}
         >
@@ -2186,7 +2227,6 @@ export default function MobileApp() {
           {authScreen === 'verify_otp' && renderOtpScreen()}
         </KeyboardAvoidingView>
         {renderLanguageModal()}
-        {renderGoogleModal()}
         {renderServerModal()}
       </SafeAreaView>
     );
