@@ -1,6 +1,7 @@
 export type MobileLanguage = 'vi' | 'en';
 export type MobileUserRole = 'admin' | 'member'; // 'admin' = Homeowner / Gia chủ, 'member' = Family member
 export type AccountStatus = 'ACTIVE' | 'INACTIVE' | 'PENDING_VERIFICATION';
+export type AccountSystemRole = 'USER' | 'ADMIN';
 
 export interface BackendAccount {
   accountId: number;
@@ -12,6 +13,8 @@ export interface BackendAccount {
   emailVerified: boolean;
   emailVerifiedAt?: string | null;
   hasPassword?: boolean;
+  /** System privilege; HouseMember.role is the household role used by mobile UI. */
+  systemRole?: AccountSystemRole;
   createdAt?: string;
   updatedAt?: string;
 }

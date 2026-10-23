@@ -21,6 +21,42 @@ export interface AuthSessionResult {
   account: BackendAccount;
 }
 
+const DEFAULT_AVATAR =
+  'https://images.unsplash.com/photo-1535713875002-d1d0cf377fde?w=150&auto=format&fit=crop&q=80';
+
+/**
+ * Chuẩn hóa account trả về từ Backend thành model mà các màn hình mobile dùng.
+ * Một số BE version có thể trả thêm role/member fields ngoài account contract;
+ * các field này được đọc an toàn nhưng vẫn giữ fallback cho account cũ.
+ */
+export function accountToMobileUser(account: BackendAccount): MobileUserProfile {
+  const raw = account as BackendAccount & Record<string, unknown>;
+  const rawRole = String(raw.role ?? raw.accountRole ?? raw.memberRole ?? '').toLowerCase();
+  const role = rawRole.includes('member') || rawRole.includes('family')
+    ? 'member'
+    : 'admin';
+
+  return {
+    id: `usr_${account.accountId}`,
+    name: account.fullName || account.email,
+    email: account.email,
+    role,
+    avatar: account.avatarUrl || DEFAULT_AVATAR,
+    phone: account.phone || '',
+    robotId: String(raw.robotId ?? 'HSMI-BOT-9042-X'),
+    robotName: String(raw.robotName ?? 'HSMIBot Alpha Sentry'),
+    memberSince: account.createdAt
+      ? new Date(account.createdAt).toLocaleDateString('vi-VN')
+      : '—',
+    twoFactorEnabled: Boolean(raw.twoFactorEnabled ?? false),
+    relationship: typeof raw.relationship === 'string' ? raw.relationship : undefined,
+    accessLevel: raw.accessLevel === 'view_only' || raw.accessLevel === 'standard'
+      ? raw.accessLevel
+      : role === 'admin' ? 'full' : 'standard',
+    lastActive: typeof raw.lastActive === 'string' ? raw.lastActive : 'Vừa xong',
+  };
+}
+
 async function safeFetch(url: string, init?: RequestInit): Promise<Response> {
   try {
     return await fetch(url, init);
@@ -199,20 +235,7 @@ export const authApi = {
     if (refreshToken) await authStorage.setRefreshToken(refreshToken);
     if (account) await authStorage.setBackendAccount(account);
 
-    const user: MobileUserProfile = {
-      id: `usr_${account.accountId}`,
-      name: account.fullName || account.email,
-      email: account.email,
-      role: 'admin', // Mặc định Mobile UI, role thực tế sẽ map từ HouseMember
-      avatar: account.avatarUrl || 'https://images.unsplash.com/photo-1535713875002-d1d0cf377fde?w=150&auto=format&fit=crop&q=80',
-      phone: account.phone || '',
-      robotId: 'HSMI-BOT-9042-X',
-      robotName: 'HSMIBot Alpha Sentry',
-      memberSince: account.createdAt ? new Date(account.createdAt).toLocaleDateString('vi-VN') : '2026',
-      twoFactorEnabled: false,
-      accessLevel: 'full',
-      lastActive: 'Vừa xong',
-    };
+    const user = accountToMobileUser(account);
 
     await authStorage.setUser(user);
     return { user, accessToken, refreshToken, account };
@@ -254,20 +277,7 @@ export const authApi = {
     if (refreshToken) await authStorage.setRefreshToken(refreshToken);
     if (account) await authStorage.setBackendAccount(account);
 
-    const user: MobileUserProfile = {
-      id: `usr_${account.accountId}`,
-      name: account.fullName || account.email,
-      email: account.email,
-      role: 'admin',
-      avatar: account.avatarUrl || 'https://images.unsplash.com/photo-1535713875002-d1d0cf377fde?w=150&auto=format&fit=crop&q=80',
-      phone: account.phone || '',
-      robotId: 'HSMI-BOT-9042-X',
-      robotName: 'HSMIBot Alpha Sentry',
-      memberSince: account.createdAt ? new Date(account.createdAt).toLocaleDateString('vi-VN') : '2026',
-      twoFactorEnabled: false,
-      accessLevel: 'full',
-      lastActive: 'Vừa xong',
-    };
+    const user = accountToMobileUser(account);
 
     await authStorage.setUser(user);
     return { user, accessToken, refreshToken, account };
