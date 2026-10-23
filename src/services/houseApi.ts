@@ -1,0 +1,184 @@
+import { authApi } from './authApi';
+
+export type MemberRole = 'OWNER' | 'MEMBER';
+export type MemberStatus = 'ACTIVE' | 'LEFT' | 'REMOVED';
+export type InvitationStatus = 'PENDING' | 'ACCEPTED' | 'REJECTED' | 'EXPIRED' | 'REVOKED';
+
+export interface HouseView {
+  houseId: number;
+  houseName: string;
+  address?: string | null;
+  description?: string | null;
+  status: string;
+}
+
+export interface MemberView {
+  houseMemberId: number;
+  accountId?: number | null;
+  displayName: string;
+  role: MemberRole;
+  status: MemberStatus;
+  joinedAt?: string;
+  endedAt?: string | null;
+}
+
+export interface HouseDetail {
+  house: HouseView;
+  membership: MemberView;
+}
+
+export interface PageView<T> {
+  items: T[];
+  page: number;
+  size: number;
+  totalElements: number;
+  totalPages: number;
+}
+
+export interface HouseInvitationView {
+  invitationId: number;
+  houseId: number;
+  houseName: string;
+  invitedEmail: string;
+  targetMemberId?: number | null;
+  status: InvitationStatus;
+  emailDeliveryStatus?: string;
+  expiresAt: string;
+  acceptedAt?: string | null;
+}
+
+export interface InviteMemberRequest {
+  email: string;
+  targetMemberId?: number | null;
+}
+
+export interface HouseWrite {
+  houseName: string;
+  address?: string | null;
+  description?: string | null;
+}
+
+export interface AwayModeConfiguration {
+  enabled: boolean;
+  startTime: string | null;
+  endTime: string | null;
+  timezone: string;
+  movementDetectionEnabled: boolean;
+  intrusionDetectionEnabled: boolean;
+  fireDetectionEnabled: boolean;
+  notificationEnabled: boolean;
+}
+
+export interface AwayModeView {
+  awayModeId: number;
+  configuration: AwayModeConfiguration;
+}
+
+export interface SensorMetric {
+  unit: string;
+  sensorType: string;
+  minimum: number;
+  maximum: number;
+}
+
+export interface SensorThresholdView {
+  thresholdId: number;
+  metricType: string;
+  configuration: {
+    warningThreshold: number;
+    criticalThreshold: number;
+    unit: string;
+    enabled: boolean;
+  };
+}
+
+async function read<T>(path: string, init?: RequestInit): Promise<T> {
+  const response = await authApi.authFetch(path, init);
+  const json = await response.json().catch(() => null);
+  if (!response.ok) throw new Error(json?.message || 'Không thể tải dữ liệu ngôi nhà.');
+  return json?.data as T;
+}
+
+const jsonBody = (body: unknown): RequestInit => ({
+  headers: { 'Content-Type': 'application/json' },
+  body: JSON.stringify(body),
+});
+
+export const houseApi = {
+  listMyHouses(page = 0, size = 50) {
+    return read<PageView<HouseDetail>>(`/api/houses?page=${page}&size=${size}`);
+  },
+  createHouse(data: HouseWrite) {
+    return read<HouseDetail>('/api/houses', { method: 'POST', ...jsonBody(data) });
+  },
+  getHouse(houseId: number) {
+    return read<HouseDetail>(`/api/houses/${houseId}`);
+  },
+  updateHouse(houseId: number, data: HouseWrite) {
+    return read<HouseView>(`/api/houses/${houseId}`, { method: 'PUT', ...jsonBody(data) });
+  },
+  listHouseMembers(houseId: number, status: MemberStatus = 'ACTIVE', page = 0, size = 50) {
+    return read<PageView<MemberView>>(`/api/houses/${houseId}/members?status=${status}&page=${page}&size=${size}`);
+  },
+  getHouseMember(houseId: number, memberId: number) {
+    return read<MemberView>(`/api/houses/${houseId}/members/${memberId}`);
+  },
+  createHouseMember(houseId: number, displayName: string) {
+    return read<MemberView>(`/api/houses/${houseId}/members`, {
+      method: 'POST', ...jsonBody({ displayName: displayName.trim() }),
+    });
+  },
+  renameHouseMember(houseId: number, memberId: number, displayName: string) {
+    return read<MemberView>(`/api/houses/${houseId}/members/${memberId}`, {
+      method: 'PUT', ...jsonBody({ displayName: displayName.trim() }),
+    });
+  },
+  removeHouseMember(houseId: number, memberId: number) {
+    return read<MemberView>(`/api/houses/${houseId}/members/${memberId}`, { method: 'DELETE' });
+  },
+  leaveHouse(houseId: number) {
+    return read<MemberView>(`/api/houses/${houseId}/members/me/leave`, { method: 'POST' });
+  },
+  listMyInvitations(status: InvitationStatus = 'PENDING', page = 0, size = 20) {
+    return read<PageView<HouseInvitationView>>(`/api/houses/invitations/me?status=${status}&page=${page}&size=${size}`);
+  },
+  acceptInvitation(invitationId: number) {
+    return read<{ invitation: HouseInvitationView; membership: MemberView }>(`/api/houses/invitations/${invitationId}/accept`, { method: 'POST' });
+  },
+  rejectInvitation(invitationId: number) {
+    return read<HouseInvitationView>(`/api/houses/invitations/${invitationId}/reject`, { method: 'POST' });
+  },
+  inviteMember(houseId: number, data: InviteMemberRequest) {
+    return read<HouseInvitationView>(`/api/houses/${houseId}/invitations`, {
+      method: 'POST', ...jsonBody({ email: data.email.trim().toLowerCase(), targetMemberId: data.targetMemberId || null }),
+    });
+  },
+  listHouseInvitations(houseId: number, status: InvitationStatus = 'PENDING', page = 0, size = 50) {
+    return read<PageView<HouseInvitationView>>(`/api/houses/${houseId}/invitations?status=${status}&page=${page}&size=${size}`);
+  },
+  resendInvitationEmail(houseId: number, invitationId: number) {
+    return read<HouseInvitationView>(`/api/houses/${houseId}/invitations/${invitationId}/resend-email`, { method: 'POST' });
+  },
+  revokeInvitation(houseId: number, invitationId: number) {
+    return read<HouseInvitationView>(`/api/houses/${houseId}/invitations/${invitationId}/revoke`, { method: 'POST' });
+  },
+  getAwayMode(houseId: number) {
+    return read<AwayModeView>(`/api/houses/${houseId}/away-mode`);
+  },
+  updateAwayMode(houseId: number, configuration: AwayModeConfiguration) {
+    return read<AwayModeView>(`/api/houses/${houseId}/away-mode`, {
+      method: 'PUT', ...jsonBody(configuration),
+    });
+  },
+  getSensorMetrics(houseId: number) {
+    return read<Record<string, SensorMetric>>(`/api/houses/${houseId}/sensor-metrics`);
+  },
+  getSensorThresholds(houseId: number) {
+    return read<SensorThresholdView[]>(`/api/houses/${houseId}/sensor-thresholds`);
+  },
+  updateSensorThreshold(houseId: number, metricType: string, configuration: SensorThresholdView['configuration']) {
+    return read<SensorThresholdView>(`/api/houses/${houseId}/sensor-thresholds/${encodeURIComponent(metricType)}`, {
+      method: 'PUT', ...jsonBody(configuration),
+    });
+  },
+};

@@ -62,6 +62,7 @@ import {
   authApi, 
   accountApi, 
   authStorage, 
+  accountToMobileUser,
   initApiBaseUrl, 
   getApiBaseUrl, 
   setApiBaseUrl, 
@@ -69,6 +70,10 @@ import {
   DEFAULT_API_BASE_URL 
 } from './src/services';
 import { BackendAccount } from './src/types';
+import { HouseDetail, MemberView, houseApi } from './src/services/houseApi';
+import { HouseMembersModal } from './src/components/house/HouseMembersModal';
+import { AlertsPanel } from './src/components/alerts/AlertsPanel';
+import { MapPanel } from './src/components/map/MapPanel';
 
 export type UserRole = 'admin' | 'member'; // admin = Homeowner / Gia chủ, member = Family Member / Thành viên
 export type MobileTab = 'home' | 'camera' | 'map' | 'incidents' | 'settings';
@@ -76,6 +81,7 @@ export type MobileTab = 'home' | 'camera' | 'map' | 'incidents' | 'settings';
 export default function MobileApp() {
   // Authentication & Screen Flow State
   const [isAuthenticated, setIsAuthenticated] = useState<boolean>(false);
+  const [isAuthReady, setIsAuthReady] = useState<boolean>(false);
   const [authScreen, setAuthScreen] = useState<'login' | 'register' | 'verify_otp'>('login');
   const [isAuthLoading, setIsAuthLoading] = useState<boolean>(false);
 
@@ -111,6 +117,17 @@ export default function MobileApp() {
   const [userPhone, setUserPhone] = useState<string>('');
   const [userAvatar, setUserAvatar] = useState<string>('https://images.unsplash.com/photo-1535713875002-d1d0cf377fde?w=120&auto=format&fit=crop&q=80');
 
+  // House context and real membership data
+  const [myHouses, setMyHouses] = useState<HouseDetail[]>([]);
+  const [selectedHouse, setSelectedHouse] = useState<HouseDetail | null>(null);
+  const [houseMembers, setHouseMembers] = useState<MemberView[]>([]);
+  const [isHouseLoading, setIsHouseLoading] = useState(false);
+  const [showMembersModal, setShowMembersModal] = useState(false);
+  const [renameMemberTarget, setRenameMemberTarget] = useState<MemberView | null>(null);
+  const [renameMemberName, setRenameMemberName] = useState('');
+  const [showInviteMemberModal, setShowInviteMemberModal] = useState(false);
+  const [inviteMemberEmail, setInviteMemberEmail] = useState('');
+
   // Modals in Settings
   const [showEditProfileModal, setShowEditProfileModal] = useState<boolean>(false);
   const [editFullName, setEditFullName] = useState<string>('');
@@ -144,6 +161,43 @@ export default function MobileApp() {
   const [inputServerUrl, setInputServerUrl] = useState<string>(getApiBaseUrl());
   const [isTestingServer, setIsTestingServer] = useState<boolean>(false);
   const [serverPingStatus, setServerPingStatus] = useState<{ ok?: boolean; message?: string } | null>(null);
+
+  const applyAccount = (account: BackendAccount) => {
+    const profile = accountToMobileUser(account);
+    setUserAccount(account);
+    setRole(profile.role);
+    setUserName(profile.name);
+    setUserEmail(profile.email);
+    setUserPhone(profile.phone);
+    setUserAvatar(profile.avatar);
+  };
+
+  const loadHouseContext = async () => {
+    setIsHouseLoading(true);
+    try {
+      const result = await houseApi.listMyHouses(0, 50);
+      const houses = result?.items || [];
+      setMyHouses(houses);
+      const current = selectedHouse ? houses.find((item) => item.house.houseId === selectedHouse.house.houseId) : houses[0];
+      setSelectedHouse(current || null);
+      if (current) {
+        // Quyền UI lấy từ membership của nhà, không lấy từ Account.systemRole.
+        setRole(current.membership.role === 'OWNER' ? 'admin' : 'member');
+        const members = await houseApi.listHouseMembers(current.house.houseId, 'ACTIVE', 0, 50);
+        setHouseMembers(members?.items || []);
+      } else {
+        setHouseMembers([]);
+      }
+    } catch (error: any) {
+      // Account login vẫn dùng được khi account chưa được gán vào House.
+      setMyHouses([]);
+      setSelectedHouse(null);
+      setHouseMembers([]);
+      console.warn('Failed to load house context', error?.message || error);
+    } finally {
+      setIsHouseLoading(false);
+    }
+  };
 
   // Robot Hero Animation: Floating & Radar Pulse
   const floatAnim = useRef(new Animated.Value(0)).current;
@@ -205,17 +259,16 @@ export default function MobileApp() {
         const token = await authStorage.getAccessToken();
         if (token) {
           const acc = await accountApi.getMe();
-          setUserAccount(acc);
-          setUserName(acc.fullName || acc.email);
-          setUserEmail(acc.email);
-          setUserPhone(acc.phone || '');
-          if (acc.avatarUrl) setUserAvatar(acc.avatarUrl);
+          applyAccount(acc);
           setIsAuthenticated(true);
+          await loadHouseContext();
         }
       } catch {
         // Token hết hạn hoặc không hợp lệ -> xóa sạch
         await authStorage.clearAll();
         setIsAuthenticated(false);
+      } finally {
+        setIsAuthReady(true);
       }
     };
     checkSession();
@@ -245,11 +298,8 @@ export default function MobileApp() {
         password: loginPassword,
       });
 
-      setUserAccount(account);
-      setUserName(account.fullName || account.email);
-      setUserEmail(account.email);
-      setUserPhone(account.phone || '');
-      if (account.avatarUrl) setUserAvatar(account.avatarUrl);
+      applyAccount(account);
+      await loadHouseContext();
 
       setIsAuthenticated(true);
       setActiveTab('home');
@@ -290,11 +340,8 @@ export default function MobileApp() {
     setIsAuthLoading(true);
     try {
       const { account } = await authApi.loginWithGoogle(token);
-      setUserAccount(account);
-      setUserName(account.fullName || account.email);
-      setUserEmail(account.email);
-      setUserPhone(account.phone || '');
-      if (account.avatarUrl) setUserAvatar(account.avatarUrl);
+      applyAccount(account);
+      await loadHouseContext();
 
       setShowGoogleModal(false);
       setGoogleIdTokenInput('');
@@ -423,10 +470,7 @@ export default function MobileApp() {
         phone: editPhone.trim() || null,
         avatarUrl: editAvatarUrl.trim() || null,
       });
-      setUserAccount(updated);
-      setUserName(updated.fullName);
-      setUserPhone(updated.phone || '');
-      if (updated.avatarUrl) setUserAvatar(updated.avatarUrl);
+      applyAccount(updated);
       setShowEditProfileModal(false);
       Alert.alert('Thành công', 'Đã cập nhật thông tin cá nhân.');
     } catch (e: any) {
@@ -499,6 +543,71 @@ export default function MobileApp() {
       Alert.alert('Liên kết thất bại', e.message || 'Không thể liên kết Google.');
     } finally {
       setIsLinkingGoogle(false);
+    }
+  };
+
+  const openMembers = async () => {
+    setShowMembersModal(true);
+    if (!selectedHouse) await loadHouseContext();
+  };
+
+  const handleRenameMember = async () => {
+    if (!selectedHouse || !renameMemberTarget || !renameMemberName.trim()) return;
+    try {
+      await houseApi.renameHouseMember(selectedHouse.house.houseId, renameMemberTarget.houseMemberId, renameMemberName);
+      setRenameMemberTarget(null);
+      setRenameMemberName('');
+      await loadHouseContext();
+      Alert.alert('Thành công', 'Đã cập nhật tên thành viên.');
+    } catch (error: any) {
+      Alert.alert('Không thể cập nhật', error?.message || 'Đổi tên thành viên thất bại.');
+    }
+  };
+
+  const handleRemoveMember = (member: MemberView) => {
+    if (!selectedHouse) return;
+    Alert.alert('Xóa thành viên', `Bạn có chắc muốn xóa ${member.displayName} khỏi nhà?`, [
+      { text: 'Hủy', style: 'cancel' },
+      {
+        text: 'Xóa', style: 'destructive', onPress: async () => {
+          try {
+            await houseApi.removeHouseMember(selectedHouse.house.houseId, member.houseMemberId);
+            await loadHouseContext();
+          } catch (error: any) {
+            Alert.alert('Không thể xóa', error?.message || 'Xóa thành viên thất bại.');
+          }
+        },
+      },
+    ]);
+  };
+
+  const handleLeaveHouse = () => {
+    if (!selectedHouse) return;
+    Alert.alert('Rời nhà', 'Bạn có chắc muốn rời khỏi nhà này?', [
+      { text: 'Hủy', style: 'cancel' },
+      {
+        text: 'Rời nhà', style: 'destructive', onPress: async () => {
+          try {
+            await houseApi.leaveHouse(selectedHouse.house.houseId);
+            await loadHouseContext();
+            setShowMembersModal(false);
+          } catch (error: any) {
+            Alert.alert('Không thể rời nhà', error?.message || 'Thao tác thất bại.');
+          }
+        },
+      },
+    ]);
+  };
+
+  const handleInviteMember = async () => {
+    if (!selectedHouse || !inviteMemberEmail.trim()) return;
+    try {
+      await houseApi.inviteMember(selectedHouse.house.houseId, { email: inviteMemberEmail });
+      setInviteMemberEmail('');
+      setShowInviteMemberModal(false);
+      Alert.alert('Đã gửi lời mời', 'Lời mời tham gia nhà đã được gửi qua email.');
+    } catch (error: any) {
+      Alert.alert('Không thể gửi lời mời', error?.message || 'Gửi lời mời thất bại.');
     }
   };
 
@@ -671,10 +780,7 @@ export default function MobileApp() {
             <View style={styles.profileCard}>
               <View style={styles.profileHeader}>
                 <Image 
-                  source={{ uri: role === 'admin' 
-                    ? 'https://images.unsplash.com/photo-1535713875002-d1d0cf377fde?w=120&auto=format&fit=crop&q=80'
-                    : 'https://images.unsplash.com/photo-1534528741775-53994a69daeb?w=120&auto=format&fit=crop&q=80'
-                  }} 
+                  source={{ uri: userAvatar }}
                   style={styles.profileAvatar} 
                 />
                 <View style={styles.profileInfo}>
@@ -711,6 +817,25 @@ export default function MobileApp() {
                   <Text style={styles.accountPhoneText}>📱 {userPhone}</Text>
                 ) : null}
               </View>
+
+              <View style={styles.memberInfoGrid}>
+                <View style={styles.memberInfoItem}>
+                  <Text style={styles.memberInfoLabel}>ACCOUNT ID</Text>
+                  <Text style={styles.memberInfoValue}>{userAccount?.accountId ?? '—'}</Text>
+                </View>
+                <View style={styles.memberInfoItem}>
+                  <Text style={styles.memberInfoLabel}>{isVI ? 'EMAIL XÁC MINH' : 'EMAIL VERIFIED'}</Text>
+                  <Text style={styles.memberInfoValue}>{userAccount?.emailVerified ? (isVI ? 'Đã xác minh' : 'Verified') : (isVI ? 'Chưa xác minh' : 'Pending')}</Text>
+                </View>
+                <View style={styles.memberInfoItem}>
+                  <Text style={styles.memberInfoLabel}>{isVI ? 'THÀNH VIÊN TỪ' : 'MEMBER SINCE'}</Text>
+                  <Text style={styles.memberInfoValue}>{userAccount?.createdAt ? new Date(userAccount.createdAt).toLocaleDateString(isVI ? 'vi-VN' : 'en-US') : '—'}</Text>
+                </View>
+                <View style={styles.memberInfoItem}>
+                  <Text style={styles.memberInfoLabel}>{isVI ? 'TRẠNG THÁI' : 'STATUS'}</Text>
+                  <Text style={styles.memberInfoValue}>{userAccount?.status || '—'}</Text>
+                </View>
+              </View>
             </View>
 
             {/* 2. Admin & System Management Section */}
@@ -727,13 +852,7 @@ export default function MobileApp() {
               {/* Family Members Management */}
               <TouchableOpacity 
                 style={styles.settingsItem}
-                onPress={() => {
-                  if (role === 'admin') {
-                    Alert.alert(t('settings.membersAlertAdminTitle'), t('settings.membersAlertAdminMsg'));
-                  } else {
-                    Alert.alert(t('settings.membersAlertLimitedTitle'), t('settings.membersAlertLimitedMsg'));
-                  }
-                }}
+                onPress={openMembers}
               >
                 <View style={[styles.settingsIconBox, { backgroundColor: '#F3E8FF' }]}>
                   <Users size={18} color="#9333EA" />
@@ -741,17 +860,10 @@ export default function MobileApp() {
                 <View style={styles.settingsItemContent}>
                   <Text style={styles.settingsItemTitle}>{t('settings.membersTitle')}</Text>
                   <Text style={styles.settingsItemSub}>
-                    {role === 'admin' ? t('settings.membersSubAdmin') : t('settings.membersSubLimited')}
+                    {selectedHouse ? `${selectedHouse.house.houseName} · ${houseMembers.length} thành viên` : 'Chưa có nhà được liên kết'}
                   </Text>
                 </View>
-                {role === 'admin' ? (
-                  <ChevronRight size={18} color="#94A3B8" />
-                ) : (
-                  <View style={styles.lockedBadge}>
-                    <Lock size={12} color="#64748B" />
-                    <Text style={styles.lockedBadgeText}>{t('settings.locked')}</Text>
-                  </View>
-                )}
+                <ChevronRight size={18} color="#94A3B8" />
               </TouchableOpacity>
 
               {/* Face Recognition Profiles */}
@@ -1064,28 +1176,18 @@ export default function MobileApp() {
         );
 
       case 'camera':
-      case 'map':
-      case 'incidents':
         return (
           <View style={styles.placeholderContainer}>
-            <View style={styles.placeholderIconBox}>
-              {activeTab === 'camera' && <Video size={32} color="#2563EB" />}
-              {activeTab === 'map' && <MapPin size={32} color="#059669" />}
-              {activeTab === 'incidents' && <ShieldAlert size={32} color="#DC2626" />}
-            </View>
-            <Text style={styles.placeholderTitle}>
-              {activeTab === 'camera' && t('camera.title')}
-              {activeTab === 'map' && t('map.title')}
-              {activeTab === 'incidents' && t('incidents.title')}
-            </Text>
-            <View style={styles.devTag}>
-              <Text style={styles.devTagText}>{t('common.underDev.badge')}</Text>
-            </View>
-            <Text style={styles.placeholderSub}>
-              {t('common.underDev.description')}
-            </Text>
+            <View style={styles.placeholderIconBox}><Video size={32} color="#2563EB" /></View>
+            <Text style={styles.placeholderTitle}>{t('camera.title')}</Text>
+            <View style={styles.devTag}><Text style={styles.devTagText}>{t('common.underDev.badge')}</Text></View>
+            <Text style={styles.placeholderSub}>{t('common.underDev.description')}</Text>
           </View>
         );
+      case 'map':
+        return <MapPanel houseId={selectedHouse?.house.houseId} />;
+      case 'incidents':
+        return <AlertsPanel houseId={selectedHouse?.house.houseId} />;
     }
   };
 
@@ -2057,6 +2159,20 @@ export default function MobileApp() {
   );
 
   // Authentication Gate: Render Login, Register, or Verify OTP if not logged in
+  if (!isAuthReady) {
+    return (
+      <SafeAreaView style={styles.container}>
+        <StatusBar barStyle="dark-content" backgroundColor="#F8FAFC" />
+        <View style={{ flex: 1, alignItems: 'center', justifyContent: 'center' }}>
+          <ActivityIndicator size="large" color="#2563EB" />
+          <Text style={{ marginTop: 12, color: '#64748B', fontWeight: '700' }}>
+            {isVI ? 'Đang kiểm tra phiên đăng nhập...' : 'Checking your session...'}
+          </Text>
+        </View>
+      </SafeAreaView>
+    );
+  }
+
   if (!isAuthenticated) {
     return (
       <SafeAreaView style={styles.container}>
@@ -2158,6 +2274,56 @@ export default function MobileApp() {
       {renderChangePasswordModal()}
       {renderLinkGoogleModal()}
       {renderServerModal()}
+      <HouseMembersModal
+        visible={showMembersModal}
+        house={selectedHouse}
+        members={houseMembers}
+        loading={isHouseLoading}
+        canManage={selectedHouse?.membership.role === 'OWNER'}
+        onClose={() => setShowMembersModal(false)}
+        onRefresh={loadHouseContext}
+        onRename={(member) => {
+          setRenameMemberTarget(member);
+          setRenameMemberName(member.displayName);
+        }}
+        onRemove={handleRemoveMember}
+        onLeave={handleLeaveHouse}
+        onInvite={() => setShowInviteMemberModal(true)}
+      />
+      <Modal
+        visible={Boolean(renameMemberTarget)}
+        transparent
+        animationType="fade"
+        onRequestClose={() => setRenameMemberTarget(null)}
+      >
+        <View style={styles.modalOverlay}>
+          <View style={styles.actionModalCard}>
+            <Text style={styles.modalTitle}>Đổi tên thành viên</Text>
+            <TextInput
+              value={renameMemberName}
+              onChangeText={setRenameMemberName}
+              placeholder="Tên hiển thị"
+              style={styles.modalInput}
+              autoFocus
+            />
+            <TouchableOpacity style={styles.modalPrimaryBtn} onPress={handleRenameMember}>
+              <Text style={styles.modalPrimaryBtnText}>Lưu thay đổi</Text>
+            </TouchableOpacity>
+          </View>
+        </View>
+      </Modal>
+      <Modal visible={showInviteMemberModal} transparent animationType="fade" onRequestClose={() => setShowInviteMemberModal(false)}>
+        <View style={styles.modalOverlay}>
+          <View style={styles.actionModalCard}>
+            <Text style={styles.modalTitle}>Mời thành viên</Text>
+            <Text style={styles.modalDesc}>Nhập email để gửi lời mời tham gia nhà.</Text>
+            <TextInput value={inviteMemberEmail} onChangeText={setInviteMemberEmail} placeholder="member@example.com" keyboardType="email-address" autoCapitalize="none" style={styles.modalInput} />
+            <TouchableOpacity style={styles.modalPrimaryBtn} onPress={handleInviteMember}>
+              <Text style={styles.modalPrimaryBtnText}>Gửi lời mời</Text>
+            </TouchableOpacity>
+          </View>
+        </View>
+      </Modal>
     </SafeAreaView>
   );
 }
@@ -3608,5 +3774,33 @@ const styles = StyleSheet.create({
     fontSize: 12,
     fontWeight: '600',
     color: '#64748B',
+  },
+  memberInfoGrid: {
+    flexDirection: 'row',
+    flexWrap: 'wrap',
+    gap: 8,
+    marginTop: 14,
+    paddingTop: 12,
+    borderTopWidth: 1,
+    borderTopColor: '#F1F5F9',
+  },
+  memberInfoItem: {
+    width: '48%',
+    backgroundColor: '#F8FAFC',
+    borderRadius: 10,
+    paddingHorizontal: 10,
+    paddingVertical: 8,
+  },
+  memberInfoLabel: {
+    fontSize: 8,
+    fontWeight: '800',
+    color: '#94A3B8',
+    letterSpacing: 0.4,
+    marginBottom: 3,
+  },
+  memberInfoValue: {
+    fontSize: 11,
+    fontWeight: '800',
+    color: '#1E293B',
   },
 });
