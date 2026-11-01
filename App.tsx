@@ -19,7 +19,7 @@ import {
   Animated,
   Easing
 } from 'react-native';
-import { SafeAreaView } from 'react-native-safe-area-context';
+import { SafeAreaProvider, SafeAreaView } from 'react-native-safe-area-context';
 import { 
   Home, 
   Video, 
@@ -73,7 +73,7 @@ import {
   DEFAULT_API_BASE_URL 
 } from './src/services';
 import { BackendAccount } from './src/types';
-import { HouseDetail, MemberView, houseApi } from './src/services/houseApi';
+import { AwayModeView, HouseDetail, MemberView, houseApi } from './src/services/houseApi';
 import { HouseMembersModal } from './src/components/house/HouseMembersModal';
 import { AlertsPanel } from './src/components/alerts/AlertsPanel';
 import { MapPanel } from './src/components/map/MapPanel';
@@ -88,7 +88,7 @@ WebBrowser.maybeCompleteAuthSession();
 export type UserRole = 'admin' | 'member'; // admin = Homeowner / Gia chủ, member = Family Member / Thành viên
 export type MobileTab = 'home' | 'camera' | 'map' | 'incidents' | 'settings';
 
-export default function MobileApp() {
+function MobileApp() {
   // Authentication & Screen Flow State
   const [isAuthenticated, setIsAuthenticated] = useState<boolean>(false);
   const [isAuthReady, setIsAuthReady] = useState<boolean>(false);
@@ -167,6 +167,8 @@ export default function MobileApp() {
 
   // Settings interactive state
   const [awayMode, setAwayMode] = useState<boolean>(true);
+  const [awayModeConfig, setAwayModeConfig] = useState<AwayModeView | null>(null);
+  const [isSavingAwayMode, setIsSavingAwayMode] = useState<boolean>(false);
   const [pushNotifs, setPushNotifs] = useState<boolean>(true);
   const [biometricsEnabled, setBiometricsEnabled] = useState<boolean>(true);
   
@@ -204,8 +206,18 @@ export default function MobileApp() {
         setRole(current.membership.role === 'OWNER' ? 'admin' : 'member');
         const members = await houseApi.listHouseMembers(current.house.houseId, 'ACTIVE', 0, 50);
         setHouseMembers(members?.items || []);
+        try {
+          const awayModeView = await houseApi.getAwayMode(current.house.houseId);
+          setAwayModeConfig(awayModeView);
+          setAwayMode(Boolean(awayModeView?.configuration?.enabled));
+        } catch (awayModeError: any) {
+          // Do not block the rest of the app if an older Backend has no away-mode data yet.
+          setAwayModeConfig(null);
+          console.warn('Failed to load away mode', awayModeError?.message || awayModeError);
+        }
       } else {
         setHouseMembers([]);
+        setAwayModeConfig(null);
       }
     } catch (error: any) {
       // Account login vẫn dùng được khi account chưa được gán vào House.
@@ -215,6 +227,34 @@ export default function MobileApp() {
       console.warn('Failed to load house context', error?.message || error);
     } finally {
       setIsHouseLoading(false);
+    }
+  };
+
+  const handleAwayModeToggle = async () => {
+    if (!selectedHouse || isSavingAwayMode) return;
+
+    const nextEnabled = !awayMode;
+    const previousEnabled = awayMode;
+    setAwayMode(nextEnabled);
+    setIsSavingAwayMode(true);
+
+    try {
+      const currentConfig = awayModeConfig || await houseApi.getAwayMode(selectedHouse.house.houseId);
+      const updated = await houseApi.updateAwayMode(
+        selectedHouse.house.houseId,
+        { ...currentConfig.configuration, enabled: nextEnabled },
+      );
+      setAwayModeConfig(updated);
+      setAwayMode(Boolean(updated?.configuration?.enabled));
+      Alert.alert(
+        t('settings.awayModeAlertTitle'),
+        nextEnabled ? t('settings.awayModeAlertOnMsg') : t('settings.awayModeAlertOffMsg'),
+      );
+    } catch (error: any) {
+      setAwayMode(previousEnabled);
+      Alert.alert('Lỗi', error?.message || 'Không thể lưu chế độ vắng nhà lên máy chủ.');
+    } finally {
+      setIsSavingAwayMode(false);
     }
   };
 
@@ -951,13 +991,14 @@ export default function MobileApp() {
                 {role === 'admin' ? (
                   <TouchableOpacity 
                     style={[styles.switchTrack, awayMode ? styles.switchTrackActive : styles.switchTrackInactive]}
-                    onPress={() => {
-                      const next = !awayMode;
-                      setAwayMode(next);
-                      Alert.alert(t('settings.awayModeAlertTitle'), next ? t('settings.awayModeAlertOnMsg') : t('settings.awayModeAlertOffMsg'));
-                    }}
+                    onPress={handleAwayModeToggle}
+                    disabled={isSavingAwayMode || !selectedHouse}
                   >
-                    <View style={[styles.switchThumb, awayMode ? styles.switchThumbActive : styles.switchThumbInactive]} />
+                    {isSavingAwayMode ? (
+                      <ActivityIndicator size="small" color="#FFFFFF" />
+                    ) : (
+                      <View style={[styles.switchThumb, awayMode ? styles.switchThumbActive : styles.switchThumbInactive]} />
+                    )}
                   </TouchableOpacity>
                 ) : (
                   <View style={styles.viewOnlyBadge}>
@@ -3844,3 +3885,11 @@ const styles = StyleSheet.create({
     color: '#1E293B',
   },
 });
+
+export default function App() {
+  return (
+    <SafeAreaProvider>
+      <MobileApp />
+    </SafeAreaProvider>
+  );
+}

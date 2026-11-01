@@ -6,10 +6,6 @@
     "scheme": "hsmibot",
     "orientation": "portrait",
     "userInterfaceStyle": "dark",
-    "splash": {
-      "resizeMode": "contain",
-      "backgroundColor": "#090d16"
-    },
     "ios": {
       "supportsTablet": true,
       "bundleIdentifier": "com.hsmibot.mobile"
@@ -19,6 +15,18 @@
       "adaptiveIcon": {
         "backgroundColor": "#090d16"
       }
-    }
+    },
+    "plugins": [
+      [
+        "expo-splash-screen",
+        {
+          "backgroundColor": "#090d16",
+          "resizeMode": "contain"
+        }
+      ],
+      "expo-localization",
+      "expo-status-bar",
+      "expo-web-browser"
+    ]
   }
 }
