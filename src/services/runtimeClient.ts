@@ -1,0 +1,105 @@
+/** Transport-independent Mission contract. Native auth/refresh is supplied by runtimeApi. */
+export type JsonObject = Record<string, unknown>;
+export type Transport = (path: string, init?: RequestInit) => Promise<Response>;
+export interface Page<T> { content: T[]; totalElements: number; totalPages: number; number: number; size: number; }
+export interface WorkflowStep { stepId: number; name: string; stepType: string; action: string; sequenceNo: number; status: string; timeoutSeconds?: number; staticConfig: JsonObject; }
+export interface Workflow { workflowId: number; houseId: number; name: string; description?: string; workflowType: string; status: string; tasks: Array<{ taskId: number; name: string; sequenceNo: number; status: string; steps: WorkflowStep[] }>; }
+export interface Mission { id: number; houseId: number; robotId: number; name: string; type: string; status: string; priority: number; triggerType: string; createdAt: string; startedAt?: string | null; completedAt?: string | null; errorMessage?: string | null; }
+export interface MissionEvent { id: number; missionId: number; stepId?: number; eventType: string; severity?: string; description?: string; occurredAt: string; }
+export interface Execution { missionId: number; status: string; context?: string; tasks: Array<{ id: number; name: string; status: string }>; steps: Array<{ id: number; taskId: number; type: string; action: string; status: string; inputData?: string; outputData?: string; errorMessage?: string }>; }
+export interface Robot { robotId: number; houseId: number; robotName: string; status: string; }
+export interface RobotStatus { robotId: number; online: boolean; source: string; lastSeenAt: string | null; batteryLevel: number | null; batteryVoltage: number | null; pose: { frameId: string; x: number; y: number; yaw: number; ageMs: number | null } | null; navigation: { armed: boolean; faulted: boolean; graphReady: boolean } | null; }
+export interface Media { id: number; mediaType: string; mimeType?: string; uploadStatus?: string; fileName?: string; }
+export interface StepType { stepType: string; actions: Array<{ action: string; owner: string; executable: boolean; description: string }>; }
+export const TERMINAL = new Set(['COMPLETED','FAILED','CANCELLED']);
+
+export class RuntimeApiError extends Error {
+  status: number;
+  code?: string;
+  constructor(message: string, status: number, code?: string) { super(message); this.name = 'RuntimeApiError'; this.status = status; this.code = code; }
+}
+export function unwrap<T>(body: unknown): T {
+  return (body && typeof body === 'object' && 'data' in body ? (body as { data: T }).data : body) as T;
+}
+export function toPage<T>(body: unknown): Page<T> {
+  const value = unwrap<{ content?: T[]; items?: T[]; totalElements?: number; totalPages?: number; number?: number; page?: number; size?: number }>(body);
+  const content = value.content ?? value.items ?? [];
+  return { content, totalElements: value.totalElements ?? content.length, totalPages: value.totalPages ?? 1, number: value.number ?? value.page ?? 0, size: value.size ?? content.length };
+}
+export function captureMode(workflow: Workflow): 'SNAPSHOT' | 'VIDEO' | null {
+  if (workflow.status !== 'ACTIVE') return null;
+  const steps = workflow.tasks.filter(t => t.status === 'ENABLED').flatMap(t => t.steps.filter(s => s.status === 'ENABLED'));
+  if (steps.length !== 1 || steps[0].stepType !== 'EXECUTE_ACTION' || steps[0].action !== 'CAPTURE_MEDIA') return null;
+  const mode = steps[0].staticConfig.mode;
+  return mode === 'SNAPSHOT' || mode === 'VIDEO' ? mode : null;
+}
+
+export function createRuntimeClient(transport: Transport) {
+  async function request<T>(path: string, init: RequestInit = {}): Promise<T> {
+    const response = await transport(path, init);
+    const body = await response.json().catch(() => null);
+    if (!response.ok) {
+      const messages: Record<string, string> = {
+        WORKFLOW_ENDPOINT_NOT_FOUND: 'Endpoint không ACTIVE trên bản đồ của nhà. Kiểm tra endpointKey trong Workflow.',
+        MISSION_PAUSE_UNSUPPORTED: 'Chưa hỗ trợ tạm dừng/tiếp tục Mission.',
+        CONFIG_SYNC_IN_PROGRESS: 'Robot đang áp dụng cấu hình. Vui lòng chờ kết quả đồng bộ.',
+        NAVIGATION_DISABLED: 'Quyền điều hướng đang tắt hoặc hết hạn.',
+      };
+      const fields = body?.fieldErrors ? Object.values(body.fieldErrors).flat().join(', ') : '';
+      throw new RuntimeApiError(fields || messages[body?.code] || body?.message || `Yêu cầu thất bại (${response.status})`, response.status, body?.code);
+    }
+    return unwrap<T>(body);
+  }
+  const write = (method: string, body?: unknown): RequestInit => ({ method, ...(body === undefined ? {} : { headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) }) });
+  return {
+    async workflows(house: number, page = 0, signal?: AbortSignal) { return toPage<Workflow>(await request(`/api/houses/${house}/workflows?page=${page}&size=30&status=ACTIVE`, { signal })); },
+    workflow: (house: number, id: number, signal?: AbortSignal) => request<Workflow>(`/api/houses/${house}/workflows/${id}`, { signal }),
+    stepTypes: (signal?: AbortSignal) => request<StepType[]>('/api/step-types', { signal }),
+    robots: (house: number, signal?: AbortSignal) => request<Robot[]>(`/api/houses/${house}/robots`, { signal }),
+    robotStatuses: (house: number, signal?: AbortSignal) => request<RobotStatus[]>(`/api/houses/${house}/robots/status`, { signal }),
+    async missions(house: number, page = 0, signal?: AbortSignal) { return toPage<Mission>(await request(`/api/houses/${house}/missions?page=${page}&size=20&sort=createdAt,desc`, { signal })); },
+    mission: (id: number, signal?: AbortSignal) => request<Mission>(`/api/missions/${id}`, { signal }),
+    execution: (id: number, signal?: AbortSignal) => request<Execution>(`/api/missions/${id}/execution`, { signal }),
+    async events(house: number, page = 0, signal?: AbortSignal) { return toPage<MissionEvent>(await request(`/api/houses/${house}/mission-events?page=${page}&size=30&sort=occurredAt,desc`, { signal })); },
+    createMission(house: number, body: { robotId: number; workflowId: number; name: string; type: string; priority?: number }, idempotencyKey: string) {
+      if (!Number.isSafeInteger(body.robotId) || body.robotId <= 0 || !Number.isSafeInteger(body.workflowId) || body.workflowId <= 0 || !body.name.trim() || !idempotencyKey) throw new Error('Cần Robot, Workflow ACTIVE và tên nhiệm vụ.');
+      const init = write('POST', { robotId: body.robotId, workflowId: body.workflowId, name: body.name.trim(), type: body.type, priority: body.priority ?? 0, triggerType: 'MANUAL' });
+      return request<Mission>(`/api/houses/${house}/missions`, { ...init, headers: { ...init.headers, 'Idempotency-Key': idempotencyKey } });
+    },
+    start: (id: number) => request<Mission>(`/api/missions/${id}/start`, write('POST')),
+    cancel: (id: number) => request<Mission>(`/api/missions/${id}/cancel`, write('POST')),
+    mediaByEvent: (id: number, signal?: AbortSignal) => request<Media[]>(`/api/media/event/${id}`, { signal }),
+    mediaUrl: (id: number, signal?: AbortSignal) => request<{ url: string; expiresAt: string }>(`/api/media/${id}/download-url`, { signal }),
+  };
+}
+
+export function executionMediaIds(execution: Execution): number[] {
+  const ids = new Set<number>();
+  const add = (id: unknown) => { if (typeof id === 'number' && Number.isSafeInteger(id) && id > 0) ids.add(id); };
+  for (const step of execution.steps) {
+    try {
+      const output = JSON.parse(step.outputData || '{}');
+      add(output.media_id);
+      if (Array.isArray(output.stops)) output.stops.forEach((s: { media_id?: number }) => add(s.media_id));
+      if (Array.isArray(output.evidence?.media)) output.evidence.media.forEach((m: { media_id?: number }) => add(m.media_id));
+    } catch { /* Non-JSON legacy output remains visible in the execution detail. */ }
+  }
+  return [...ids];
+}
+
+/** MQTT capture output and person-evidence references already persisted by Backend; no metadata-by-id route exists. */
+export function executionMedia(execution: Execution): Media[] {
+  const result = new Map<number, Media>();
+  const add = (id: unknown, mediaType: string, mimeType?: string) => {
+    if (typeof id === 'number' && Number.isSafeInteger(id) && id > 0) result.set(id, { id, mediaType, mimeType, uploadStatus: 'AVAILABLE' });
+  };
+  for (const step of execution.steps) {
+    try {
+      const output = JSON.parse(step.outputData || '{}');
+      if (output.upload_status === 'AVAILABLE') add(output.media_id, output.mode === 'VIDEO' ? 'VIDEO' : 'IMAGE', output.mime_type);
+      if (output.action === 'PATROL_ZONE' && Array.isArray(output.stops)) output.stops.forEach((s: { media_id?: number }) => add(s.media_id, 'IMAGE', 'image/jpeg'));
+      if (Array.isArray(output.evidence?.media)) output.evidence.media.forEach((m: { media_id?: number }) => add(m.media_id, 'IMAGE', 'image/jpeg'));
+    } catch { /* Legacy output is displayed verbatim by the UI. */ }
+  }
+  return [...result.values()];
+}

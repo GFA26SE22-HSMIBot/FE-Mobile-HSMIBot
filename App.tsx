@@ -77,6 +77,7 @@ import { AwayModeView, HouseDetail, MemberView, houseApi } from './src/services/
 import { HouseMembersModal } from './src/components/house/HouseMembersModal';
 import { AlertsPanel } from './src/components/alerts/AlertsPanel';
 import { MapPanel } from './src/components/map/MapPanel';
+import { MissionWorkspace } from './src/components/missions/MissionWorkspace';
 import {
   googleAuthConfig,
   googleClientIdFallback,
@@ -719,140 +720,7 @@ function MobileApp() {
   const renderContent = () => {
     switch (activeTab) {
       case 'home':
-        return (
-          <ScrollView contentContainerStyle={styles.scrollContainer} showsVerticalScrollIndicator={false}>
-            {/* 1. Header Card (Homeowner & Robot Info) */}
-            <View style={styles.heroCard}>
-              <View style={styles.heroHeader}>
-                <Image 
-                  source={{ uri: role === 'admin' 
-                    ? 'https://images.unsplash.com/photo-1535713875002-d1d0cf377fde?w=120&auto=format&fit=crop&q=80'
-                    : 'https://images.unsplash.com/photo-1534528741775-53994a69daeb?w=120&auto=format&fit=crop&q=80'
-                  }} 
-                  style={styles.avatar} 
-                />
-                <View style={styles.userInfo}>
-                  <Text style={styles.roleTag}>
-                    {role === 'admin' ? t('common.roles.admin') : t('common.roles.member')}
-                  </Text>
-                  <Text style={styles.userName}>
-                    {userName}
-                  </Text>
-                </View>
-                <View style={styles.statusBadge}>
-                  <View style={styles.activeDot} />
-                  <Text style={styles.statusText}>{t('home.patrollingStatus')}</Text>
-                </View>
-              </View>
-
-              {/* Robot Mini Stats */}
-              <View style={styles.statsRow}>
-                <View style={styles.statBox}>
-                  <Text style={styles.statLabel}>{t('home.robotBattery')}</Text>
-                  <Text style={styles.statValue}>88%</Text>
-                </View>
-                <View style={styles.statBox}>
-                  <Text style={styles.statLabel}>{t('home.currentLocation')}</Text>
-                  <Text style={styles.statValue}>{t('home.livingRoom')}</Text>
-                </View>
-                <View style={styles.statBox}>
-                  <Text style={styles.statLabel}>{t('home.ambientTemp')}</Text>
-                  <Text style={styles.statValue}>27.4°C</Text>
-                </View>
-              </View>
-            </View>
-
-            {/* 2. Emergency Alert Banner */}
-            <TouchableOpacity 
-              style={styles.alertBanner}
-              onPress={() => setActiveTab('incidents')}
-              activeOpacity={0.8}
-            >
-              <View style={styles.alertIcon}>
-                <AlertTriangle size={18} color="#FFFFFF" />
-              </View>
-              <View style={styles.alertTextWrapper}>
-                <Text style={styles.alertTitle}>{t('home.emergencyTitle')}</Text>
-                <Text style={styles.alertSub}>{t('home.emergencySub')}</Text>
-              </View>
-              <View style={styles.alertBtn}>
-                <Text style={styles.alertBtnText}>{t('home.emergencyView')}</Text>
-              </View>
-            </TouchableOpacity>
-
-            {/* 3. Quick Actions Grid */}
-            <Text style={styles.sectionTitle}>{t('home.quickActions')}</Text>
-            <View style={styles.actionGrid}>
-              <TouchableOpacity 
-                style={styles.actionCard}
-                onPress={() => setActiveTab('camera')}
-              >
-                <View style={[styles.actionIconBox, { backgroundColor: '#EFF6FF' }]}>
-                  <Video size={20} color="#2563EB" />
-                </View>
-                <Text style={styles.actionCardTitle}>{t('home.cameraLive')}</Text>
-                <Text style={styles.actionCardSub}>{t('home.cameraSub')}</Text>
-              </TouchableOpacity>
-
-              <TouchableOpacity 
-                style={styles.actionCard}
-                onPress={() => setActiveTab('map')}
-              >
-                <View style={[styles.actionIconBox, { backgroundColor: '#ECFDF5' }]}>
-                  <MapPin size={20} color="#059669" />
-                </View>
-                <Text style={styles.actionCardTitle}>{t('home.mapPatrol')}</Text>
-                <Text style={styles.actionCardSub}>{t('home.mapSub')}</Text>
-              </TouchableOpacity>
-
-              <TouchableOpacity 
-                style={styles.actionCard}
-                onPress={() => Alert.alert(t('home.alarmAlertTitle'), t('home.alarmAlertMsg'))}
-              >
-                <View style={[styles.actionIconBox, { backgroundColor: '#FFFBEB' }]}>
-                  <Volume2 size={20} color="#D97706" />
-                </View>
-                <Text style={styles.actionCardTitle}>{t('home.sirenAlarm')}</Text>
-                <Text style={styles.actionCardSub}>{t('home.sirenSub')}</Text>
-              </TouchableOpacity>
-
-              <TouchableOpacity 
-                style={styles.actionCard}
-                onPress={() => Alert.alert(t('home.dockAlertTitle'), t('home.dockAlertMsg'))}
-              >
-                <View style={[styles.actionIconBox, { backgroundColor: '#FAF5FF' }]}>
-                  <RotateCcw size={20} color="#9333EA" />
-                </View>
-                <Text style={styles.actionCardTitle}>{t('home.dockReturn')}</Text>
-                <Text style={styles.actionCardSub}>{t('home.dockSub')}</Text>
-              </TouchableOpacity>
-            </View>
-
-            {/* 4. Sensor Summary Card */}
-            <View style={styles.sensorCard}>
-              <View style={styles.sensorHeader}>
-                <View style={{ flexDirection: 'row', alignItems: 'center', gap: 6 }}>
-                  <Flame size={18} color="#EA580C" />
-                  <Text style={styles.sensorTitle}>{t('home.fireSmokeSensors')}</Text>
-                </View>
-                <View style={styles.safeTag}>
-                  <Text style={styles.safeTagText}>{t('home.safe')}</Text>
-                </View>
-              </View>
-
-              <View style={styles.sensorRow}>
-                <View style={styles.sensorItem}>
-                  <Text style={styles.sensorItemLabel}>{t('home.smokeLevel')}</Text>
-                  <Text style={styles.sensorItemValue}>110 PPM</Text>
-                </View>
-                <View style={styles.sensorItem}>
-                  <Text style={styles.sensorItemLabel}>{t('home.flameSensor')}</Text>
-                  <Text style={[styles.sensorItemValue, { color: '#059669' }]}>{t('home.noFlameDetected')}</Text>
-                </View>
-              </View>
-            </View>
-          </ScrollView>
-        );
+        return <MissionWorkspace house={selectedHouse} houses={myHouses} onSelectHouse={setSelectedHouse} lang={isVI ? 'vi' : 'en'} />;
 
       case 'settings':
         return (
@@ -1209,7 +1077,7 @@ function MobileApp() {
                   <Text style={styles.settingsItemSub}>{t('settings.pairedRobotSub')}</Text>
                 </View>
                 <View style={styles.connectedPill}>
-                  <Text style={styles.connectedPillText}>ONLINE</Text>
+                  <Text style={styles.connectedPillText}>{isVI ? 'Xem trạng thái tại Robot' : 'See Robot status'}</Text>
                 </View>
               </TouchableOpacity>
 
@@ -1258,14 +1126,7 @@ function MobileApp() {
         );
 
       case 'camera':
-        return (
-          <View style={styles.placeholderContainer}>
-            <View style={styles.placeholderIconBox}><Video size={32} color="#2563EB" /></View>
-            <Text style={styles.placeholderTitle}>{t('camera.title')}</Text>
-            <View style={styles.devTag}><Text style={styles.devTagText}>{t('common.underDev.badge')}</Text></View>
-            <Text style={styles.placeholderSub}>{t('common.underDev.description')}</Text>
-          </View>
-        );
+        return <MissionWorkspace house={selectedHouse} houses={myHouses} onSelectHouse={setSelectedHouse} lang={isVI ? 'vi' : 'en'} initialTab="capture" />;
       case 'map':
         return <MapPanel houseId={selectedHouse?.house.houseId} />;
       case 'incidents':
@@ -1691,7 +1552,7 @@ function MobileApp() {
       visible={showGoogleModal}
       transparent
       animationType="fade"
-      onRequestClose={() => !isAuthLoading && setShowGoogleModal(false)}
+      onRequestClose={() => { if (!isAuthLoading) setShowGoogleModal(false); }}
     >
       <TouchableOpacity 
         style={styles.modalOverlay}
@@ -1757,7 +1618,7 @@ function MobileApp() {
       visible={showEditProfileModal}
       transparent
       animationType="fade"
-      onRequestClose={() => !isSavingProfile && setShowEditProfileModal(false)}
+      onRequestClose={() => { if (!isSavingProfile) setShowEditProfileModal(false); }}
     >
       <TouchableOpacity 
         style={styles.modalOverlay}
@@ -1842,7 +1703,7 @@ function MobileApp() {
       visible={showChangePasswordModal}
       transparent
       animationType="fade"
-      onRequestClose={() => !isSavingPassword && setShowChangePasswordModal(false)}
+      onRequestClose={() => { if (!isSavingPassword) setShowChangePasswordModal(false); }}
     >
       <TouchableOpacity 
         style={styles.modalOverlay}
@@ -1931,7 +1792,7 @@ function MobileApp() {
       visible={showLinkGoogleModal}
       transparent
       animationType="fade"
-      onRequestClose={() => !isLinkingGoogle && setShowLinkGoogleModal(false)}
+      onRequestClose={() => { if (!isLinkingGoogle) setShowLinkGoogleModal(false); }}
     >
       <TouchableOpacity 
         style={styles.modalOverlay}
@@ -2244,7 +2105,7 @@ function MobileApp() {
   if (!isAuthReady) {
     return (
       <SafeAreaView style={styles.container}>
-        <StatusBar barStyle="dark-content" backgroundColor="#F8FAFC" />
+        <StatusBar barStyle="dark-content" />
         <View style={{ flex: 1, alignItems: 'center', justifyContent: 'center' }}>
           <ActivityIndicator size="large" color="#2563EB" />
           <Text style={{ marginTop: 12, color: '#64748B', fontWeight: '700' }}>
@@ -2258,7 +2119,7 @@ function MobileApp() {
   if (!isAuthenticated) {
     return (
       <SafeAreaView style={styles.container}>
-        <StatusBar barStyle="dark-content" backgroundColor="#F8FAFC" />
+        <StatusBar barStyle="dark-content" />
         <KeyboardAvoidingView 
           behavior={Platform.OS === 'ios' ? 'padding' : undefined}
           style={{ flex: 1 }}
@@ -2275,7 +2136,7 @@ function MobileApp() {
 
   return (
     <SafeAreaView style={styles.container}>
-      <StatusBar barStyle="dark-content" backgroundColor="#F8FAFC" />
+      <StatusBar barStyle="dark-content" />
       
       {/* Top Header Bar without Admin/Member switcher, with Robot Logo */}
       <View style={styles.topRoleBar}>
@@ -2288,7 +2149,7 @@ function MobileApp() {
 
         <View style={styles.headerRightBadge}>
           <View style={styles.activeDot} />
-          <Text style={styles.headerRightText}>ROS2 Online</Text>
+          <Text style={styles.headerRightText}>{selectedHouse?.house.houseName || (isVI ? 'Chưa chọn nhà' : 'No house selected')}</Text>
         </View>
       </View>
 

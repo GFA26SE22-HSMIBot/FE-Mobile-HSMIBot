@@ -1,5 +1,7 @@
 import { getApiBaseUrl } from './apiConfig';
 import { authStorage } from './authStorage';
+import { singleFlight } from './singleFlight';
+import { nativeAuthFetch } from './nativeAuthFetch';
 import { BackendAccount, MobileUserProfile } from '../types';
 
 export interface RegisterRequest {
@@ -288,7 +290,7 @@ export const authApi = {
    * Method: POST /api/auth/refresh
    * Body: { refreshToken }
    */
-  async refresh(): Promise<string> {
+  refresh: singleFlight(async (): Promise<string> => {
     const refreshToken = await authStorage.getRefreshToken();
     if (!refreshToken) {
       await authStorage.clearAll();
@@ -308,7 +310,7 @@ export const authApi = {
     const resJson = await res.json().catch(() => null);
 
     if (!res.ok) {
-      await authStorage.clearAll();
+      if (res.status === 401 || res.status === 403) await authStorage.clearAll();
       throw new Error(resJson?.message || 'Phiên đăng nhập đã hết hạn. Vui lòng đăng nhập lại.');
     }
 
@@ -317,7 +319,7 @@ export const authApi = {
     if (newRefreshToken) await authStorage.setRefreshToken(newRefreshToken);
 
     return accessToken;
-  },
+  }),
 
   /**
    * Đăng xuất phiên làm việc hiện tại
@@ -348,38 +350,9 @@ export const authApi = {
    * Fetch helper tự động kèm Bearer Token và tự động refresh nếu nhận 401
    */
   async authFetch(input: string, init?: RequestInit): Promise<Response> {
-    let token = await authStorage.getAccessToken();
-    const baseUrl = getApiBaseUrl();
-    const fullUrl = input.startsWith('http') ? input : `${baseUrl}${input.startsWith('/') ? '' : '/'}${input}`;
-
-    const headers = new Headers(init?.headers || {});
-    if (token) {
-      headers.set('Authorization', `Bearer ${token}`);
-    }
-    if (!headers.has('Content-Type')) {
-      headers.set('Content-Type', 'application/json');
-    }
-    headers.set('X-Client-Type', 'mobile');
-
-    let response = await safeFetch(fullUrl, {
-      ...init,
-      headers,
+    return nativeAuthFetch(input, init, {
+      baseUrl: getApiBaseUrl(), getAccessToken: () => authStorage.getAccessToken(),
+      refresh: () => this.refresh(), fetch: safeFetch,
     });
-
-    if (response.status === 401) {
-      try {
-        const newToken = await this.refresh();
-        headers.set('Authorization', `Bearer ${newToken}`);
-        response = await safeFetch(fullUrl, {
-          ...init,
-          headers,
-        });
-      } catch (err) {
-        await authStorage.clearAll();
-        throw err;
-      }
-    }
-
-    return response;
   },
 };
