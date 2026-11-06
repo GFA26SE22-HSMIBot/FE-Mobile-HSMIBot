@@ -19,15 +19,15 @@ test('read operations never dispatch, and all routes stay scoped to their House'
 test('create is idempotent per intent, uses workflowId, and does not start the Robot automatically', async () => {
   const calls:Array<{path:string;init?:RequestInit}>=[];
   const api=createRuntimeClient(async(path,init)=>{calls.push({path,init});return Response.json({data:{id:7,status:'QUEUED'}});});
-  const mission=await api.createMission(3,{robotId:9,workflowId:12,name:' Patrol ',type:'PATROL'},'mobile-intent-1');
+  const mission=await api.createMission(3,{robotId:9,workflowId:12,name:' Patrol '},'mobile-intent-1');
   assert.equal(mission.status,'QUEUED');assert.equal(calls.length,1);
   assert.equal(calls[0].path,'/api/houses/3/missions');
   assert.equal(new Headers(calls[0].init?.headers).get('Idempotency-Key'),'mobile-intent-1');
-  assert.deepEqual(JSON.parse(String(calls[0].init?.body)),{robotId:9,workflowId:12,name:'Patrol',type:'PATROL',priority:0,triggerType:'MANUAL'});
+  assert.deepEqual(JSON.parse(String(calls[0].init?.body)),{robotId:9,workflowId:12,name:'Patrol',triggerType:'MANUAL'});
 });
 test('invalid selections cannot create a request', () => {
   let calls=0;const api=createRuntimeClient(async()=>{calls++;return Response.json({});});
-  for(const robotId of [0,-1,1.5,NaN]) assert.throws(()=>api.createMission(3,{robotId,workflowId:2,name:'Patrol',type:'PATROL'},'intent'));
+  for(const robotId of [0,-1,1.5,NaN]) assert.throws(()=>api.createMission(3,{robotId,workflowId:2,name:'Patrol'},'intent'));
   assert.equal(calls,0);
 });
 test('start/cancel preserve actual Backend states; cancellation is not fabricated as terminal', async () => {

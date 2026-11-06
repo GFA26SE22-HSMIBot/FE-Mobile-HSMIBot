@@ -101,7 +101,7 @@ function Workspace({ houseId, lang, initialTab }: { houseId: number; lang: 'vi' 
   const create = async () => {
     if (!canCreate || !workflow || busyRef.current) return;
     busyRef.current = true; setBusy(true); setError('');
-    const body = { robotId, workflowId: workflow.workflowId, name: name.trim() || workflow.name, type: workflow.workflowType };
+    const body = { robotId, workflowId: workflow.workflowId, name: name.trim() || workflow.name };
     const fingerprint = JSON.stringify({ houseId, ...body });
     if (intent.current?.fingerprint !== fingerprint) intent.current = { fingerprint, key: `mobile-${Crypto.randomUUID()}` };
     try {
@@ -151,7 +151,7 @@ function Workspace({ houseId, lang, initialTab }: { houseId: number; lang: 'vi' 
       <Text style={styles.heading}>{c.workflow}</Text>
       {tab === 'capture' && <Text style={styles.message}>{c.captureHint}</Text>}
       {!workflows?.content.length && !loading && <Text>{c.noWorkflows}</Text>}
-      {workflows?.content.map(w => <TouchableOpacity key={w.workflowId} onPress={() => { setWorkflowId(w.workflowId); setName(''); }} style={[styles.card, w.workflowId === workflowId && styles.selected]}><Text style={styles.heading}>{w.name}</Text><Text>{w.workflowType} · #{w.workflowId}</Text></TouchableOpacity>)}
+      {workflows?.content.map(w => <TouchableOpacity key={w.workflowId} onPress={() => { setWorkflowId(w.workflowId); setName(''); }} style={[styles.card, w.workflowId === workflowId && styles.selected]}><Text style={styles.heading}>{w.name}</Text><Text>#{w.workflowId}</Text></TouchableOpacity>)}
       <View style={styles.row}>{button(c.previous, () => { setWorkflowPage(p => p-1); setWorkflowId(0); }, workflowPage === 0)}{button(c.next, () => { setWorkflowPage(p => p+1); setWorkflowId(0); }, !workflows || workflowPage+1 >= workflows.totalPages)}</View>
       {!!workflowError && <Text style={styles.error}>{workflowError}</Text>}
       {workflow && <View style={styles.card}>

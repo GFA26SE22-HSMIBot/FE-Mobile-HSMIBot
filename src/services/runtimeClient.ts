@@ -3,8 +3,8 @@ export type JsonObject = Record<string, unknown>;
 export type Transport = (path: string, init?: RequestInit) => Promise<Response>;
 export interface Page<T> { content: T[]; totalElements: number; totalPages: number; number: number; size: number; }
 export interface WorkflowStep { stepId: number; name: string; stepType: string; action: string; sequenceNo: number; status: string; timeoutSeconds?: number; staticConfig: JsonObject; }
-export interface Workflow { workflowId: number; houseId: number; name: string; description?: string; workflowType: string; status: string; tasks: Array<{ taskId: number; name: string; sequenceNo: number; status: string; steps: WorkflowStep[] }>; }
-export interface Mission { id: number; houseId: number; robotId: number; name: string; type: string; status: string; priority: number; triggerType: string; createdAt: string; startedAt?: string | null; completedAt?: string | null; errorMessage?: string | null; }
+export interface Workflow { workflowId: number; houseId: number; name: string; description?: string; status: string; tasks: Array<{ taskId: number; name: string; sequenceNo: number; status: string; steps: WorkflowStep[] }>; }
+export interface Mission { id: number; houseId: number; robotId: number; name: string; status: string; triggerType: string; createdAt: string; startedAt?: string | null; completedAt?: string | null; errorMessage?: string | null; }
 export interface MissionEvent { id: number; missionId: number; stepId?: number; eventType: string; severity?: string; description?: string; occurredAt: string; }
 export interface Execution { missionId: number; status: string; context?: string; tasks: Array<{ id: number; name: string; status: string }>; steps: Array<{ id: number; taskId: number; type: string; action: string; status: string; inputData?: string; outputData?: string; errorMessage?: string }>; }
 export interface Robot { robotId: number; houseId: number; robotName: string; status: string; }
@@ -61,9 +61,9 @@ export function createRuntimeClient(transport: Transport) {
     mission: (id: number, signal?: AbortSignal) => request<Mission>(`/api/missions/${id}`, { signal }),
     execution: (id: number, signal?: AbortSignal) => request<Execution>(`/api/missions/${id}/execution`, { signal }),
     async events(house: number, page = 0, signal?: AbortSignal) { return toPage<MissionEvent>(await request(`/api/houses/${house}/mission-events?page=${page}&size=30&sort=occurredAt,desc`, { signal })); },
-    createMission(house: number, body: { robotId: number; workflowId: number; name: string; type: string; priority?: number }, idempotencyKey: string) {
+    createMission(house: number, body: { robotId: number; workflowId: number; name: string }, idempotencyKey: string) {
       if (!Number.isSafeInteger(body.robotId) || body.robotId <= 0 || !Number.isSafeInteger(body.workflowId) || body.workflowId <= 0 || !body.name.trim() || !idempotencyKey) throw new Error('Cần Robot, Workflow ACTIVE và tên nhiệm vụ.');
-      const init = write('POST', { robotId: body.robotId, workflowId: body.workflowId, name: body.name.trim(), type: body.type, priority: body.priority ?? 0, triggerType: 'MANUAL' });
+      const init = write('POST', { robotId: body.robotId, workflowId: body.workflowId, name: body.name.trim(), triggerType: 'MANUAL' });
       return request<Mission>(`/api/houses/${house}/missions`, { ...init, headers: { ...init.headers, 'Idempotency-Key': idempotencyKey } });
     },
     start: (id: number) => request<Mission>(`/api/missions/${id}/start`, write('POST')),
