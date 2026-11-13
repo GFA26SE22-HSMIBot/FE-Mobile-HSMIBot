@@ -3,7 +3,7 @@ import { ActivityIndicator, AppState, Image, Linking, ScrollView, StyleSheet, Te
 import * as Crypto from 'expo-crypto';
 import type { HouseDetail } from '../../services/houseApi';
 import { runtimeApi } from '../../services/runtimeApi';
-import { captureMode, Execution, executionMedia, Media, Mission, Page, Robot, RobotStatus, StepType, TERMINAL, Workflow } from '../../services/runtimeClient';
+import { captureMode, Execution, executionMedia, Media, Mission, Page, Robot, RobotStatus, RoutePlan, RoutePreview, RouteView, routeRows, ruleText, StepType, TERMINAL, Workflow } from '../../services/runtimeClient';
 import { copy } from './missionCopy';
 
 type Tab = 'missions' | 'workflows' | 'robot' | 'capture';
@@ -32,6 +32,7 @@ function Workspace({ houseId, lang, initialTab }: { houseId: number; lang: 'vi' 
   const [catalog, setCatalog] = useState<StepType[]>([]);
   const [robotId, setRobotId] = useState(0), [workflowId, setWorkflowId] = useState(0), [workflow, setWorkflow] = useState<Workflow | null>(null);
   const [missionId, setMissionId] = useState(0), [mission, setMission] = useState<Mission | null>(null), [execution, setExecution] = useState<Execution | null>(null);
+  const [route, setRoute] = useState<RouteView | null>(null), [preview, setPreview] = useState<RoutePreview | null>(null), [previewError, setPreviewError] = useState('');
   const [name, setName] = useState(''), [error, setError] = useState(''), [readError, setReadError] = useState(''), [detailError, setDetailError] = useState(''), [workflowError, setWorkflowError] = useState('');
   const [loading, setLoading] = useState(true), [busy, setBusy] = useState(false), [reload, setReload] = useState(0);
   const [media, setMedia] = useState<Array<Media & { url: string }>>([]), [mediaLoading, setMediaLoading] = useState(false), [mediaError, setMediaError] = useState('');
@@ -67,7 +68,7 @@ function Workspace({ houseId, lang, initialTab }: { houseId: number; lang: 'vi' 
   }, [houseId, page, workflowPage, reload, foreground, c.unchanged]);
 
   useEffect(() => {
-    const controller = new AbortController(); setWorkflow(null); setWorkflowError('');
+    const controller = new AbortController(); setWorkflow(null); setWorkflowError(''); setPreview(null); setPreviewError('');
     if (workflowId) runtimeApi.workflow(houseId, workflowId, controller.signal).then(value => {
       if (!controller.signal.aborted) setWorkflow(value);
     }).catch(e => { if (!controller.signal.aborted) setWorkflowError(e.message); });
@@ -75,18 +76,19 @@ function Workspace({ houseId, lang, initialTab }: { houseId: number; lang: 'vi' 
   }, [houseId, workflowId, reload]);
 
   useEffect(() => {
-    setMission(null); setExecution(null); setDetailError(''); setMedia([]); setMediaError(''); setMediaLoading(false);
+    setMission(null); setExecution(null); setRoute(null); setDetailError(''); setMedia([]); setMediaError(''); setMediaLoading(false);
   }, [missionId]);
 
   useEffect(() => {
     if (!missionId || !foreground) return;
     const controller = new AbortController(); let timer: ReturnType<typeof setTimeout>;
     const load = async () => {
-      const [m,e] = await Promise.allSettled([runtimeApi.mission(missionId, controller.signal), runtimeApi.execution(missionId, controller.signal)]);
+      const [m,e,r] = await Promise.allSettled([runtimeApi.mission(missionId, controller.signal), runtimeApi.execution(missionId, controller.signal), runtimeApi.routePlan(missionId, controller.signal)]);
       if (controller.signal.aborted) return;
       if (m.status === 'fulfilled') setMission(m.value);
       if (e.status === 'fulfilled') setExecution(e.value);
-      setDetailError([m,e].filter(x => x.status === 'rejected').map(x => (x as PromiseRejectedResult).reason?.message || c.unchanged).join('\n'));
+      if (r.status === 'fulfilled') setRoute(r.value);
+      setDetailError([m,e,r].filter(x => x.status === 'rejected').map(x => (x as PromiseRejectedResult).reason?.message || c.unchanged).join('\n'));
       if (m.status !== 'fulfilled' || !TERMINAL.has(m.value.status)) timer = setTimeout(load, 2000);
     };
     void load();
@@ -139,6 +141,23 @@ function Workspace({ houseId, lang, initialTab }: { houseId: number; lang: 'vi' 
     finally { if (!controller.signal.aborted) setMediaLoading(false); }
   };
 
+  const loadPreview = async () => {
+    if (!workflow) return;
+    setPreviewError('');
+    try { const value = await runtimeApi.routePreview(houseId, workflow.workflowId); if (mounted.current) setPreview(value); }
+    catch (e) { if (mounted.current) setPreviewError(e instanceof Error ? e.message : c.unchanged); }
+  };
+  const vi = lang === 'vi';
+  const routeList = (plan: RoutePlan, progress?: RouteView['progress']) => <>
+    <Text style={styles.message}>{plan.mapName} · v{plan.planVersion} · {plan.snapshotPolicy} · {c.routeMapHint}</Text>
+    {routeRows(plan, progress).map(row => <View key={row.workflowStepId} style={styles.step}>
+      <Text style={styles.heading}>{row.name} · {row.action}{row.zoneKey ? ` · ${row.zoneKey}` : ''}{progress ? ` · ${row.reached}/${row.targets.length}` : ''}{row.status ? ` · ${row.status}` : ''}</Text>
+      {row.targets.map(t => <Text key={t.seq} style={styles.mono}>{t.seq}. {t.endpointName || t.endpointKey || `(${t.x.toFixed(2)}, ${t.y.toFixed(2)})`} · {t.kind}{progress ? ` · ${t.status}` : ''}{t.conditional ? ' · CHECK_IF' : ''}{t.policyIds.length ? ` · ${t.policyIds.map(id => plan.policies.find(p => p.policyId === id)?.ruleType ?? id).join(', ')}` : ''}</Text>)}
+    </View>)}
+    {plan.policies.map(p => <Text key={p.policyId} style={styles.mono}>{p.zoneName || p.zoneKey}: {ruleText(p, vi)} · {p.enforcement}</Text>)}
+    {plan.warnings.length > 0 && <><Text style={styles.heading}>{c.routeNotes}</Text>{plan.warnings.map(w => <Text key={`${w.code}|${w.message}`} style={styles.message}>{w.code} — {w.message}</Text>)}</>}
+  </>;
+
   const button = (label: string, onPress: () => void, disabled = false) => <TouchableOpacity accessibilityRole="button" disabled={disabled || busy} onPress={onPress} style={[styles.button, (disabled || busy) && styles.disabled]}><Text style={styles.buttonText}>{label}</Text></TouchableOpacity>;
   return <ScrollView style={styles.container} contentContainerStyle={styles.content} keyboardShouldPersistTaps="handled">
     <View style={styles.row}><Text style={styles.title}>{c.title}</Text>{button(c.refresh, () => setReload(x => x+1))}</View>
@@ -159,6 +178,14 @@ function Workspace({ houseId, lang, initialTab }: { houseId: number; lang: 'vi' 
         {enabled.map((s,i) => <View key={s.stepId} style={styles.step}><Text>{i+1}. {s.name}</Text><Text style={styles.mono}>{s.stepType}/{s.action} · {catalog.find(t => t.stepType === s.stepType)?.actions.find(a => a.action === s.action)?.owner || '—'}</Text><Text selectable style={styles.mono}>{JSON.stringify(s.staticConfig, null, 2)}</Text></View>)}
         {unsupported.length > 0 && <Text style={styles.error}>{lang === 'vi' ? 'Thao tác chưa khả dụng: ' : 'Unavailable actions: '}{unsupported.map(s => s.action).join(', ')}</Text>}
         {tab === 'capture' && !validCapture && <Text style={styles.error}>{c.captureInvalid}</Text>}
+        {button(c.routePreview, () => void loadPreview())}
+        {!!previewError && <Text style={styles.error}>{previewError}</Text>}
+        {preview && <>
+          {preview.issues.length > 0
+            ? <><Text style={styles.error}>{c.routeBlocked}</Text>{preview.issues.map(i => <Text key={`${i.code}|${i.message}`} style={styles.error}>{i.code} — {i.message}</Text>)}</>
+            : <Text style={styles.message}>{c.routeOk}</Text>}
+          {preview.plan && routeList(preview.plan)}
+        </>}
         <Text style={styles.heading}>{c.robot}</Text>
         {!robots.length && <Text>{c.noRobots}</Text>}
         {robots.map(r => <TouchableOpacity key={r.robotId} style={[styles.chip, r.robotId === robotId && styles.activeChip]} onPress={() => setRobotId(r.robotId)}><Text>{r.robotName} · #{r.robotId}</Text></TouchableOpacity>)}
@@ -181,6 +208,14 @@ function Workspace({ houseId, lang, initialTab }: { houseId: number; lang: 'vi' 
           {!!mission.errorMessage && <Text style={styles.error}>{mission.errorMessage}</Text>}
           <View style={styles.row}>{mission.status === 'QUEUED' && button(c.start, () => void control('start'))}{!TERMINAL.has(mission.status) && mission.status !== 'CANCEL_REQUESTED' && button(c.cancel, () => void control('cancel'))}</View>
         </> : <ActivityIndicator />}
+        <Text style={styles.heading}>{c.route}</Text>
+        {route && !route.plan && <Text style={styles.message}>{c.routeNone}</Text>}
+        {route?.plan && routeList(route.plan, route.progress)}
+        {route?.live && <View style={styles.step}>
+          <Text style={styles.heading}>{c.routeLive}: ({route.live.pose.x.toFixed(2)}, {route.live.pose.y.toFixed(2)}) · ≤ {route.live.effectiveMaxLinearVelocity.toFixed(2)} m/s · ≤ {route.live.effectiveMaxAngularVelocity.toFixed(2)} rad/s</Text>
+          {route.live.activePolicyIds.length > 0 && <Text style={styles.mono}>{route.live.activePolicyIds.map(id => { const p = route.plan?.policies.find(x => x.policyId === id); return p ? `${p.zoneName || p.zoneKey}: ${ruleText(p, vi)}` : id; }).join('; ')}</Text>}
+          {!route.live.velocityReported && <Text style={styles.message}>{c.routeVelocity}</Text>}
+        </View>}
         {execution?.steps.map(s => <View key={s.id} style={styles.step}><Text style={styles.heading}>#{s.id} · {s.action} · {s.status}</Text>{!!s.errorMessage && <Text style={styles.error}>{s.errorMessage}</Text>}{!!s.outputData && <Text selectable style={styles.mono}>{s.outputData}</Text>}</View>)}
         {button(mediaLoading ? c.loading : c.viewMedia, () => void loadMedia(), !execution || mediaLoading)}
         {!!mediaError && <Text style={styles.error}>{mediaError}</Text>}
