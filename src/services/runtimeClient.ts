@@ -13,6 +13,38 @@ export interface Media { id: number; mediaType: string; mimeType?: string; uploa
 export interface StepType { stepType: string; actions: Array<{ action: string; owner: string; executable: boolean; description: string }>; }
 export const TERMINAL = new Set(['COMPLETED','FAILED','CANCELLED']);
 
+/** Mission Route Plan schema 1 (subset the mobile app shows). The plan is frozen by the Backend at Mission start. */
+export interface RouteIssue { code: string; message: string; workflowStepId: number | null; targetSeq: number | null; }
+export interface RoutePolicy { policyId: string; zoneKey: string; zoneName: string; ruleType: 'SPEED_LIMIT' | 'NO_STOP' | 'KEEP_OUT'; maxLinearVelocity: number | null; maxAngularVelocity: number | null; enforcement: string; }
+export interface RouteTarget { seq: number; workflowStepId: number; kind: string; endpointKey: string | null; endpointName: string | null; x: number; y: number; policyIds: string[]; conditional: boolean; }
+export interface RouteStep { missionStepId: number | null; workflowStepId: number; name: string; action: string; zoneKey: string | null; returnToStart: boolean | null; targetSeqs: number[]; conditional: boolean; }
+export interface RoutePlan { schemaVersion: number; planVersion: number; mapId: number; mapName: string; snapshotPolicy: string; policies: RoutePolicy[]; steps: RouteStep[]; targets: RouteTarget[]; warnings: RouteIssue[]; }
+export interface RouteView {
+  missionId: number; missionStatus: string; plan: RoutePlan | null;
+  progress: { currentTargetSeq: number | null; steps: Array<{ workflowStepId: number; status: string }>; targets: Array<{ seq: number; status: string; source: string }> } | null;
+  live: { pose: { x: number; y: number; yaw: number }; activePolicyIds: string[]; effectiveMaxLinearVelocity: number; effectiveMaxAngularVelocity: number; velocityReported: boolean } | null;
+}
+export interface RoutePreview { workflowId: number; valid: boolean; plan: RoutePlan | null; issues: RouteIssue[]; }
+export interface RouteRow { workflowStepId: number; name: string; action: string; zoneKey: string | null; conditional: boolean; reached: number; status: string | null; targets: Array<RouteTarget & { status: string }>; }
+
+/** Groups planned targets under their Workflow step; a target without Backend progress stays PLANNED (never guessed). */
+export function routeRows(plan: RoutePlan, progress?: RouteView['progress']): RouteRow[] {
+  const status = new Map((progress?.targets ?? []).map(t => [t.seq, t.status] as const));
+  const stepStatus = new Map((progress?.steps ?? []).map(s => [s.workflowStepId, s.status] as const));
+  const bySeq = new Map(plan.targets.map(t => [t.seq, t] as const));
+  return plan.steps.filter(s => s.targetSeqs.length).map(step => {
+    const targets = step.targetSeqs.flatMap(seq => { const t = bySeq.get(seq); return t ? [{ ...t, status: status.get(seq) ?? 'PLANNED' }] : []; });
+    return { workflowStepId: step.workflowStepId, name: step.name, action: step.action, zoneKey: step.zoneKey, conditional: step.conditional,
+      reached: targets.filter(t => t.status === 'REACHED').length, status: stepStatus.get(step.workflowStepId) ?? null, targets };
+  });
+}
+
+export function ruleText(policy: RoutePolicy, vi: boolean): string {
+  if (policy.ruleType === 'SPEED_LIMIT') return `${vi ? 'Giới hạn' : 'Limit'} ≤ ${policy.maxLinearVelocity?.toFixed(2) ?? '?'} m/s, ≤ ${policy.maxAngularVelocity?.toFixed(2) ?? '?'} rad/s`;
+  if (policy.ruleType === 'NO_STOP') return vi ? 'Cấm dừng' : 'No stopping';
+  return vi ? 'Cấm vào' : 'Keep out';
+}
+
 export class RuntimeApiError extends Error {
   status: number;
   code?: string;
@@ -60,6 +92,8 @@ export function createRuntimeClient(transport: Transport) {
     async missions(house: number, page = 0, signal?: AbortSignal) { return toPage<Mission>(await request(`/api/houses/${house}/missions?page=${page}&size=20&sort=createdAt,desc`, { signal })); },
     mission: (id: number, signal?: AbortSignal) => request<Mission>(`/api/missions/${id}`, { signal }),
     execution: (id: number, signal?: AbortSignal) => request<Execution>(`/api/missions/${id}/execution`, { signal }),
+    routePlan: (id: number, signal?: AbortSignal) => request<RouteView>(`/api/missions/${id}/route-plan`, { signal }),
+    routePreview: (house: number, workflowId: number, signal?: AbortSignal) => request<RoutePreview>(`/api/houses/${house}/workflows/${workflowId}/route-preview`, { signal }),
     async events(house: number, page = 0, signal?: AbortSignal) { return toPage<MissionEvent>(await request(`/api/houses/${house}/mission-events?page=${page}&size=30&sort=occurredAt,desc`, { signal })); },
     createMission(house: number, body: { robotId: number; workflowId: number; name: string; type: string; priority?: number }, idempotencyKey: string) {
       if (!Number.isSafeInteger(body.robotId) || body.robotId <= 0 || !Number.isSafeInteger(body.workflowId) || body.workflowId <= 0 || !body.name.trim() || !idempotencyKey) throw new Error('Cần Robot, Workflow ACTIVE và tên nhiệm vụ.');
