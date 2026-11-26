@@ -5,5 +5,6 @@ export * from './accountApi';
 export * from './houseApi';
 export * from './alertApi';
 export * from './mappingApi';
+export * from './robotApi';
 
 export { runtimeApi } from './runtimeApi';

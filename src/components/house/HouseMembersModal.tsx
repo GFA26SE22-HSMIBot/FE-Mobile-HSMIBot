@@ -10,6 +10,7 @@ import {
 } from 'react-native';
 import { CheckCircle2, Crown, UserRound, X } from 'lucide-react-native';
 import { HouseDetail, MemberView } from '../../services/houseApi';
+import { useAppTranslation } from '../../i18n';
 
 interface HouseMembersModalProps {
   visible: boolean;
@@ -37,53 +38,57 @@ export const HouseMembersModal: React.FC<HouseMembersModalProps> = ({
   onRemove,
   onLeave,
   onInvite,
-}) => (
-  <Modal visible={visible} transparent animationType="slide" onRequestClose={onClose}>
-    <View style={styles.overlay}>
-      <View style={styles.card}>
-        <View style={styles.header}>
-          <View style={{ flex: 1 }}>
-            <Text style={styles.title}>Thành viên trong nhà</Text>
-            <Text style={styles.subtitle}>{house?.house.houseName || 'House'} · {members.length} thành viên</Text>
+}) => {
+  const { t } = useAppTranslation('common');
+  return (
+    <Modal visible={visible} transparent animationType="slide" onRequestClose={onClose}>
+      <View style={styles.overlay}>
+        <View style={styles.card}>
+          <View style={styles.header}>
+            <View style={{ flex: 1 }}>
+              <Text style={styles.title}>{t('houseMembers.title')}</Text>
+              <Text style={styles.subtitle}>
+                {house?.house.houseName || 'House'} · {t('houseMembers.count', { count: members.length })}
+              </Text>
+            </View>
+            <TouchableOpacity style={styles.close} onPress={onClose}><X size={20} color="#475569" /></TouchableOpacity>
           </View>
-          <TouchableOpacity style={styles.close} onPress={onClose}><X size={20} color="#475569" /></TouchableOpacity>
-        </View>
 
-        {loading ? <ActivityIndicator style={{ marginVertical: 32 }} color="#2563EB" /> : (
-          <ScrollView contentContainerStyle={styles.list} showsVerticalScrollIndicator={false}>
-            {members.length === 0 ? <Text style={styles.empty}>Chưa có thành viên hoạt động.</Text> : members.map((member) => (
-              <View key={member.houseMemberId} style={styles.memberRow}>
-                <View style={[styles.avatar, member.role === 'OWNER' ? styles.ownerAvatar : styles.memberAvatar]}>
-                  {member.role === 'OWNER' ? <Crown size={18} color="#1D4ED8" /> : <UserRound size={18} color="#7C3AED" />}
-                </View>
-                <View style={{ flex: 1 }}>
-                  <Text style={styles.memberName}>{member.displayName}</Text>
-                  <Text style={styles.memberMeta}>{member.role === 'OWNER' ? 'Chủ nhà' : 'Thành viên'} · {member.status}</Text>
-                </View>
-                {member.status === 'ACTIVE' && <CheckCircle2 size={17} color="#16A34A" />}
-                {canManage && member.role !== 'OWNER' && (
-                  <View style={styles.actions}>
-                    <TouchableOpacity onPress={() => onRename(member)}><Text style={styles.actionText}>Sửa</Text></TouchableOpacity>
-                    <TouchableOpacity onPress={() => onRemove(member)}><Text style={styles.removeText}>Xóa</Text></TouchableOpacity>
+          {loading ? <ActivityIndicator style={{ marginVertical: 32 }} color="#2563EB" /> : (
+            <ScrollView contentContainerStyle={styles.list} showsVerticalScrollIndicator={false}>
+              {members.length === 0 ? <Text style={styles.empty}>{t('houseMembers.empty')}</Text> : members.map((member) => (
+                <View key={member.houseMemberId} style={styles.memberRow}>
+                  <View style={[styles.avatar, member.role === 'OWNER' ? styles.ownerAvatar : styles.memberAvatar]}>
+                    {member.role === 'OWNER' ? <Crown size={18} color="#1D4ED8" /> : <UserRound size={18} color="#7C3AED" />}
                   </View>
-                )}
-              </View>
-            ))}
-          </ScrollView>
-        )}
+                  <View style={{ flex: 1 }}>
+                    <Text style={styles.memberName}>{member.displayName}</Text>
+                    <Text style={styles.memberMeta}>
+                      {member.role === 'OWNER' ? t('houseMembers.owner') : t('houseMembers.member')} · {member.status}
+                    </Text>
+                  </View>
+                  {member.status === 'ACTIVE' && <CheckCircle2 size={17} color="#16A34A" />}
+                  {canManage && member.role !== 'OWNER' && (
+                    <View style={styles.actions}>
+                      <TouchableOpacity onPress={() => onRename(member)}><Text style={styles.actionText}>{t('houseMembers.edit')}</Text></TouchableOpacity>
+                      <TouchableOpacity onPress={() => onRemove(member)}><Text style={styles.removeText}>{t('houseMembers.remove')}</Text></TouchableOpacity>
+                    </View>
+                  )}
+                </View>
+              ))}
+            </ScrollView>
+          )}
 
-        <View style={styles.footer}>
-          {canManage && <TouchableOpacity style={styles.secondaryButton} onPress={onInvite}><Text style={styles.secondaryText}>Mời</Text></TouchableOpacity>}
-          <TouchableOpacity style={styles.secondaryButton} onPress={onRefresh} disabled={loading}>
-            <Text style={styles.secondaryText}>Làm mới</Text>
-          </TouchableOpacity>
-          {!canManage && <TouchableOpacity style={styles.leaveButton} onPress={onLeave}><Text style={styles.leaveText}>Rời nhà</Text></TouchableOpacity>}
-          <TouchableOpacity style={styles.primaryButton} onPress={onClose}><Text style={styles.primaryText}>Đóng</Text></TouchableOpacity>
+          <View style={styles.footer}>
+            {canManage && <TouchableOpacity style={styles.secondaryButton} onPress={onInvite}><Text style={styles.secondaryText}>{t('houseMembers.invite')}</Text></TouchableOpacity>}
+            {!canManage && <TouchableOpacity style={styles.leaveButton} onPress={onLeave}><Text style={styles.leaveText}>{t('houseMembers.leave')}</Text></TouchableOpacity>}
+            <TouchableOpacity style={styles.primaryButton} onPress={onClose}><Text style={styles.primaryText}>{t('houseMembers.close')}</Text></TouchableOpacity>
+          </View>
         </View>
       </View>
-    </View>
-  </Modal>
-);
+    </Modal>
+  );
+};
 
 const styles = StyleSheet.create({
   overlay: { flex: 1, backgroundColor: 'rgba(15,23,42,0.6)', justifyContent: 'flex-end' },

@@ -2,10 +2,10 @@
   "appName": "HSMIBot Mobile",
   "appSubtitle": "HỆ THỐNG ROBOT QUẢN GIA THÔNG MINH",
   "tabs": {
-    "home": "Trang chủ",
-    "camera": "Camera",
-    "map": "Bản đồ",
-    "incidents": "Nhật ký",
+    "overview": "Tổng quan",
+    "stream": "Stream",
+    "workflow": "Workflow",
+    "alerts": "Cảnh báo",
     "settings": "Cài đặt"
   },
   "status": {
@@ -41,5 +41,43 @@
     "badge": "🚧 TÍNH NĂNG ĐANG PHÁT TRIỂN",
     "title": "Tính Năng Đang Phát Triển",
     "description": "Màn hình này đang được thiết lập theo cấu trúc chuẩn React Native + Expo. Bạn có thể cung cấp thêm yêu cầu chi tiết cho từng màn hình ở các bước tiếp theo."
+  },
+  "toast": {
+    "success": "Thành công",
+    "error": "Lỗi",
+    "info": "Thông báo",
+    "warning": "Cảnh báo",
+    "awayModeOn": "Đã bật Chế độ Vắng Nhà.",
+    "awayModeOff": "Đã tắt Chế độ Vắng Nhà.",
+    "profileUpdated": "Đã cập nhật thông tin cá nhân.",
+    "passwordChanged": "Đổi mật khẩu thành công. Vui lòng đăng nhập lại.",
+    "googleLinked": "Liên kết tài khoản Google thành công.",
+    "memberRenamed": "Đã cập nhật tên thành viên.",
+    "memberRemoved": "Đã xóa thành viên khỏi nhà.",
+    "leftHouse": "Bạn đã rời khỏi nhà.",
+    "inviteSent": "Đã gửi lời mời tham gia nhà qua email.",
+    "languageChangedVi": "Đã chuyển sang Tiếng Việt.",
+    "languageChangedEn": "Switched to English.",
+    "missionCreated": "Đã tạo nhiệm vụ mới.",
+    "missionStarted": "Đã gửi lệnh bắt đầu nhiệm vụ.",
+    "missionCanceled": "Đã gửi yêu cầu hủy nhiệm vụ.",
+    "alertMarkedRead": "Đã đánh dấu cảnh báo là đã đọc.",
+    "alertMarkedUnread": "Đã đánh dấu cảnh báo là chưa đọc.",
+    "streamStarted": "Đã kết nối camera trực tiếp.",
+    "streamStopped": "Đã dừng phát camera trực tiếp.",
+    "refreshed": "Đã làm mới dữ liệu."
+  },
+  "houseMembers": {
+    "title": "Thành viên trong nhà",
+    "count": "{{count}} thành viên",
+    "empty": "Chưa có thành viên hoạt động.",
+    "owner": "Chủ nhà",
+    "member": "Thành viên",
+    "edit": "Sửa",
+    "remove": "Xóa",
+    "invite": "Mời",
+    "refresh": "Làm mới",
+    "leave": "Rời nhà",
+    "close": "Đóng"
   }
 }
