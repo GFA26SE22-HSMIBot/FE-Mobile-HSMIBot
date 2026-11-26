@@ -45,6 +45,32 @@ async function read<T>(path: string, init?: RequestInit): Promise<T> {
   return json?.data as T;
 }
 
+export interface AlertMediaItem {
+  id: number;
+  mediaType: 'IMAGE' | 'VIDEO' | string;
+  fileName?: string | null;
+  mimeType?: string | null;
+  fileSize?: number | null;
+  uploadStatus?: string | null;
+  createdAt?: string | null;
+}
+
+function bytesToBase64(bytes: Uint8Array): string {
+  const chars = 'ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/';
+  let out = '';
+  for (let i = 0; i < bytes.length; i += 3) {
+    const b0 = bytes[i];
+    const b1 = i + 1 < bytes.length ? bytes[i + 1] : 0;
+    const b2 = i + 2 < bytes.length ? bytes[i + 2] : 0;
+    const triplet = (b0 << 16) | (b1 << 8) | b2;
+    out += chars[(triplet >> 18) & 63];
+    out += chars[(triplet >> 12) & 63];
+    out += i + 1 < bytes.length ? chars[(triplet >> 6) & 63] : '=';
+    out += i + 2 < bytes.length ? chars[triplet & 63] : '=';
+  }
+  return out;
+}
+
 export const alertApi = {
   async listAlerts(params?: AlertQuery): Promise<AlertPage> {
     const data = await read<any>(`/api/alerts${queryString(params)}`);
@@ -54,4 +80,19 @@ export const alertApi = {
   getAlert(id: number) { return read<AlertItem>(`/api/alerts/${id}`); },
   markAlertRead(id: number) { return read<AlertItem>(`/api/alerts/${id}/read`, { method: 'PUT' }); },
   markAlertUnread(id: number) { return read<AlertItem>(`/api/alerts/${id}/read`, { method: 'DELETE' }); },
+  async getAlertMedia(alertId: number): Promise<AlertMediaItem[]> {
+    const res = await authApi.authFetch(`/api/media/alert/${alertId}`, { method: 'GET' });
+    const json = await res.json().catch(() => null);
+    if (!res.ok) return [];
+    const data = json && typeof json === 'object' && 'data' in json ? json.data : json;
+    return Array.isArray(data) ? data : [];
+  },
+  async fetchMediaDataUri(mediaId: number, fallbackMime = 'image/jpeg'): Promise<string | null> {
+    const res = await authApi.authFetch(`/api/media/${mediaId}/content`, { method: 'GET' });
+    if (!res.ok) return null;
+    const mime = res.headers.get('content-type') || fallbackMime;
+    const buf = await res.arrayBuffer();
+    const b64 = bytesToBase64(new Uint8Array(buf));
+    return `data:${mime};base64,${b64}`;
+  },
 };

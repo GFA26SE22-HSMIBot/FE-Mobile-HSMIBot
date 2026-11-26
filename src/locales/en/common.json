@@ -2,10 +2,10 @@
   "appName": "HSMIBot Mobile",
   "appSubtitle": "SMART BUTLER & SECURITY ROBOT SYSTEM",
   "tabs": {
-    "home": "Home",
-    "camera": "Camera",
-    "map": "Map",
-    "incidents": "Log",
+    "overview": "Overview",
+    "stream": "Stream",
+    "workflow": "Workflow",
+    "alerts": "Alerts",
     "settings": "Settings"
   },
   "status": {
@@ -41,5 +41,43 @@
     "badge": "🚧 FEATURE UNDER DEVELOPMENT",
     "title": "Feature Under Development",
     "description": "This screen is configured with React Native + Expo production structure. Additional details can be implemented in subsequent phases."
+  },
+  "toast": {
+    "success": "Success",
+    "error": "Error",
+    "info": "Notice",
+    "warning": "Warning",
+    "awayModeOn": "Away Mode enabled.",
+    "awayModeOff": "Away Mode disabled.",
+    "profileUpdated": "Personal profile updated.",
+    "passwordChanged": "Password updated. Please sign in again.",
+    "googleLinked": "Google account linked successfully.",
+    "memberRenamed": "Member name updated.",
+    "memberRemoved": "Member removed from house.",
+    "leftHouse": "You have left the house.",
+    "inviteSent": "House invitation sent via email.",
+    "languageChangedVi": "Đã chuyển sang Tiếng Việt.",
+    "languageChangedEn": "Switched to English.",
+    "missionCreated": "Mission created and queued.",
+    "missionStarted": "Mission start command sent.",
+    "missionCanceled": "Mission cancellation requested.",
+    "alertMarkedRead": "Alert marked as read.",
+    "alertMarkedUnread": "Alert marked as unread.",
+    "streamStarted": "Live camera stream connected.",
+    "streamStopped": "Live camera stream stopped.",
+    "refreshed": "Data refreshed."
+  },
+  "houseMembers": {
+    "title": "House Members",
+    "count": "{{count}} members",
+    "empty": "No active members yet.",
+    "owner": "Owner",
+    "member": "Member",
+    "edit": "Edit",
+    "remove": "Remove",
+    "invite": "Invite",
+    "refresh": "Refresh",
+    "leave": "Leave house",
+    "close": "Close"
   }
 }

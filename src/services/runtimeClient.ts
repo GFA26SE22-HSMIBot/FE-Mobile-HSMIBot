@@ -8,7 +8,33 @@ export interface Mission { id: number; houseId: number; robotId: number; name: s
 export interface MissionEvent { id: number; missionId: number; stepId?: number; eventType: string; severity?: string; description?: string; occurredAt: string; }
 export interface Execution { missionId: number; status: string; context?: string; tasks: Array<{ id: number; name: string; status: string }>; steps: Array<{ id: number; taskId: number; type: string; action: string; status: string; inputData?: string; outputData?: string; errorMessage?: string }>; }
 export interface Robot { robotId: number; houseId: number; robotName: string; status: string; }
-export interface RobotStatus { robotId: number; online: boolean; source: string; lastSeenAt: string | null; batteryLevel: number | null; batteryVoltage: number | null; pose: { frameId: string; x: number; y: number; yaw: number; ageMs: number | null } | null; navigation: { armed: boolean; faulted: boolean; graphReady: boolean } | null; }
+export interface EnvironmentReading {
+  status: 'LIVE' | 'STALE' | 'UNAVAILABLE' | string;
+  value: number | null;
+  unit?: string;
+}
+export interface RobotEnvironment {
+  receivedAt?: string | null;
+  ageMs?: number | null;
+  readings?: {
+    temperatureC?: EnvironmentReading | null;
+    mq2RawAdc?: EnvironmentReading | null;
+    humidityPct?: EnvironmentReading | null;
+    mq135RawAdc?: EnvironmentReading | null;
+  } | null;
+}
+export interface RobotStatus {
+  robotId: number;
+  online: boolean;
+  source: string;
+  lastSeenAt: string | null;
+  batteryLevel: number | null;
+  batteryVoltage: number | null;
+  pose: { frameId: string; x: number; y: number; yaw: number; ageMs: number | null } | null;
+  navigation: { armed: boolean; faulted: boolean; graphReady: boolean } | null;
+  mode?: { mode?: string | null; state?: string | null; activeMap?: string | null } | null;
+  environment?: RobotEnvironment | null;
+}
 export interface Media { id: number; mediaType: string; mimeType?: string; uploadStatus?: string; fileName?: string; }
 export interface StepType { stepType: string; actions: Array<{ action: string; owner: string; executable: boolean; description: string }>; }
 export const TERMINAL = new Set(['COMPLETED','FAILED','CANCELLED']);

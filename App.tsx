@@ -58,7 +58,9 @@ import {
   RefreshCw,
   Send,
   Sparkles,
-  Server
+  Server,
+  Wifi,
+  WifiOff
 } from 'lucide-react-native';
 import { useAppTranslation, SupportedLanguage } from './src/i18n';
 import { 
@@ -76,8 +78,12 @@ import { BackendAccount } from './src/types';
 import { AwayModeView, HouseDetail, MemberView, houseApi } from './src/services/houseApi';
 import { HouseMembersModal } from './src/components/house/HouseMembersModal';
 import { AlertsPanel } from './src/components/alerts/AlertsPanel';
-import { MapPanel } from './src/components/map/MapPanel';
+import { OverviewPanel } from './src/components/overview/OverviewPanel';
+import { StreamPanel } from './src/components/stream/StreamPanel';
 import { MissionWorkspace } from './src/components/missions/MissionWorkspace';
+import { ToastProvider, toast } from './src/components/common/ToastHost';
+import { runtimeApi } from './src/services/runtimeApi';
+import { alertApi, AlertItem } from './src/services/alertApi';
 import {
   googleAuthConfig,
   googleClientIdFallback,
@@ -87,7 +93,7 @@ import {
 WebBrowser.maybeCompleteAuthSession();
 
 export type UserRole = 'admin' | 'member'; // admin = Homeowner / Gia chủ, member = Family Member / Thành viên
-export type MobileTab = 'home' | 'camera' | 'map' | 'incidents' | 'settings';
+export type MobileTab = 'overview' | 'stream' | 'workflow' | 'alerts' | 'settings';
 
 function MobileApp() {
   // Authentication & Screen Flow State
@@ -121,7 +127,38 @@ function MobileApp() {
 
   // User Account Data from Backend
   const [userAccount, setUserAccount] = useState<BackendAccount | null>(null);
-  const [activeTab, setActiveTab] = useState<MobileTab>('home');
+  const [activeTab, setActiveTab] = useState<MobileTab>('overview');
+  const [unreadAlertsCount, setUnreadAlertsCount] = useState<number>(0);
+  const [robotConnected, setRobotConnected] = useState<boolean>(false);
+  const [inDetailScreen, setInDetailScreen] = useState<boolean>(false);
+  const [incomingBannerAlert, setIncomingBannerAlert] = useState<AlertItem | null>(null);
+  const lastSeenAlertIdRef = useRef<number | null>(null);
+  const bannerTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const bannerAnim = useRef(new Animated.Value(-96)).current;
+  const tabFade = useRef(new Animated.Value(1)).current;
+  const tabSlide = useRef(new Animated.Value(0)).current;
+
+  const selectTab = (nextTab: MobileTab) => {
+    if (nextTab === activeTab) return;
+    setInDetailScreen(false);
+    tabFade.setValue(0.35);
+    tabSlide.setValue(10);
+    setActiveTab(nextTab);
+    Animated.parallel([
+      Animated.timing(tabFade, {
+        toValue: 1,
+        duration: 200,
+        easing: Easing.out(Easing.cubic),
+        useNativeDriver: true,
+      }),
+      Animated.spring(tabSlide, {
+        toValue: 0,
+        friction: 9,
+        tension: 90,
+        useNativeDriver: true,
+      }),
+    ]).start();
+  };
   const [role, setRole] = useState<UserRole>('admin');
   const [userName, setUserName] = useState<string>('HSMIBot User');
   const [userEmail, setUserEmail] = useState<string>('');
@@ -231,6 +268,102 @@ function MobileApp() {
     }
   };
 
+  useEffect(() => {
+    const houseId = selectedHouse?.house.houseId;
+    if (!isAuthenticated || !houseId) {
+      setRobotConnected(false);
+      return;
+    }
+    let cancelled = false;
+    const checkRobot = async () => {
+      try {
+        const list = await runtimeApi.robotStatuses(houseId);
+        if (!cancelled) {
+          setRobotConnected(list.some((r) => Boolean(r.online)));
+        }
+      } catch {
+        if (!cancelled) setRobotConnected(false);
+      }
+    };
+    void checkRobot();
+    const timer = setInterval(() => void checkRobot(), 8000);
+    return () => {
+      cancelled = true;
+      clearInterval(timer);
+    };
+  }, [isAuthenticated, selectedHouse]);
+
+  // YouTube/Facebook-style Live In-App Alert Banner when Robot sends a new alert
+  useEffect(() => {
+    const houseId = selectedHouse?.house.houseId;
+    if (!isAuthenticated || !houseId) {
+      lastSeenAlertIdRef.current = null;
+      setIncomingBannerAlert(null);
+      return;
+    }
+
+    let cancelled = false;
+    const dismissBanner = () => {
+      Animated.timing(bannerAnim, {
+        toValue: -96,
+        duration: 220,
+        useNativeDriver: true,
+      }).start(() => {
+        if (!cancelled) setIncomingBannerAlert(null);
+      });
+    };
+
+    const pollAlerts = async () => {
+      try {
+        const res = await alertApi.listAlerts({
+          houseId,
+          unread: true,
+          page: 0,
+          size: 5,
+          sort: 'createdAt,desc',
+        });
+        if (cancelled) return;
+
+        setUnreadAlertsCount(res.totalElements ?? res.content.length);
+        const newest = res.content[0];
+        if (!newest) {
+          if (lastSeenAlertIdRef.current === null) lastSeenAlertIdRef.current = 0;
+          return;
+        }
+
+        if (lastSeenAlertIdRef.current === null) {
+          lastSeenAlertIdRef.current = newest.id;
+          return;
+        }
+
+        if (newest.id > lastSeenAlertIdRef.current) {
+          lastSeenAlertIdRef.current = newest.id;
+          setIncomingBannerAlert(newest);
+          bannerAnim.setValue(-96);
+          Animated.spring(bannerAnim, {
+            toValue: 0,
+            friction: 8,
+            tension: 70,
+            useNativeDriver: true,
+          }).start();
+
+          if (bannerTimerRef.current) clearTimeout(bannerTimerRef.current);
+          bannerTimerRef.current = setTimeout(dismissBanner, 5500);
+        }
+      } catch {
+        // Ignore silent background polling failure
+      }
+    };
+
+    void pollAlerts();
+    const timer = setInterval(() => void pollAlerts(), 6000);
+    return () => {
+      cancelled = true;
+      clearInterval(timer);
+      if (bannerTimerRef.current) clearTimeout(bannerTimerRef.current);
+    };
+  }, [bannerAnim, isAuthenticated, selectedHouse]);
+
   const handleAwayModeToggle = async () => {
     if (!selectedHouse || isSavingAwayMode) return;
 
@@ -247,13 +380,16 @@ function MobileApp() {
       );
       setAwayModeConfig(updated);
       setAwayMode(Boolean(updated?.configuration?.enabled));
-      Alert.alert(
-        t('settings.awayModeAlertTitle'),
-        nextEnabled ? t('settings.awayModeAlertOnMsg') : t('settings.awayModeAlertOffMsg'),
+      toast.success(
+        nextEnabled ? t('common.toast.awayModeOn') : t('common.toast.awayModeOff'),
+        t('settings.awayModeAlertTitle')
       );
     } catch (error: any) {
       setAwayMode(previousEnabled);
-      Alert.alert('Lỗi', error?.message || 'Không thể lưu chế độ vắng nhà lên máy chủ.');
+      toast.error(
+        error?.message || (isVI ? 'Không thể lưu chế độ vắng nhà lên máy chủ.' : 'Could not save Away Mode to server.'),
+        t('common.toast.error')
+      );
     } finally {
       setIsSavingAwayMode(false);
     }
@@ -362,7 +498,7 @@ function MobileApp() {
       await loadHouseContext();
 
       setIsAuthenticated(true);
-      setActiveTab('home');
+      setActiveTab('overview');
     } catch (err: any) {
       const msg = err.message || 'Đăng nhập không thành công.';
       if (msg.includes('chưa xác minh') || msg.includes('EMAIL_NOT_VERIFIED')) {
@@ -397,14 +533,19 @@ function MobileApp() {
       default: googleAuthConfig.webClientId,
     });
     if (!hasGoogleAuthConfig || !platformClientId) {
-      Alert.alert(
-        'Google Sign-In',
-        'App chưa có Google Client ID đúng cho nền tảng này. Hãy thêm EXPO_PUBLIC_GOOGLE_ANDROID_CLIENT_ID hoặc EXPO_PUBLIC_GOOGLE_IOS_CLIENT_ID vào file .env rồi khởi động lại Expo.'
+      toast.warning(
+        isVI
+          ? 'App chưa có Google Client ID. Vui lòng kiểm tra cấu hình .env.'
+          : 'Google Client ID is not configured in .env.',
+        'Google Sign-In'
       );
       return;
     }
     if (!googleRequest) {
-      Alert.alert('Google Sign-In', 'Google Sign-In chưa sẵn sàng. Vui lòng thử lại.');
+      toast.warning(
+        isVI ? 'Google Sign-In chưa sẵn sàng. Vui lòng thử lại.' : 'Google Sign-In is not ready yet.',
+        'Google Sign-In'
+      );
       return;
     }
 
@@ -413,14 +554,17 @@ function MobileApp() {
       const result = await googlePromptAsync();
       if (result.type !== 'success') {
         if (result.type !== 'cancel' && result.type !== 'dismiss') {
-          Alert.alert('Google Login Thất Bại', 'Không thể hoàn tất xác thực Google.');
+          toast.error(
+            isVI ? 'Không thể hoàn tất xác thực Google.' : 'Google authentication failed.',
+            'Google Sign-In'
+          );
         }
         return;
       }
 
       const token = result.params?.id_token;
       if (!token) {
-        throw new Error('Google không trả về ID token.');
+        throw new Error(isVI ? 'Google không trả về ID token.' : 'Google did not return an ID token.');
       }
 
       const { account } = await authApi.loginWithGoogle(token);
@@ -428,9 +572,16 @@ function MobileApp() {
       await loadHouseContext();
 
       setIsAuthenticated(true);
-      setActiveTab('home');
+      setActiveTab('overview');
+      toast.success(
+        isVI ? 'Đăng nhập Google thành công.' : 'Signed in with Google.',
+        isVI ? 'Thành công' : 'Success'
+      );
     } catch (err: any) {
-      Alert.alert('Google Login Thất Bại', err.message || 'Không thể đăng nhập bằng Google.');
+      toast.error(
+        err.message || (isVI ? 'Không thể đăng nhập bằng Google.' : 'Google Sign-In failed.'),
+        'Google Sign-In'
+      );
     } finally {
       setIsAuthLoading(false);
     }
@@ -542,7 +693,7 @@ function MobileApp() {
   // Handle Save Profile
   const handleSaveProfile = async () => {
     if (!editFullName.trim()) {
-      Alert.alert('Lỗi', 'Họ và tên không được để trống.');
+      toast.error(isVI ? 'Họ và tên không được để trống.' : 'Full name cannot be empty.', t('common.toast.error'));
       return;
     }
     setIsSavingProfile(true);
@@ -554,9 +705,9 @@ function MobileApp() {
       });
       applyAccount(updated);
       setShowEditProfileModal(false);
-      Alert.alert('Thành công', 'Đã cập nhật thông tin cá nhân.');
+      toast.success(t('common.toast.profileUpdated'), t('common.toast.success'));
     } catch (e: any) {
-      Alert.alert('Lỗi', e.message || 'Cập nhật thông tin thất bại.');
+      toast.error(e.message || (isVI ? 'Cập nhật thông tin thất bại.' : 'Profile update failed.'), t('common.toast.error'));
     } finally {
       setIsSavingProfile(false);
     }
@@ -565,15 +716,15 @@ function MobileApp() {
   // Handle Save Password Change
   const handleSavePassword = async () => {
     if (!currentPwd || !newPwd) {
-      Alert.alert('Lỗi', 'Vui lòng nhập mật khẩu hiện tại và mật khẩu mới.');
+      toast.error(isVI ? 'Vui lòng nhập mật khẩu hiện tại và mật khẩu mới.' : 'Please enter current and new password.', t('common.toast.error'));
       return;
     }
     if (newPwd.length < 8) {
-      Alert.alert('Lỗi', 'Mật khẩu mới phải có tối thiểu 8 ký tự.');
+      toast.error(isVI ? 'Mật khẩu mới phải có tối thiểu 8 ký tự.' : 'New password must be at least 8 characters.', t('common.toast.error'));
       return;
     }
     if (newPwd !== confirmNewPwd) {
-      Alert.alert('Lỗi', 'Xác nhận mật khẩu mới không khớp.');
+      toast.error(isVI ? 'Xác nhận mật khẩu mới không khớp.' : 'Password confirmation does not match.', t('common.toast.error'));
       return;
     }
 
@@ -587,18 +738,12 @@ function MobileApp() {
       setCurrentPwd('');
       setNewPwd('');
       setConfirmNewPwd('');
-      Alert.alert('Thành công', msg, [
-        {
-          text: 'Đăng nhập lại',
-          onPress: async () => {
-            await authApi.logout();
-            setIsAuthenticated(false);
-            setAuthScreen('login');
-          },
-        },
-      ]);
+      toast.success(msg || t('common.toast.passwordChanged'), t('common.toast.success'));
+      await authApi.logout();
+      setIsAuthenticated(false);
+      setAuthScreen('login');
     } catch (e: any) {
-      Alert.alert('Đổi mật khẩu thất bại', e.message || 'Có lỗi xảy ra.');
+      toast.error(e.message || (isVI ? 'Đổi mật khẩu thất bại.' : 'Password change failed.'), t('common.toast.error'));
     } finally {
       setIsSavingPassword(false);
     }
@@ -607,7 +752,10 @@ function MobileApp() {
   // Handle Link Google Account
   const handleSaveLinkGoogle = async () => {
     if (!linkGooglePassword || !linkGoogleToken.trim()) {
-      Alert.alert('Lỗi', 'Vui lòng nhập mật khẩu hiện tại và Google ID Token.');
+      toast.error(
+        isVI ? 'Vui lòng nhập mật khẩu hiện tại và Google ID Token.' : 'Please enter current password and Google ID Token.',
+        t('common.toast.error')
+      );
       return;
     }
 
@@ -620,9 +768,9 @@ function MobileApp() {
       setShowLinkGoogleModal(false);
       setLinkGoogleToken('');
       setLinkGooglePassword('');
-      Alert.alert('Thành công', msg);
+      toast.success(msg || t('common.toast.googleLinked'), t('common.toast.success'));
     } catch (e: any) {
-      Alert.alert('Liên kết thất bại', e.message || 'Không thể liên kết Google.');
+      toast.error(e.message || (isVI ? 'Không thể liên kết Google.' : 'Failed to link Google account.'), t('common.toast.error'));
     } finally {
       setIsLinkingGoogle(false);
     }
@@ -640,45 +788,68 @@ function MobileApp() {
       setRenameMemberTarget(null);
       setRenameMemberName('');
       await loadHouseContext();
-      Alert.alert('Thành công', 'Đã cập nhật tên thành viên.');
+      toast.success(t('common.toast.memberRenamed'), t('common.toast.success'));
     } catch (error: any) {
-      Alert.alert('Không thể cập nhật', error?.message || 'Đổi tên thành viên thất bại.');
+      toast.error(
+        error?.message || (isVI ? 'Đổi tên thành viên thất bại.' : 'Failed to rename member.'),
+        t('common.toast.error')
+      );
     }
   };
 
   const handleRemoveMember = (member: MemberView) => {
     if (!selectedHouse) return;
-    Alert.alert('Xóa thành viên', `Bạn có chắc muốn xóa ${member.displayName} khỏi nhà?`, [
-      { text: 'Hủy', style: 'cancel' },
-      {
-        text: 'Xóa', style: 'destructive', onPress: async () => {
-          try {
-            await houseApi.removeHouseMember(selectedHouse.house.houseId, member.houseMemberId);
-            await loadHouseContext();
-          } catch (error: any) {
-            Alert.alert('Không thể xóa', error?.message || 'Xóa thành viên thất bại.');
-          }
+    Alert.alert(
+      isVI ? 'Xóa thành viên' : 'Remove Member',
+      isVI ? `Bạn có chắc muốn xóa ${member.displayName} khỏi nhà?` : `Remove ${member.displayName} from this house?`,
+      [
+        { text: t('common.buttons.cancel'), style: 'cancel' },
+        {
+          text: t('common.buttons.delete'),
+          style: 'destructive',
+          onPress: async () => {
+            try {
+              await houseApi.removeHouseMember(selectedHouse.house.houseId, member.houseMemberId);
+              await loadHouseContext();
+              toast.success(t('common.toast.memberRemoved'), t('common.toast.success'));
+            } catch (error: any) {
+              toast.error(
+                error?.message || (isVI ? 'Xóa thành viên thất bại.' : 'Failed to remove member.'),
+                t('common.toast.error')
+              );
+            }
+          },
         },
-      },
-    ]);
+      ]
+    );
   };
 
   const handleLeaveHouse = () => {
     if (!selectedHouse) return;
-    Alert.alert('Rời nhà', 'Bạn có chắc muốn rời khỏi nhà này?', [
-      { text: 'Hủy', style: 'cancel' },
-      {
-        text: 'Rời nhà', style: 'destructive', onPress: async () => {
-          try {
-            await houseApi.leaveHouse(selectedHouse.house.houseId);
-            await loadHouseContext();
-            setShowMembersModal(false);
-          } catch (error: any) {
-            Alert.alert('Không thể rời nhà', error?.message || 'Thao tác thất bại.');
-          }
+    Alert.alert(
+      isVI ? 'Rời nhà' : 'Leave House',
+      isVI ? 'Bạn có chắc muốn rời khỏi nhà này?' : 'Are you sure you want to leave this house?',
+      [
+        { text: t('common.buttons.cancel'), style: 'cancel' },
+        {
+          text: isVI ? 'Rời nhà' : 'Leave',
+          style: 'destructive',
+          onPress: async () => {
+            try {
+              await houseApi.leaveHouse(selectedHouse.house.houseId);
+              await loadHouseContext();
+              setShowMembersModal(false);
+              toast.info(t('common.toast.leftHouse'), t('common.toast.info'));
+            } catch (error: any) {
+              toast.error(
+                error?.message || (isVI ? 'Thao tác thất bại.' : 'Failed to leave house.'),
+                t('common.toast.error')
+              );
+            }
+          },
         },
-      },
-    ]);
+      ]
+    );
   };
 
   const handleInviteMember = async () => {
@@ -687,9 +858,12 @@ function MobileApp() {
       await houseApi.inviteMember(selectedHouse.house.houseId, { email: inviteMemberEmail });
       setInviteMemberEmail('');
       setShowInviteMemberModal(false);
-      Alert.alert('Đã gửi lời mời', 'Lời mời tham gia nhà đã được gửi qua email.');
+      toast.success(t('common.toast.inviteSent'), t('common.toast.success'));
     } catch (error: any) {
-      Alert.alert('Không thể gửi lời mời', error?.message || 'Gửi lời mời thất bại.');
+      toast.error(
+        error?.message || (isVI ? 'Gửi lời mời thất bại.' : 'Failed to send invitation.'),
+        t('common.toast.error')
+      );
     }
   };
 
@@ -719,8 +893,42 @@ function MobileApp() {
 
   const renderContent = () => {
     switch (activeTab) {
-      case 'home':
-        return <MissionWorkspace house={selectedHouse} houses={myHouses} onSelectHouse={setSelectedHouse} lang={isVI ? 'vi' : 'en'} />;
+      case 'overview':
+        return (
+          <OverviewPanel
+            house={selectedHouse}
+            houses={myHouses}
+            onSelectHouse={setSelectedHouse}
+            onNavigateTab={(target) => selectTab(target)}
+            onUnreadCountChange={setUnreadAlertsCount}
+            lang={isVI ? 'vi' : 'en'}
+          />
+        );
+
+      case 'stream':
+        return <StreamPanel house={selectedHouse} lang={isVI ? 'vi' : 'en'} />;
+
+      case 'workflow':
+        return (
+          <MissionWorkspace
+            house={selectedHouse}
+            houses={myHouses}
+            onSelectHouse={setSelectedHouse}
+            lang={isVI ? 'vi' : 'en'}
+            initialTab="workflows"
+            onDetailChange={setInDetailScreen}
+          />
+        );
+
+      case 'alerts':
+        return (
+          <AlertsPanel
+            houseId={selectedHouse?.house.houseId}
+            lang={isVI ? 'vi' : 'en'}
+            onUnreadCountChange={setUnreadAlertsCount}
+            onDetailChange={setInDetailScreen}
+          />
+        );
 
       case 'settings':
         return (
@@ -753,38 +961,6 @@ function MobileApp() {
                   </View>
                 </View>
               </View>
-
-              {/* Real Account Status Info */}
-              <View style={styles.accountStatusRow}>
-                <View style={styles.statusIndicatorBadge}>
-                  <View style={styles.activeDot} />
-                  <Text style={styles.statusIndicatorText}>
-                    {userAccount?.status === 'ACTIVE' ? 'Đã kích hoạt (Active)' : 'Đang hoạt động'}
-                  </Text>
-                </View>
-                {userPhone ? (
-                  <Text style={styles.accountPhoneText}>📱 {userPhone}</Text>
-                ) : null}
-              </View>
-
-              <View style={styles.memberInfoGrid}>
-                <View style={styles.memberInfoItem}>
-                  <Text style={styles.memberInfoLabel}>ACCOUNT ID</Text>
-                  <Text style={styles.memberInfoValue}>{userAccount?.accountId ?? '—'}</Text>
-                </View>
-                <View style={styles.memberInfoItem}>
-                  <Text style={styles.memberInfoLabel}>{isVI ? 'EMAIL XÁC MINH' : 'EMAIL VERIFIED'}</Text>
-                  <Text style={styles.memberInfoValue}>{userAccount?.emailVerified ? (isVI ? 'Đã xác minh' : 'Verified') : (isVI ? 'Chưa xác minh' : 'Pending')}</Text>
-                </View>
-                <View style={styles.memberInfoItem}>
-                  <Text style={styles.memberInfoLabel}>{isVI ? 'THÀNH VIÊN TỪ' : 'MEMBER SINCE'}</Text>
-                  <Text style={styles.memberInfoValue}>{userAccount?.createdAt ? new Date(userAccount.createdAt).toLocaleDateString(isVI ? 'vi-VN' : 'en-US') : '—'}</Text>
-                </View>
-                <View style={styles.memberInfoItem}>
-                  <Text style={styles.memberInfoLabel}>{isVI ? 'TRẠNG THÁI' : 'STATUS'}</Text>
-                  <Text style={styles.memberInfoValue}>{userAccount?.status || '—'}</Text>
-                </View>
-              </View>
             </View>
 
             {/* 2. Admin & System Management Section */}
@@ -809,40 +985,14 @@ function MobileApp() {
                 <View style={styles.settingsItemContent}>
                   <Text style={styles.settingsItemTitle}>{t('settings.membersTitle')}</Text>
                   <Text style={styles.settingsItemSub}>
-                    {selectedHouse ? `${selectedHouse.house.houseName} · ${houseMembers.length} thành viên` : 'Chưa có nhà được liên kết'}
+                    {selectedHouse
+                      ? `${selectedHouse.house.houseName} · ${t('common.houseMembers.count', { count: houseMembers.length })}`
+                      : isVI
+                      ? 'Chưa có nhà được liên kết'
+                      : 'No house linked'}
                   </Text>
                 </View>
                 <ChevronRight size={18} color="#94A3B8" />
-              </TouchableOpacity>
-
-              {/* Face Recognition Profiles */}
-              <TouchableOpacity 
-                style={styles.settingsItem}
-                onPress={() => {
-                  if (role === 'admin') {
-                    Alert.alert(t('settings.faceIdAlertAdminTitle'), t('settings.faceIdAlertAdminMsg'));
-                  } else {
-                    Alert.alert(t('settings.faceIdAlertLimitedTitle'), t('settings.faceIdAlertLimitedMsg'));
-                  }
-                }}
-              >
-                <View style={[styles.settingsIconBox, { backgroundColor: '#E0F2FE' }]}>
-                  <Eye size={18} color="#0284C7" />
-                </View>
-                <View style={styles.settingsItemContent}>
-                  <Text style={styles.settingsItemTitle}>{t('settings.faceIdTitle')}</Text>
-                  <Text style={styles.settingsItemSub}>
-                    {role === 'admin' ? t('settings.faceIdSubAdmin') : t('settings.faceIdSubLimited')}
-                  </Text>
-                </View>
-                {role === 'admin' ? (
-                  <ChevronRight size={18} color="#94A3B8" />
-                ) : (
-                  <View style={styles.lockedBadge}>
-                    <Lock size={12} color="#64748B" />
-                    <Text style={styles.lockedBadgeText}>{t('settings.locked')}</Text>
-                  </View>
-                )}
               </TouchableOpacity>
 
               {/* Away Mode (Chế độ vắng nhà) */}
@@ -874,65 +1024,6 @@ function MobileApp() {
                   </View>
                 )}
               </View>
-
-              {/* Sensor Safety Thresholds */}
-              <TouchableOpacity 
-                style={styles.settingsItem}
-                onPress={() => {
-                  if (role === 'admin') {
-                    Alert.alert(t('settings.fireThresholdsAlertTitle'), t('settings.fireThresholdsAlertAdminMsg'));
-                  } else {
-                    Alert.alert(t('settings.fireThresholdsAlertTitle'), t('settings.fireThresholdsAlertLimitedMsg'));
-                  }
-                }}
-              >
-                <View style={[styles.settingsIconBox, { backgroundColor: '#FFF7ED' }]}>
-                  <Flame size={18} color="#EA580C" />
-                </View>
-                <View style={styles.settingsItemContent}>
-                  <Text style={styles.settingsItemTitle}>{t('settings.fireThresholdsTitle')}</Text>
-                  <Text style={styles.settingsItemSub}>
-                    {role === 'admin' ? t('settings.fireThresholdsSubAdmin') : t('settings.fireThresholdsSubLimited')}
-                  </Text>
-                </View>
-                {role === 'admin' ? (
-                  <ChevronRight size={18} color="#94A3B8" />
-                ) : (
-                  <View style={styles.viewOnlyBadge}>
-                    <Text style={styles.viewOnlyText}>{t('settings.viewOnly')}</Text>
-                  </View>
-                )}
-              </TouchableOpacity>
-
-              {/* Robot Hardware & Nav2 Patrol Config */}
-              <TouchableOpacity 
-                style={styles.settingsItem}
-                onPress={() => {
-                  if (role === 'admin') {
-                    Alert.alert(t('settings.hardwareNav2AlertAdminTitle'), t('settings.hardwareNav2AlertAdminMsg'));
-                  } else {
-                    Alert.alert(t('settings.hardwareNav2AlertLimitedTitle'), t('settings.hardwareNav2AlertLimitedMsg'));
-                  }
-                }}
-              >
-                <View style={[styles.settingsIconBox, { backgroundColor: '#F0FDF4' }]}>
-                  <Sliders size={18} color="#16A34A" />
-                </View>
-                <View style={styles.settingsItemContent}>
-                  <Text style={styles.settingsItemTitle}>{t('settings.hardwareNav2Title')}</Text>
-                  <Text style={styles.settingsItemSub}>
-                    {role === 'admin' ? t('settings.hardwareNav2SubAdmin') : t('settings.hardwareNav2SubLimited')}
-                  </Text>
-                </View>
-                {role === 'admin' ? (
-                  <ChevronRight size={18} color="#94A3B8" />
-                ) : (
-                  <View style={styles.lockedBadge}>
-                    <Lock size={12} color="#64748B" />
-                    <Text style={styles.lockedBadgeText}>{t('settings.locked')}</Text>
-                  </View>
-                )}
-              </TouchableOpacity>
             </View>
 
             {/* 3. Personal Account & Security Section */}
@@ -991,58 +1082,22 @@ function MobileApp() {
                   <Sparkles size={18} color="#4F46E5" />
                 </View>
                 <View style={styles.settingsItemContent}>
-                  <Text style={styles.settingsItemTitle}>Liên kết Google</Text>
-                  <Text style={styles.settingsItemSub}>Liên kết tài khoản Google để đăng nhập nhanh</Text>
+                  <Text style={styles.settingsItemTitle}>
+                    {isVI ? 'Liên kết Google' : 'Link Google Account'}
+                  </Text>
+                  <Text style={styles.settingsItemSub}>
+                    {isVI
+                      ? 'Liên kết tài khoản Google để đăng nhập nhanh'
+                      : 'Link your Google account for quick sign-in'}
+                  </Text>
                 </View>
                 <ChevronRight size={18} color="#94A3B8" />
               </TouchableOpacity>
-
-              {/* Biometric Face ID Login */}
-              <View style={styles.settingsItem}>
-                <View style={[styles.settingsIconBox, { backgroundColor: '#F5F3FF' }]}>
-                  <Smartphone size={18} color="#7C3AED" />
-                </View>
-                <View style={styles.settingsItemContent}>
-                  <Text style={styles.settingsItemTitle}>{t('settings.biometricsTitle')}</Text>
-                  <Text style={styles.settingsItemSub}>{t('settings.biometricsSub')}</Text>
-                </View>
-                <TouchableOpacity 
-                  style={[styles.switchTrack, biometricsEnabled ? styles.switchTrackActive : styles.switchTrackInactive]}
-                  onPress={() => {
-                    const next = !biometricsEnabled;
-                    setBiometricsEnabled(next);
-                    Alert.alert(t('settings.biometricsAlertTitle'), next ? t('settings.biometricsAlertOnMsg') : t('settings.biometricsAlertOffMsg'));
-                  }}
-                >
-                  <View style={[styles.switchThumb, biometricsEnabled ? styles.switchThumbActive : styles.switchThumbInactive]} />
-                </TouchableOpacity>
-              </View>
             </View>
 
             {/* 4. Application Preferences Section */}
             <Text style={styles.settingsSectionTitle}>{t('settings.appPreferencesSectionTitle')}</Text>
             <View style={styles.settingsGroup}>
-              {/* Push Notifications */}
-              <View style={styles.settingsItem}>
-                <View style={[styles.settingsIconBox, { backgroundColor: '#EFF6FF' }]}>
-                  <Bell size={18} color="#2563EB" />
-                </View>
-                <View style={styles.settingsItemContent}>
-                  <Text style={styles.settingsItemTitle}>{t('settings.notificationsTitle')}</Text>
-                  <Text style={styles.settingsItemSub}>{t('settings.notificationsSub')}</Text>
-                </View>
-                <TouchableOpacity 
-                  style={[styles.switchTrack, pushNotifs ? styles.switchTrackActive : styles.switchTrackInactive]}
-                  onPress={() => {
-                    const next = !pushNotifs;
-                    setPushNotifs(next);
-                    Alert.alert(t('settings.notificationsAlertTitle'), next ? t('settings.notificationsAlertOnMsg') : t('settings.notificationsAlertOffMsg'));
-                  }}
-                >
-                  <View style={[styles.switchThumb, pushNotifs ? styles.switchThumbActive : styles.switchThumbInactive]} />
-                </TouchableOpacity>
-              </View>
-
               {/* Language Selection */}
               <TouchableOpacity 
                 style={styles.settingsItem}
@@ -1062,42 +1117,6 @@ function MobileApp() {
                     {isVI ? '🇻🇳 VI' : '🇺🇸 EN'}
                   </Text>
                 </View>
-              </TouchableOpacity>
-
-              {/* Paired Robot */}
-              <TouchableOpacity 
-                style={styles.settingsItem}
-                onPress={() => Alert.alert(t('settings.pairedRobotAlertTitle'), t('settings.pairedRobotAlertMsg'))}
-              >
-                <View style={[styles.settingsIconBox, { backgroundColor: '#FAF5FF' }]}>
-                  <Cpu size={18} color="#9333EA" />
-                </View>
-                <View style={styles.settingsItemContent}>
-                  <Text style={styles.settingsItemTitle}>{t('settings.pairedRobotTitle')}</Text>
-                  <Text style={styles.settingsItemSub}>{t('settings.pairedRobotSub')}</Text>
-                </View>
-                <View style={styles.connectedPill}>
-                  <Text style={styles.connectedPillText}>{isVI ? 'Xem trạng thái tại Robot' : 'See Robot status'}</Text>
-                </View>
-              </TouchableOpacity>
-
-              {/* Backend Server URL */}
-              <TouchableOpacity 
-                style={styles.settingsItem}
-                onPress={() => {
-                  setInputServerUrl(currentServerUrl);
-                  setServerPingStatus(null);
-                  setShowServerModal(true);
-                }}
-              >
-                <View style={[styles.settingsIconBox, { backgroundColor: '#EFF6FF' }]}>
-                  <Server size={18} color="#2563EB" />
-                </View>
-                <View style={styles.settingsItemContent}>
-                  <Text style={styles.settingsItemTitle}>{isVI ? 'Máy chủ Backend' : 'Backend Server'}</Text>
-                  <Text style={styles.settingsItemSub} numberOfLines={1}>{currentServerUrl}</Text>
-                </View>
-                <ChevronRight size={16} color="#94A3B8" />
               </TouchableOpacity>
 
               {/* App Version Info */}
@@ -1124,21 +1143,18 @@ function MobileApp() {
             </TouchableOpacity>
           </ScrollView>
         );
-
-      case 'camera':
-        return <MissionWorkspace house={selectedHouse} houses={myHouses} onSelectHouse={setSelectedHouse} lang={isVI ? 'vi' : 'en'} initialTab="capture" />;
-      case 'map':
-        return <MapPanel houseId={selectedHouse?.house.houseId} />;
-      case 'incidents':
-        return <AlertsPanel houseId={selectedHouse?.house.houseId} />;
     }
   };
 
   const renderLoginScreen = () => (
-    <ScrollView contentContainerStyle={styles.authScrollContainer} showsVerticalScrollIndicator={false}>
-      {/* Top Language Switcher Bar on Auth Screen */}
-      <View style={styles.authTopLangBar}>
-        <TouchableOpacity 
+    <ScrollView
+      contentContainerStyle={styles.authScrollContainer}
+      showsVerticalScrollIndicator={false}
+      keyboardShouldPersistTaps="handled"
+    >
+      {/* Top Language Switcher Bar */}
+      <View style={[styles.authTopBarRow, { justifyContent: 'flex-end' }]}>
+        <TouchableOpacity
           style={styles.authLangPill}
           onPress={() => setShowLangModal(true)}
           activeOpacity={0.8}
@@ -1150,59 +1166,46 @@ function MobileApp() {
         </TouchableOpacity>
       </View>
 
-      {/* Top Branding with Animated Futuristic Robot Hero */}
+      {/* Compact Modern Branding Header */}
       <View style={styles.authBrandHeader}>
-        <TouchableOpacity
-          activeOpacity={0.9}
-          onLongPress={() => {
-            setInputServerUrl(currentServerUrl);
-            setServerPingStatus(null);
-            setShowServerModal(true);
-          }}
-          style={styles.robotAvatarContainer}
-        >
-          {/* Animated Pulsing Radar Wave */}
-          <Animated.View 
+        <View style={styles.robotAvatarContainer}>
+          <Animated.View
             style={[
               styles.robotPulseWave,
               {
                 transform: [{ scale: pulseAnim }],
                 opacity: pulseOpacity,
-              }
+              },
             ]}
           />
-
-          {/* Secondary Concentric Soft Glow */}
-          <View style={styles.robotGlowBackdrop} />
-
-          {/* Floating Robot Main Avatar */}
-          <Animated.View 
+          <Animated.View
             style={[
               styles.authLogoBox,
-              {
-                transform: [{ translateY: floatAnim }]
-              }
+              { transform: [{ translateY: floatAnim }] },
             ]}
           >
-            <Bot size={40} color="#2563EB" />
-            {/* Online Green Status Beacon */}
+            <Bot size={30} color="#2563EB" />
             <View style={styles.robotBeaconBadge}>
               <View style={styles.robotBeaconDot} />
             </View>
           </Animated.View>
-        </TouchableOpacity>
+        </View>
 
-        <Text style={styles.authAppTitle}>HSMIBot</Text>
-        <View style={styles.authSubtitleBadge}>
-          <Sparkles size={11} color="#2563EB" style={{ marginRight: 4 }} />
-          <Text style={styles.authAppSubtitle}>{t('common.appSubtitle')}</Text>
+        <View style={styles.authBrandTextGroup}>
+          <Text style={styles.authAppTitle}>HSMIBot</Text>
+          <Text style={styles.authAppSubtitle} numberOfLines={1}>
+            {t('common.appSubtitle')}
+          </Text>
         </View>
       </View>
 
-      {/* Login Card */}
+      {/* Sleek Login Card */}
       <View style={styles.authCard}>
         <View style={styles.loginCardHeader}>
           <Text style={styles.authCardTitle}>{t('auth.loginTitle')}</Text>
+          <Text style={styles.loginCardSub}>
+            {isVI ? 'Đăng nhập để giám sát & điều phối Robot' : 'Sign in to monitor & control your Robot'}
+          </Text>
         </View>
 
         {/* Email Input */}
@@ -1805,7 +1808,9 @@ function MobileApp() {
               <View style={[styles.langModalIconBox, { backgroundColor: '#EEF2FF' }]}>
                 <Sparkles size={18} color="#4F46E5" />
               </View>
-              <Text style={styles.modalTitle}>Liên kết tài khoản Google</Text>
+              <Text style={styles.modalTitle}>
+                {isVI ? 'Liên kết tài khoản Google' : 'Link Google Account'}
+              </Text>
             </View>
             <TouchableOpacity 
               style={styles.modalCloseBtn}
@@ -1817,14 +1822,18 @@ function MobileApp() {
           </View>
 
           <Text style={styles.modalDesc}>
-            Nhập mật khẩu hiện tại và Google ID Token để liên kết danh tính Google vào tài khoản HSMIBot này.
+            {isVI
+              ? 'Nhập mật khẩu hiện tại và xác thực bằng Google để liên kết vào tài khoản HSMIBot này.'
+              : 'Enter your current password and authenticate with Google to link it to this account.'}
           </Text>
 
           <View style={styles.inputGroup}>
-            <Text style={styles.inputLabel}>Mật khẩu tài khoản hiện tại *</Text>
+            <Text style={styles.inputLabel}>
+              {isVI ? 'Mật khẩu tài khoản hiện tại *' : 'Current password *'}
+            </Text>
             <TextInput 
               style={styles.modalInput}
-              placeholder="Nhập mật khẩu tài khoản"
+              placeholder={isVI ? 'Nhập mật khẩu tài khoản' : 'Enter current password'}
               placeholderTextColor="#94A3B8"
               value={linkGooglePassword}
               onChangeText={setLinkGooglePassword}
@@ -1833,6 +1842,41 @@ function MobileApp() {
               editable={!isLinkingGoogle}
             />
           </View>
+
+          <TouchableOpacity
+            style={styles.googleLoginBtn}
+            disabled={isLinkingGoogle || !googleRequest}
+            onPress={async () => {
+              try {
+                const res = await googlePromptAsync();
+                if (res.type === 'success' && res.params?.id_token) {
+                  setLinkGoogleToken(res.params.id_token);
+                  toast.success(
+                    isVI ? 'Đã lấy Google ID Token thành công.' : 'Google ID Token retrieved.',
+                    'Google'
+                  );
+                } else if (res.type !== 'cancel' && res.type !== 'dismiss') {
+                  toast.error(
+                    isVI ? 'Không thể lấy token từ Google.' : 'Failed to retrieve Google token.',
+                    'Google'
+                  );
+                }
+              } catch (err: any) {
+                toast.error(err?.message || 'Google Sign-In error', 'Google');
+              }
+            }}
+          >
+            <Sparkles size={16} color="#4F46E5" />
+            <Text style={styles.googleLoginBtnText}>
+              {linkGoogleToken
+                ? isVI
+                  ? '✓ Đã lấy token Google'
+                  : '✓ Google Token Ready'
+                : isVI
+                ? 'Lấy token từ Google'
+                : 'Fetch Token via Google'}
+            </Text>
+          </TouchableOpacity>
 
           <View style={styles.inputGroup}>
             <Text style={styles.inputLabel}>Google ID Token (RS256 JWT) *</Text>
@@ -1843,7 +1887,7 @@ function MobileApp() {
               value={linkGoogleToken}
               onChangeText={setLinkGoogleToken}
               multiline
-              numberOfLines={4}
+              numberOfLines={3}
               autoCapitalize="none"
               editable={!isLinkingGoogle}
             />
@@ -1858,7 +1902,9 @@ function MobileApp() {
             {isLinkingGoogle ? (
               <ActivityIndicator size="small" color="#FFFFFF" />
             ) : (
-              <Text style={styles.modalPrimaryBtnText}>Xác nhận liên kết</Text>
+              <Text style={styles.modalPrimaryBtnText}>
+                {isVI ? 'Xác nhận liên kết' : 'Confirm Link'}
+              </Text>
             )}
           </TouchableOpacity>
         </TouchableOpacity>
@@ -1905,6 +1951,10 @@ function MobileApp() {
                   onPress={async () => {
                     await changeLanguage(item.code);
                     setShowLangModal(false);
+                    toast.success(
+                      item.code === 'vi' ? 'Đã chuyển sang Tiếng Việt.' : 'Switched to English.',
+                      item.code === 'vi' ? 'Ngôn ngữ' : 'Language'
+                    );
                   }}
                   activeOpacity={0.8}
                 >
@@ -2081,15 +2131,15 @@ function MobileApp() {
               onPress={async () => {
                 const target = inputServerUrl.trim();
                 if (!target) {
-                  Alert.alert(isVI ? 'Lỗi' : 'Error', isVI ? 'Vui lòng nhập Server URL' : 'Please enter Server URL');
+                  toast.error(isVI ? 'Vui lòng nhập Server URL' : 'Please enter Server URL', isVI ? 'Lỗi' : 'Error');
                   return;
                 }
                 const saved = await setApiBaseUrl(target);
                 setCurrentServerUrl(saved);
                 setShowServerModal(false);
-                Alert.alert(
-                  isVI ? 'Thành công' : 'Success',
-                  isVI ? `Đã lưu URL máy chủ:\n${saved}` : `Server URL saved:\n${saved}`
+                toast.success(
+                  isVI ? `Đã lưu URL máy chủ: ${saved}` : `Server URL saved: ${saved}`,
+                  isVI ? 'Thành công' : 'Success'
                 );
               }}
             >
@@ -2129,7 +2179,6 @@ function MobileApp() {
           {authScreen === 'verify_otp' && renderOtpScreen()}
         </KeyboardAvoidingView>
         {renderLanguageModal()}
-        {renderServerModal()}
       </SafeAreaView>
     );
   }
@@ -2137,73 +2186,131 @@ function MobileApp() {
   return (
     <SafeAreaView style={styles.container}>
       <StatusBar barStyle="dark-content" />
+
+      {/* YouTube / Facebook-style Live Incoming Robot Alert Banner */}
+      {incomingBannerAlert && (
+        <Animated.View
+          style={[
+            styles.liveAlertBannerWrap,
+            { transform: [{ translateY: bannerAnim }] },
+          ]}
+        >
+          <TouchableOpacity
+            style={styles.liveAlertBanner}
+            activeOpacity={0.9}
+            onPress={() => {
+              setIncomingBannerAlert(null);
+              selectTab('alerts');
+            }}
+          >
+            <View style={styles.liveAlertIconBox}>
+              <ShieldAlert size={18} color="#DC2626" />
+            </View>
+            <View style={{ flex: 1 }}>
+              <Text style={styles.liveAlertTitle} numberOfLines={1}>
+                {incomingBannerAlert.title}
+              </Text>
+              <Text style={styles.liveAlertMsg} numberOfLines={1}>
+                {incomingBannerAlert.message}
+              </Text>
+            </View>
+            <TouchableOpacity
+              onPress={() => setIncomingBannerAlert(null)}
+              style={styles.liveAlertClose}
+            >
+              <X size={15} color="#64748B" />
+            </TouchableOpacity>
+          </TouchableOpacity>
+        </Animated.View>
+      )}
       
-      {/* Top Header Bar without Admin/Member switcher, with Robot Logo */}
-      <View style={styles.topRoleBar}>
-        <View style={styles.headerTitleGroup}>
-          <View style={styles.headerLogoIconBox}>
-            <Bot size={20} color="#2563EB" />
+      {/* Top Header Bar (hidden automatically inside any Detail screen) */}
+      {!inDetailScreen && (
+        <View style={styles.topRoleBar}>
+          <View style={styles.headerTitleGroup}>
+            <View style={styles.headerLogoIconBox}>
+              <Bot size={20} color="#2563EB" />
+            </View>
+            <Text style={styles.topLogo}>HSMIBot</Text>
           </View>
-          <Text style={styles.topLogo}>HSMIBot</Text>
-        </View>
 
-        <View style={styles.headerRightBadge}>
-          <View style={styles.activeDot} />
-          <Text style={styles.headerRightText}>{selectedHouse?.house.houseName || (isVI ? 'Chưa chọn nhà' : 'No house selected')}</Text>
+          <View style={styles.headerRightGroup}>
+            <View
+              accessibilityLabel={
+                robotConnected
+                  ? isVI
+                    ? 'Robot đã kết nối'
+                    : 'Robot connected'
+                  : isVI
+                  ? 'Robot chưa kết nối'
+                  : 'Robot disconnected'
+              }
+              style={[
+                styles.robotConnBadge,
+                robotConnected ? styles.robotConnOnline : styles.robotConnOffline,
+              ]}
+            >
+              {robotConnected ? (
+                <Wifi size={13} color="#16A34A" />
+              ) : (
+                <WifiOff size={13} color="#DC2626" />
+              )}
+              <Text
+                style={[
+                  styles.robotConnText,
+                  { color: robotConnected ? '#15803D' : '#B91C1C' },
+                ]}
+              >
+                {robotConnected ? (isVI ? 'Đã kết nối' : 'Online') : isVI ? 'Mất kết nối' : 'Offline'}
+              </Text>
+            </View>
+          </View>
         </View>
-      </View>
+      )}
 
-      {/* Main View Area */}
-      <View style={styles.mainView}>
+      {/* Main View Area with Smooth Tab Transition */}
+      <Animated.View style={[styles.mainView, { opacity: tabFade, transform: [{ translateY: tabSlide }] }]}>
         {renderContent()}
-      </View>
+      </Animated.View>
 
-      {/* Bottom 5 Navigation Tabs */}
+      {/* Bottom 5 Navigation Tabs: Tổng quan -> Stream -> Workflow -> Alert -> Cài đặt */}
       <View style={styles.bottomNav}>
-        <TouchableOpacity 
-          style={styles.navItem} 
-          onPress={() => setActiveTab('home')}
-        >
-          <Home size={22} color={activeTab === 'home' ? '#2563EB' : '#94A3B8'} />
-          <Text style={[styles.navText, activeTab === 'home' && styles.navTextActive]}>
-            {t('common.tabs.home')}
+        <TouchableOpacity style={styles.navItem} onPress={() => selectTab('overview')}>
+          <Home size={22} color={activeTab === 'overview' ? '#2563EB' : '#94A3B8'} />
+          <Text style={[styles.navText, activeTab === 'overview' && styles.navTextActive]}>
+            {t('common.tabs.overview')}
           </Text>
         </TouchableOpacity>
 
-        <TouchableOpacity 
-          style={styles.navItem} 
-          onPress={() => setActiveTab('camera')}
-        >
-          <Video size={22} color={activeTab === 'camera' ? '#2563EB' : '#94A3B8'} />
-          <Text style={[styles.navText, activeTab === 'camera' && styles.navTextActive]}>
-            {t('common.tabs.camera')}
+        <TouchableOpacity style={styles.navItem} onPress={() => selectTab('stream')}>
+          <Video size={22} color={activeTab === 'stream' ? '#2563EB' : '#94A3B8'} />
+          <Text style={[styles.navText, activeTab === 'stream' && styles.navTextActive]}>
+            {t('common.tabs.stream')}
           </Text>
         </TouchableOpacity>
 
-        <TouchableOpacity 
-          style={styles.navItem} 
-          onPress={() => setActiveTab('map')}
-        >
-          <MapPin size={22} color={activeTab === 'map' ? '#2563EB' : '#94A3B8'} />
-          <Text style={[styles.navText, activeTab === 'map' && styles.navTextActive]}>
-            {t('common.tabs.map')}
+        <TouchableOpacity style={styles.navItem} onPress={() => selectTab('workflow')}>
+          <Sliders size={22} color={activeTab === 'workflow' ? '#2563EB' : '#94A3B8'} />
+          <Text style={[styles.navText, activeTab === 'workflow' && styles.navTextActive]}>
+            {t('common.tabs.workflow')}
           </Text>
         </TouchableOpacity>
 
-        <TouchableOpacity 
-          style={styles.navItem} 
-          onPress={() => setActiveTab('incidents')}
-        >
-          <ShieldAlert size={22} color={activeTab === 'incidents' ? '#2563EB' : '#94A3B8'} />
-          <Text style={[styles.navText, activeTab === 'incidents' && styles.navTextActive]}>
-            {t('common.tabs.incidents')}
+        <TouchableOpacity style={styles.navItem} onPress={() => selectTab('alerts')}>
+          <View style={{ position: 'relative' }}>
+            <ShieldAlert size={22} color={activeTab === 'alerts' ? '#2563EB' : '#94A3B8'} />
+            {unreadAlertsCount > 0 && (
+              <View style={styles.navBadge}>
+                <Text style={styles.navBadgeText}>{unreadAlertsCount > 99 ? '99+' : unreadAlertsCount}</Text>
+              </View>
+            )}
+          </View>
+          <Text style={[styles.navText, activeTab === 'alerts' && styles.navTextActive]}>
+            {t('common.tabs.alerts')}
           </Text>
         </TouchableOpacity>
 
-        <TouchableOpacity 
-          style={styles.navItem} 
-          onPress={() => setActiveTab('settings')}
-        >
+        <TouchableOpacity style={styles.navItem} onPress={() => selectTab('settings')}>
           <Settings size={22} color={activeTab === 'settings' ? '#2563EB' : '#94A3B8'} />
           <Text style={[styles.navText, activeTab === 'settings' && styles.navTextActive]}>
             {t('common.tabs.settings')}
@@ -2215,7 +2322,6 @@ function MobileApp() {
       {renderEditProfileModal()}
       {renderChangePasswordModal()}
       {renderLinkGoogleModal()}
-      {renderServerModal()}
       <HouseMembersModal
         visible={showMembersModal}
         house={selectedHouse}
@@ -2240,16 +2346,16 @@ function MobileApp() {
       >
         <View style={styles.modalOverlay}>
           <View style={styles.actionModalCard}>
-            <Text style={styles.modalTitle}>Đổi tên thành viên</Text>
+            <Text style={styles.modalTitle}>{isVI ? 'Đổi tên thành viên' : 'Rename Member'}</Text>
             <TextInput
               value={renameMemberName}
               onChangeText={setRenameMemberName}
-              placeholder="Tên hiển thị"
+              placeholder={isVI ? 'Tên hiển thị' : 'Display name'}
               style={styles.modalInput}
               autoFocus
             />
             <TouchableOpacity style={styles.modalPrimaryBtn} onPress={handleRenameMember}>
-              <Text style={styles.modalPrimaryBtnText}>Lưu thay đổi</Text>
+              <Text style={styles.modalPrimaryBtnText}>{t('common.buttons.save')}</Text>
             </TouchableOpacity>
           </View>
         </View>
@@ -2257,11 +2363,11 @@ function MobileApp() {
       <Modal visible={showInviteMemberModal} transparent animationType="fade" onRequestClose={() => setShowInviteMemberModal(false)}>
         <View style={styles.modalOverlay}>
           <View style={styles.actionModalCard}>
-            <Text style={styles.modalTitle}>Mời thành viên</Text>
-            <Text style={styles.modalDesc}>Nhập email để gửi lời mời tham gia nhà.</Text>
+            <Text style={styles.modalTitle}>{isVI ? 'Mời thành viên' : 'Invite Member'}</Text>
+            <Text style={styles.modalDesc}>{isVI ? 'Nhập email để gửi lời mời tham gia nhà.' : 'Enter an email to send a house invitation.'}</Text>
             <TextInput value={inviteMemberEmail} onChangeText={setInviteMemberEmail} placeholder="member@example.com" keyboardType="email-address" autoCapitalize="none" style={styles.modalInput} />
             <TouchableOpacity style={styles.modalPrimaryBtn} onPress={handleInviteMember}>
-              <Text style={styles.modalPrimaryBtnText}>Gửi lời mời</Text>
+              <Text style={styles.modalPrimaryBtnText}>{isVI ? 'Gửi lời mời' : 'Send Invitation'}</Text>
             </TouchableOpacity>
           </View>
         </View>
@@ -2304,6 +2410,69 @@ const styles = StyleSheet.create({
     color: '#0F172A',
     letterSpacing: -0.3,
   },
+  headerRightGroup: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 6,
+  },
+  robotConnBadge: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    paddingHorizontal: 8,
+    paddingVertical: 4,
+    borderRadius: 12,
+    borderWidth: 1,
+    gap: 4,
+  },
+  robotConnOnline: {
+    backgroundColor: '#DCFCE7',
+    borderColor: '#86EFAC',
+  },
+  robotConnOffline: {
+    backgroundColor: '#FEE2E2',
+    borderColor: '#FCA5A5',
+  },
+  robotConnText: {
+    fontSize: 10,
+    fontWeight: '800',
+  },
+  liveAlertBannerWrap: {
+    position: 'absolute',
+    top: 10,
+    left: 12,
+    right: 12,
+    zIndex: 9998,
+    elevation: 18,
+  },
+  liveAlertBanner: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 10,
+    backgroundColor: '#FFFFFF',
+    borderRadius: 16,
+    paddingHorizontal: 12,
+    paddingVertical: 10,
+    borderWidth: 1,
+    borderColor: '#FECACA',
+    borderLeftWidth: 4,
+    borderLeftColor: '#DC2626',
+    shadowColor: '#0F172A',
+    shadowOffset: { width: 0, height: 6 },
+    shadowOpacity: 0.16,
+    shadowRadius: 14,
+    elevation: 10,
+  },
+  liveAlertIconBox: {
+    width: 34,
+    height: 34,
+    borderRadius: 10,
+    backgroundColor: '#FEE2E2',
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  liveAlertTitle: { fontSize: 13, fontWeight: '900', color: '#0F172A' },
+  liveAlertMsg: { fontSize: 12, fontWeight: '600', color: '#475569', marginTop: 1 },
+  liveAlertClose: { padding: 4 },
   headerRightBadge: {
     flexDirection: 'row',
     alignItems: 'center',
@@ -2913,85 +3082,127 @@ const styles = StyleSheet.create({
     color: '#2563EB',
     fontWeight: '900',
   },
+  navBadge: {
+    position: 'absolute',
+    top: -4,
+    right: -10,
+    minWidth: 16,
+    height: 16,
+    borderRadius: 8,
+    backgroundColor: '#EF4444',
+    alignItems: 'center',
+    justifyContent: 'center',
+    paddingHorizontal: 3,
+    borderWidth: 1.5,
+    borderColor: '#FFFFFF',
+  },
+  navBadgeText: {
+    color: '#FFFFFF',
+    fontSize: 9,
+    fontWeight: '900',
+  },
 
   /* -------------------------------------------------------------
      AUTH SCREENS STYLES (LOGIN & REGISTER)
      ------------------------------------------------------------- */
   authScrollContainer: {
-    padding: 20,
-    paddingBottom: 40,
+    flexGrow: 1,
+    paddingHorizontal: 18,
+    paddingTop: 10,
+    paddingBottom: 24,
     justifyContent: 'center',
+  },
+  authTopBarRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    marginBottom: 12,
+  },
+  authServerPill: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 5,
+    backgroundColor: '#FFFFFF',
+    borderWidth: 1,
+    borderColor: '#E2E8F0',
+    paddingHorizontal: 10,
+    paddingVertical: 6,
+    borderRadius: 999,
+  },
+  authServerPillText: {
+    fontSize: 11,
+    fontWeight: '800',
+    color: '#475569',
   },
   authBrandHeader: {
+    flexDirection: 'row',
     alignItems: 'center',
-    marginTop: 8,
-    marginBottom: 20,
+    gap: 14,
+    marginBottom: 18,
+    paddingHorizontal: 4,
+  },
+  authBrandTextGroup: {
+    flex: 1,
   },
   robotAvatarContainer: {
-    width: 104,
-    height: 104,
+    width: 66,
+    height: 66,
     alignItems: 'center',
     justifyContent: 'center',
-    marginBottom: 10,
   },
   robotPulseWave: {
     position: 'absolute',
-    width: 96,
-    height: 96,
-    borderRadius: 36,
+    width: 62,
+    height: 62,
+    borderRadius: 22,
     backgroundColor: '#DBEAFE',
     borderWidth: 1.5,
     borderColor: '#93C5FD',
   },
   robotGlowBackdrop: {
     position: 'absolute',
-    width: 84,
-    height: 84,
-    borderRadius: 30,
+    width: 58,
+    height: 58,
+    borderRadius: 20,
     backgroundColor: '#EFF6FF',
   },
   authLogoBox: {
-    width: 74,
-    height: 74,
-    borderRadius: 24,
+    width: 54,
+    height: 54,
+    borderRadius: 18,
     backgroundColor: '#FFFFFF',
-    borderWidth: 2,
+    borderWidth: 1.5,
     borderColor: '#BFDBFE',
     justifyContent: 'center',
     alignItems: 'center',
     shadowColor: '#2563EB',
-    shadowOffset: { width: 0, height: 8 },
-    shadowOpacity: 0.25,
-    shadowRadius: 14,
-    elevation: 6,
+    shadowOffset: { width: 0, height: 6 },
+    shadowOpacity: 0.18,
+    shadowRadius: 10,
+    elevation: 4,
   },
   robotBeaconBadge: {
     position: 'absolute',
     top: -3,
     right: -3,
-    width: 16,
-    height: 16,
-    borderRadius: 8,
+    width: 14,
+    height: 14,
+    borderRadius: 7,
     backgroundColor: '#FFFFFF',
     alignItems: 'center',
     justifyContent: 'center',
-    shadowColor: '#22C55E',
-    shadowOffset: { width: 0, height: 2 },
-    shadowOpacity: 0.4,
-    shadowRadius: 4,
-    elevation: 3,
   },
   robotBeaconDot: {
-    width: 9,
-    height: 9,
-    borderRadius: 4.5,
+    width: 8,
+    height: 8,
+    borderRadius: 4,
     backgroundColor: '#22C55E',
   },
   authAppTitle: {
-    fontSize: 26,
+    fontSize: 22,
     fontWeight: '900',
     color: '#0F172A',
-    letterSpacing: -0.5,
+    letterSpacing: -0.4,
   },
   authSubtitleBadge: {
     flexDirection: 'row',
@@ -3005,25 +3216,32 @@ const styles = StyleSheet.create({
     marginTop: 6,
   },
   authAppSubtitle: {
-    fontSize: 9.5,
-    fontWeight: '800',
+    fontSize: 10,
+    fontWeight: '700',
     color: '#2563EB',
-    letterSpacing: 0.8,
+    letterSpacing: 0.3,
+    marginTop: 2,
   },
   loginCardHeader: {
-    marginBottom: 20,
+    marginBottom: 14,
+  },
+  loginCardSub: {
+    fontSize: 12,
+    color: '#64748B',
+    fontWeight: '500',
+    marginTop: 3,
   },
   authCard: {
     backgroundColor: '#FFFFFF',
-    borderRadius: 28,
-    padding: 22,
-    borderWidth: 1.5,
-    borderColor: '#F1F5F9',
-    shadowColor: '#0F172A',
+    borderRadius: 24,
+    padding: 18,
+    borderWidth: 1,
+    borderColor: '#DBEAFE',
+    shadowColor: '#2563EB',
     shadowOffset: { width: 0, height: 8 },
     shadowOpacity: 0.08,
-    shadowRadius: 20,
-    elevation: 5,
+    shadowRadius: 18,
+    elevation: 4,
   },
   authCardTitle: {
     fontSize: 20,
@@ -3247,23 +3465,6 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     marginBottom: 6,
     paddingHorizontal: 4,
-  },
-  authServerPill: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 6,
-    backgroundColor: '#EFF6FF',
-    paddingHorizontal: 10,
-    paddingVertical: 6,
-    borderRadius: 20,
-    borderWidth: 1,
-    borderColor: '#BFDBFE',
-    maxWidth: '52%',
-  },
-  authServerPillText: {
-    fontSize: 11,
-    fontWeight: '700',
-    color: '#1D4ED8',
   },
   authLangPill: {
     flexDirection: 'row',
@@ -3750,7 +3951,9 @@ const styles = StyleSheet.create({
 export default function App() {
   return (
     <SafeAreaProvider>
-      <MobileApp />
+      <ToastProvider bottomOffset={92}>
+        <MobileApp />
+      </ToastProvider>
     </SafeAreaProvider>
   );
 }
