@@ -5,6 +5,7 @@ import {
   Easing,
   FlatList,
   Image,
+  Modal,
   RefreshControl,
   ScrollView,
   StyleSheet,
@@ -15,14 +16,19 @@ import {
 import {
   ArrowLeft,
   Check,
+  CheckCheck,
   CircleAlert,
   Clock,
   Image as ImageIcon,
   Info,
   Radio,
+  RotateCcw,
   ShieldAlert,
+  SlidersHorizontal,
+  X,
 } from 'lucide-react-native';
 import { AlertItem, AlertMediaItem, alertApi } from '../../services/alertApi';
+import { formatDateTime } from '../../utils/dateTime';
 import { toast } from '../common/ToastHost';
 
 interface AlertsPanelProps {
@@ -30,33 +36,49 @@ interface AlertsPanelProps {
   lang?: 'vi' | 'en';
   onUnreadCountChange?: (count: number) => void;
   onDetailChange?: (isDetail: boolean) => void;
+  markAllSignal?: number;
+  focusAlert?: AlertItem | null;
+  onClearFocusAlert?: () => void;
 }
 
-type FilterKey = 'all' | 'unread' | 'CRITICAL' | 'WARNING';
+type ReadFilter = 'all' | 'unread' | 'read';
+type SeverityFilter = 'ALL' | 'CRITICAL' | 'WARNING' | 'INFO';
+type TypeFilter = 'ALL' | 'FIRE_DETECTED' | 'UNKNOWN_PERSON' | 'PATROL_NAVIGATION_NOT_READY';
 
 const PAGE_SIZE = 20;
-
-function formatBadgeCount(n: number): string {
-  return n > 99 ? '99+' : String(Math.max(0, n));
-}
 
 export const AlertsPanel: React.FC<AlertsPanelProps> = ({
   houseId,
   lang = 'vi',
   onUnreadCountChange,
   onDetailChange,
+  markAllSignal = 0,
+  focusAlert,
+  onClearFocusAlert,
 }) => {
   const vi = lang === 'vi';
   const [items, setItems] = useState<AlertItem[]>([]);
-  const [filter, setFilter] = useState<FilterKey>('all');
+
+  // Active smart filter state
+  const [readFilter, setReadFilter] = useState<ReadFilter>('all');
+  const [severityFilter, setSeverityFilter] = useState<SeverityFilter>('ALL');
+  const [typeFilter, setTypeFilter] = useState<TypeFilter>('ALL');
+
+  // Draft filter state inside Smart Filter modal
+  const [showFilterModal, setShowFilterModal] = useState(false);
+  const [draftRead, setDraftRead] = useState<ReadFilter>('all');
+  const [draftSeverity, setDraftSeverity] = useState<SeverityFilter>('ALL');
+  const [draftType, setDraftType] = useState<TypeFilter>('ALL');
+  const [markingAll, setMarkingAll] = useState(false);
+
   const [page, setPage] = useState(0);
   const [totalPages, setTotalPages] = useState(1);
-  const [totalElements, setTotalElements] = useState(0);
+  const [infiniteEnabled, setInfiniteEnabled] = useState(false);
   const [loading, setLoading] = useState(false);
   const [loadingMore, setLoadingMore] = useState(false);
   const [refreshing, setRefreshing] = useState(false);
 
-  // Dedicated detail screen state (replaces bottom-sheet Modal)
+  // Dedicated detail screen state
   const [selected, setSelected] = useState<AlertItem | null>(null);
   const [mediaList, setMediaList] = useState<AlertMediaItem[]>([]);
   const [mediaPreviews, setMediaPreviews] = useState<Record<number, string>>({});
@@ -99,7 +121,6 @@ export const AlertsPanel: React.FC<AlertsPanelProps> = ({
     async (targetPage: number, mode: 'initial' | 'refresh' | 'more') => {
       if (!houseId) {
         setItems([]);
-        setTotalElements(0);
         setTotalPages(1);
         onUnreadCountChange?.(0);
         return;
@@ -115,13 +136,13 @@ export const AlertsPanel: React.FC<AlertsPanelProps> = ({
           page: targetPage,
           size: PAGE_SIZE,
           sort: 'createdAt,desc',
-          ...(filter === 'unread' ? { unread: true } : {}),
-          ...(filter === 'CRITICAL' || filter === 'WARNING' ? { severity: filter } : {}),
+          ...(readFilter === 'unread' ? { unread: true } : readFilter === 'read' ? { unread: false } : {}),
+          ...(severityFilter !== 'ALL' ? { severity: severityFilter } : {}),
+          ...(typeFilter !== 'ALL' ? { type: typeFilter } : {}),
         });
 
         setPage(res.number ?? targetPage);
         setTotalPages(Math.max(1, res.totalPages ?? 1));
-        setTotalElements(res.totalElements ?? res.content.length);
 
         if (targetPage === 0) {
           setItems(res.content);
@@ -144,10 +165,11 @@ export const AlertsPanel: React.FC<AlertsPanelProps> = ({
         setLoadingMore(false);
       }
     },
-    [filter, houseId, onUnreadCountChange, syncUnreadTotal, vi]
+    [houseId, onUnreadCountChange, readFilter, severityFilter, syncUnreadTotal, typeFilter, vi]
   );
 
   useEffect(() => {
+    setInfiniteEnabled(false);
     void fetchPage(0, 'initial');
   }, [fetchPage]);
 
@@ -157,11 +179,25 @@ export const AlertsPanel: React.FC<AlertsPanelProps> = ({
     void fetchPage(page + 1, 'more');
   };
 
+  // Auto-mark as read when opening an alert detail screen
   const openDetail = async (item: AlertItem) => {
-    setSelected(item);
+    const optimisticReadAt = item.readAt || new Date().toISOString();
+    const initialSelected = item.readAt ? item : { ...item, readAt: optimisticReadAt };
+    setSelected(initialSelected);
     setMediaList([]);
     setMediaPreviews({});
     setMediaLoading(true);
+
+    if (!item.readAt) {
+      setItems((old) =>
+        old.map((x) => (x.id === item.id ? { ...x, readAt: optimisticReadAt } : x))
+      );
+      void alertApi
+        .markAlertRead(item.id)
+        .then(() => syncUnreadTotal())
+        .catch(() => {});
+    }
+
     detailSlide.setValue(18);
     detailFade.setValue(0);
     Animated.parallel([
@@ -180,14 +216,23 @@ export const AlertsPanel: React.FC<AlertsPanelProps> = ({
     ]).start();
 
     try {
-      const [freshAlert, list] = await Promise.all([
-        alertApi.getAlert(item.id).catch(() => item),
-        alertApi.getAlertMedia(item.id),
-      ]);
-      setSelected(freshAlert);
-      setMediaList(list);
+      const freshAlert = await alertApi.getAlert(item.id).catch(() => initialSelected);
+      const mergedAlert = { ...freshAlert, readAt: freshAlert.readAt || optimisticReadAt };
+      setSelected(mergedAlert);
 
-      const imageItems = list.filter(
+      const evidenceItems: AlertMediaItem[] = Array.isArray(mergedAlert.evidence) && mergedAlert.evidence.length > 0
+        ? mergedAlert.evidence.map((e) => ({
+            id: e.mediaId,
+            mediaType: e.mediaType,
+            mimeType: e.contentType,
+            fileSize: e.fileSizeBytes,
+            uploadStatus: e.uploadStatus,
+          }))
+        : await alertApi.getAlertMedia(item.id);
+
+      setMediaList(evidenceItems);
+
+      const imageItems = evidenceItems.filter(
         (m) => m.mediaType === 'IMAGE' || (m.mimeType || '').startsWith('image/')
       );
       if (imageItems.length > 0) {
@@ -204,6 +249,13 @@ export const AlertsPanel: React.FC<AlertsPanelProps> = ({
       setMediaLoading(false);
     }
   };
+
+  useEffect(() => {
+    if (focusAlert) {
+      void openDetail(focusAlert);
+      onClearFocusAlert?.();
+    }
+  }, [focusAlert, onClearFocusAlert]);
 
   const toggleRead = async (item: AlertItem) => {
     try {
@@ -234,6 +286,52 @@ export const AlertsPanel: React.FC<AlertsPanelProps> = ({
       );
     }
   };
+
+  const handleMarkAllRead = useCallback(async () => {
+    if (!houseId || markingAll) return;
+    setMarkingAll(true);
+    try {
+      const marked = await alertApi.markAllAlertsRead(houseId);
+      const nowIso = new Date().toISOString();
+      setItems((old) => old.map((x) => (x.readAt ? x : { ...x, readAt: nowIso })));
+      onUnreadCountChange?.(0);
+      setShowFilterModal(false);
+      toast.success(
+        vi
+          ? marked > 0
+            ? `Đã đánh dấu ${marked} thông báo là đã đọc.`
+            : 'Tất cả thông báo đã được đọc.'
+          : marked > 0
+          ? `Marked ${marked} alerts as read.`
+          : 'All alerts are already read.',
+        vi ? 'Thành công' : 'Success'
+      );
+    } catch (err: any) {
+      toast.error(
+        err?.message || (vi ? 'Không thể đánh dấu tất cả đã đọc.' : 'Failed to mark all as read.'),
+        vi ? 'Lỗi' : 'Error'
+      );
+    } finally {
+      setMarkingAll(false);
+    }
+  }, [houseId, markingAll, onUnreadCountChange, vi]);
+
+  const lastSignalRef = useRef(markAllSignal);
+  useEffect(() => {
+    if (markAllSignal > 0 && markAllSignal !== lastSignalRef.current) {
+      lastSignalRef.current = markAllSignal;
+      void handleMarkAllRead();
+    }
+  }, [markAllSignal, handleMarkAllRead]);
+
+  const openFilterModal = () => {
+    setDraftRead(readFilter);
+    setDraftSeverity(severityFilter);
+    setDraftType(typeFilter);
+    setShowFilterModal(true);
+  };
+
+  const hasActiveFilter = readFilter !== 'all' || severityFilter !== 'ALL' || typeFilter !== 'ALL';
 
   const severityMeta = (sev: string) => {
     const s = (sev || '').toUpperCase();
@@ -293,7 +391,7 @@ export const AlertsPanel: React.FC<AlertsPanelProps> = ({
               <View style={{ flex: 1 }}>
                 <Text style={styles.detailTitle}>{selected.title}</Text>
                 <Text style={styles.detailId}>
-                  #{selected.id} · {selected.readAt ? (vi ? 'Đã đọc' : 'Read') : vi ? 'Chưa đọc' : 'Unread'}
+                  {selected.readAt ? (vi ? 'Đã đọc' : 'Read') : vi ? 'Chưa đọc' : 'Unread'}
                 </Text>
               </View>
             </View>
@@ -304,12 +402,14 @@ export const AlertsPanel: React.FC<AlertsPanelProps> = ({
               <View style={styles.metaChip}>
                 <Clock size={13} color="#64748B" />
                 <Text style={styles.metaChipText}>
-                  {new Date(selected.createdAt).toLocaleString(vi ? 'vi-VN' : 'en-GB')}
+                  {formatDateTime(selected.createdAt, vi)}
                 </Text>
               </View>
               <View style={styles.metaChip}>
                 <Radio size={13} color="#64748B" />
-                <Text style={styles.metaChipText}>{selected.source || 'SYSTEM'}</Text>
+                <Text style={styles.metaChipText}>
+                  {selected.source === 'ROBOT' ? 'Robot' : selected.source || (vi ? 'Hệ thống' : 'System')}
+                </Text>
               </View>
             </View>
           </View>
@@ -345,28 +445,6 @@ export const AlertsPanel: React.FC<AlertsPanelProps> = ({
               </Text>
             )}
           </View>
-
-          <TouchableOpacity
-            style={[styles.detailActionBtn, selected.readAt && styles.detailActionBtnSecondary]}
-            onPress={() => void toggleRead(selected)}
-            activeOpacity={0.85}
-          >
-            <Check size={16} color={selected.readAt ? '#1D4ED8' : '#FFFFFF'} />
-            <Text
-              style={[
-                styles.detailActionText,
-                selected.readAt && { color: '#1D4ED8' },
-              ]}
-            >
-              {selected.readAt
-                ? vi
-                  ? 'Đánh dấu chưa đọc'
-                  : 'Mark as Unread'
-                : vi
-                ? 'Đánh dấu đã đọc'
-                : 'Mark as Read'}
-            </Text>
-          </TouchableOpacity>
         </ScrollView>
       </Animated.View>
     );
@@ -374,36 +452,6 @@ export const AlertsPanel: React.FC<AlertsPanelProps> = ({
 
   return (
     <View style={styles.container}>
-      {/* Filter Pills + 99+ Count Badge (No Title Row / No Bell Icon) */}
-      <View style={styles.filterBar}>
-        <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={styles.filterRow}>
-          {(
-            [
-              { id: 'all', label: vi ? 'Tất cả' : 'All' },
-              { id: 'unread', label: vi ? 'Chưa đọc' : 'Unread' },
-              { id: 'CRITICAL', label: vi ? 'Nguy cấp' : 'Critical' },
-              { id: 'WARNING', label: vi ? 'Cảnh báo' : 'Warning' },
-            ] as const
-          ).map((f) => (
-            <TouchableOpacity
-              key={f.id}
-              onPress={() => setFilter(f.id)}
-              style={[styles.filterPill, filter === f.id && styles.filterPillActive]}
-            >
-              <Text style={[styles.filterText, filter === f.id && styles.filterTextActive]}>
-                {f.label}
-              </Text>
-            </TouchableOpacity>
-          ))}
-        </ScrollView>
-
-        {houseId && (
-          <View style={styles.countBadge}>
-            <Text style={styles.countBadgeText}>{formatBadgeCount(totalElements)}</Text>
-          </View>
-        )}
-      </View>
-
       {loading && items.length === 0 ? (
         <ActivityIndicator style={{ marginTop: 48 }} color="#2563EB" />
       ) : (
@@ -414,11 +462,16 @@ export const AlertsPanel: React.FC<AlertsPanelProps> = ({
           refreshControl={
             <RefreshControl
               refreshing={refreshing}
-              onRefresh={() => void fetchPage(0, 'refresh')}
+              onRefresh={() => {
+                setInfiniteEnabled(false);
+                void fetchPage(0, 'refresh');
+              }}
               tintColor="#2563EB"
             />
           }
-          onEndReached={loadMore}
+          onEndReached={() => {
+            if (infiniteEnabled) loadMore();
+          }}
           onEndReachedThreshold={0.35}
           ListEmptyComponent={
             <View style={styles.empty}>
@@ -429,8 +482,8 @@ export const AlertsPanel: React.FC<AlertsPanelProps> = ({
                     ? 'Chưa chọn nhà.'
                     : 'No house selected.'
                   : vi
-                  ? 'Chưa có cảnh báo nào.'
-                  : 'No alerts found.'}
+                  ? 'Không có thông báo phù hợp.'
+                  : 'No matching alerts found.'}
               </Text>
             </View>
           }
@@ -439,17 +492,23 @@ export const AlertsPanel: React.FC<AlertsPanelProps> = ({
               <View style={styles.footerLoader}>
                 {loadingMore ? (
                   <ActivityIndicator size="small" color="#2563EB" />
-                ) : page + 1 < totalPages ? (
-                  <TouchableOpacity onPress={loadMore} style={styles.loadMoreBtn}>
+                ) : page + 1 < totalPages && !infiniteEnabled ? (
+                  <TouchableOpacity
+                    onPress={() => {
+                      setInfiniteEnabled(true);
+                      loadMore();
+                    }}
+                    style={styles.loadMoreBtn}
+                  >
                     <Text style={styles.loadMoreText}>
-                      {vi ? 'Tải thêm 20 thông báo' : 'Load 20 more alerts'}
+                      {vi ? 'Xem thêm cảnh báo trước đó' : 'Load earlier alerts'}
                     </Text>
                   </TouchableOpacity>
-                ) : (
+                ) : page + 1 >= totalPages ? (
                   <Text style={styles.endText}>
                     {vi ? `Đã hiển thị ${items.length} thông báo` : `Showing ${items.length} alerts`}
                   </Text>
-                )}
+                ) : null}
               </View>
             ) : undefined
           }
@@ -482,61 +541,204 @@ export const AlertsPanel: React.FC<AlertsPanelProps> = ({
                     {item.message}
                   </Text>
                   <Text style={styles.meta}>
-                    {new Date(item.createdAt).toLocaleString(vi ? 'vi-VN' : 'en-GB')} · {item.source}
+                    {formatDateTime(item.createdAt, vi)} · {item.source === 'ROBOT' ? 'Robot' : item.source}
                   </Text>
                 </View>
-                {!item.readAt && (
-                  <TouchableOpacity
-                    onPress={(e) => {
-                      e.stopPropagation();
-                      void toggleRead(item);
-                    }}
-                    style={styles.checkBtn}
-                  >
-                    <Check size={16} color="#2563EB" />
-                  </TouchableOpacity>
-                )}
               </TouchableOpacity>
             );
           }}
         />
       )}
+
+      {/* Semi-transparent Floating Smart Filter Button (Alerts-only, above Bottom Nav) */}
+      <TouchableOpacity
+        accessibilityLabel={vi ? 'Bộ lọc thông minh' : 'Smart Filter'}
+        style={styles.floatingFilterBtn}
+        activeOpacity={0.85}
+        onPress={openFilterModal}
+      >
+        <SlidersHorizontal size={20} color="#FFFFFF" />
+        {hasActiveFilter && <View style={styles.floatingFilterDot} />}
+      </TouchableOpacity>
+
+      {/* Smart Filter & Mark-All-Read Modal */}
+      <Modal
+        visible={showFilterModal}
+        transparent
+        animationType="slide"
+        onRequestClose={() => setShowFilterModal(false)}
+      >
+        <View style={styles.modalBackdrop}>
+          <View style={styles.modalCard}>
+            <View style={styles.modalHeader}>
+              <View style={styles.modalTitleGroup}>
+                <View style={styles.modalIconBox}>
+                  <SlidersHorizontal size={17} color="#2563EB" />
+                </View>
+                <Text style={styles.modalTitle}>
+                  {vi ? 'Bộ lọc thông minh' : 'Smart Filter'}
+                </Text>
+              </View>
+              <TouchableOpacity
+                onPress={() => setShowFilterModal(false)}
+                style={styles.closeBtn}
+              >
+                <X size={18} color="#475569" />
+              </TouchableOpacity>
+            </View>
+
+            <ScrollView style={{ maxHeight: 390 }} contentContainerStyle={{ gap: 14 }}>
+              {/* Read Status */}
+              <View style={styles.filterGroup}>
+                <Text style={styles.filterGroupLabel}>
+                  {vi ? 'TRẠNG THÁI ĐỌC' : 'READ STATUS'}
+                </Text>
+                <View style={styles.chipWrap}>
+                  {(
+                    [
+                      { id: 'all', label: vi ? 'Tất cả' : 'All' },
+                      { id: 'unread', label: vi ? 'Chưa đọc' : 'Unread' },
+                      { id: 'read', label: vi ? 'Đã đọc' : 'Read' },
+                    ] as const
+                  ).map((opt) => (
+                    <TouchableOpacity
+                      key={opt.id}
+                      onPress={() => setDraftRead(opt.id)}
+                      style={[styles.optionChip, draftRead === opt.id && styles.optionChipActive]}
+                    >
+                      <Text
+                        style={[
+                          styles.optionChipText,
+                          draftRead === opt.id && styles.optionChipTextActive,
+                        ]}
+                      >
+                        {opt.label}
+                      </Text>
+                    </TouchableOpacity>
+                  ))}
+                </View>
+              </View>
+
+              {/* Severity */}
+              <View style={styles.filterGroup}>
+                <Text style={styles.filterGroupLabel}>
+                  {vi ? 'MỨC ĐỘ CẢNH BÁO' : 'SEVERITY'}
+                </Text>
+                <View style={styles.chipWrap}>
+                  {(
+                    [
+                      { id: 'ALL', label: vi ? 'Tất cả' : 'All' },
+                      { id: 'CRITICAL', label: vi ? 'Nguy cấp' : 'Critical' },
+                      { id: 'WARNING', label: vi ? 'Cảnh báo' : 'Warning' },
+                      { id: 'INFO', label: vi ? 'Thông tin' : 'Info' },
+                    ] as const
+                  ).map((opt) => (
+                    <TouchableOpacity
+                      key={opt.id}
+                      onPress={() => setDraftSeverity(opt.id)}
+                      style={[
+                        styles.optionChip,
+                        draftSeverity === opt.id && styles.optionChipActive,
+                      ]}
+                    >
+                      <Text
+                        style={[
+                          styles.optionChipText,
+                          draftSeverity === opt.id && styles.optionChipTextActive,
+                        ]}
+                      >
+                        {opt.label}
+                      </Text>
+                    </TouchableOpacity>
+                  ))}
+                </View>
+              </View>
+
+              {/* Alert Type */}
+              <View style={styles.filterGroup}>
+                <Text style={styles.filterGroupLabel}>
+                  {vi ? 'LOẠI SỰ CỐ' : 'ALERT TYPE'}
+                </Text>
+                <View style={styles.chipWrap}>
+                  {(
+                    [
+                      { id: 'ALL', label: vi ? 'Tất cả' : 'All' },
+                      { id: 'FIRE_DETECTED', label: vi ? 'Cháy & Khói' : 'Fire & Smoke' },
+                      { id: 'UNKNOWN_PERSON', label: vi ? 'Người lạ' : 'Stranger' },
+                      { id: 'PATROL_NAVIGATION_NOT_READY', label: vi ? 'Vật cản' : 'Obstacle' },
+                    ] as const
+                  ).map((opt) => (
+                    <TouchableOpacity
+                      key={opt.id}
+                      onPress={() => setDraftType(opt.id)}
+                      style={[styles.optionChip, draftType === opt.id && styles.optionChipActive]}
+                    >
+                      <Text
+                        style={[
+                          styles.optionChipText,
+                          draftType === opt.id && styles.optionChipTextActive,
+                        ]}
+                      >
+                        {opt.label}
+                      </Text>
+                    </TouchableOpacity>
+                  ))}
+                </View>
+              </View>
+
+              {/* Mark All As Read Action */}
+              <TouchableOpacity
+                style={[styles.markAllBtn, markingAll && { opacity: 0.6 }]}
+                disabled={markingAll || !houseId}
+                onPress={() => void handleMarkAllRead()}
+                activeOpacity={0.85}
+              >
+                {markingAll ? (
+                  <ActivityIndicator size="small" color="#1D4ED8" />
+                ) : (
+                  <CheckCheck size={17} color="#1D4ED8" />
+                )}
+                <Text style={styles.markAllText}>
+                  {vi ? 'Đánh dấu tất cả đã đọc' : 'Mark All as Read'}
+                </Text>
+              </TouchableOpacity>
+            </ScrollView>
+
+            <View style={styles.modalFooter}>
+              <TouchableOpacity
+                style={styles.resetBtn}
+                onPress={() => {
+                  setDraftRead('all');
+                  setDraftSeverity('ALL');
+                  setDraftType('ALL');
+                }}
+              >
+                <RotateCcw size={15} color="#475569" />
+                <Text style={styles.resetBtnText}>{vi ? 'Đặt lại' : 'Reset'}</Text>
+              </TouchableOpacity>
+
+              <TouchableOpacity
+                style={styles.applyBtn}
+                onPress={() => {
+                  setReadFilter(draftRead);
+                  setSeverityFilter(draftSeverity);
+                  setTypeFilter(draftType);
+                  setShowFilterModal(false);
+                }}
+              >
+                <Text style={styles.applyBtnText}>{vi ? 'Áp dụng' : 'Apply'}</Text>
+              </TouchableOpacity>
+            </View>
+          </View>
+        </View>
+      </Modal>
     </View>
   );
 };
 
 const styles = StyleSheet.create({
   container: { flex: 1, backgroundColor: '#F8FAFC' },
-  filterBar: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    paddingHorizontal: 16,
-    paddingTop: 12,
-    paddingBottom: 8,
-    gap: 8,
-  },
-  filterRow: { gap: 8, paddingRight: 4 },
-  filterPill: {
-    paddingHorizontal: 14,
-    paddingVertical: 7,
-    borderRadius: 999,
-    backgroundColor: '#FFFFFF',
-    borderWidth: 1,
-    borderColor: '#E2E8F0',
-  },
-  filterPillActive: { backgroundColor: '#2563EB', borderColor: '#2563EB' },
-  filterText: { fontSize: 12, fontWeight: '700', color: '#475569' },
-  filterTextActive: { color: '#FFFFFF' },
-  countBadge: {
-    backgroundColor: '#EFF6FF',
-    borderWidth: 1,
-    borderColor: '#BFDBFE',
-    paddingHorizontal: 10,
-    paddingVertical: 5,
-    borderRadius: 999,
-  },
-  countBadgeText: { fontSize: 11, fontWeight: '900', color: '#1D4ED8' },
-  listContent: { padding: 16, paddingTop: 6, paddingBottom: 30 },
+  listContent: { padding: 16, paddingBottom: 88 },
   item: {
     flexDirection: 'row',
     alignItems: 'flex-start',
@@ -569,6 +771,111 @@ const styles = StyleSheet.create({
   },
   loadMoreText: { fontSize: 12, fontWeight: '800', color: '#1D4ED8' },
   endText: { fontSize: 11, color: '#94A3B8', fontWeight: '600' },
+
+  // Semi-transparent Floating Smart Filter Button
+  floatingFilterBtn: {
+    position: 'absolute',
+    right: 16,
+    bottom: 18,
+    width: 48,
+    height: 48,
+    borderRadius: 24,
+    backgroundColor: 'rgba(37, 99, 235, 0.78)',
+    borderWidth: 1,
+    borderColor: 'rgba(255, 255, 255, 0.45)',
+    alignItems: 'center',
+    justifyContent: 'center',
+    shadowColor: '#1E3A8A',
+    shadowOffset: { width: 0, height: 4 },
+    shadowOpacity: 0.22,
+    shadowRadius: 10,
+    elevation: 6,
+  },
+  floatingFilterDot: {
+    position: 'absolute',
+    top: 9,
+    right: 9,
+    width: 8,
+    height: 8,
+    borderRadius: 4,
+    backgroundColor: '#FACC15',
+    borderWidth: 1.5,
+    borderColor: '#FFFFFF',
+  },
+
+  // Smart Filter Modal
+  modalBackdrop: {
+    flex: 1,
+    backgroundColor: 'rgba(15, 23, 42, 0.48)',
+    justifyContent: 'flex-end',
+  },
+  modalCard: {
+    backgroundColor: '#FFFFFF',
+    borderTopLeftRadius: 24,
+    borderTopRightRadius: 24,
+    padding: 20,
+    gap: 14,
+  },
+  modalHeader: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between' },
+  modalTitleGroup: { flexDirection: 'row', alignItems: 'center', gap: 10 },
+  modalIconBox: {
+    width: 34,
+    height: 34,
+    borderRadius: 11,
+    backgroundColor: '#EFF6FF',
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  modalTitle: { fontSize: 16, fontWeight: '900', color: '#0F172A' },
+  closeBtn: { padding: 6, borderRadius: 10, backgroundColor: '#F1F5F9' },
+  filterGroup: { gap: 8 },
+  filterGroupLabel: { fontSize: 11, fontWeight: '900', color: '#64748B', letterSpacing: 0.6 },
+  chipWrap: { flexDirection: 'row', flexWrap: 'wrap', gap: 8 },
+  optionChip: {
+    paddingHorizontal: 13,
+    paddingVertical: 8,
+    borderRadius: 999,
+    backgroundColor: '#F8FAFC',
+    borderWidth: 1,
+    borderColor: '#E2E8F0',
+  },
+  optionChipActive: { backgroundColor: '#2563EB', borderColor: '#2563EB' },
+  optionChipText: { fontSize: 12, fontWeight: '700', color: '#475569' },
+  optionChipTextActive: { color: '#FFFFFF' },
+  markAllBtn: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'center',
+    gap: 8,
+    backgroundColor: '#EFF6FF',
+    borderWidth: 1,
+    borderColor: '#BFDBFE',
+    borderRadius: 14,
+    paddingVertical: 12,
+    marginTop: 4,
+  },
+  markAllText: { fontSize: 13, fontWeight: '800', color: '#1D4ED8' },
+  modalFooter: { flexDirection: 'row', gap: 10, marginTop: 2 },
+  resetBtn: {
+    flex: 1,
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'center',
+    gap: 6,
+    backgroundColor: '#F1F5F9',
+    borderRadius: 14,
+    paddingVertical: 13,
+  },
+  resetBtnText: { fontSize: 13, fontWeight: '800', color: '#475569' },
+  applyBtn: {
+    flex: 2,
+    alignItems: 'center',
+    justifyContent: 'center',
+    backgroundColor: '#2563EB',
+    borderRadius: 14,
+    paddingVertical: 13,
+  },
+  applyBtnText: { fontSize: 14, fontWeight: '900', color: '#FFFFFF' },
 
   // Dedicated Alert Detail Screen
   detailHeader: {

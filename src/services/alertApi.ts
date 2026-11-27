@@ -1,5 +1,16 @@
 import { authApi } from './authApi';
 
+export interface AlertEvidence {
+  mediaId: number;
+  mediaType: 'IMAGE' | 'VIDEO' | string;
+  evidenceRole?: string | null;
+  contentType?: string | null;
+  fileSizeBytes?: number | null;
+  thumbnailUrl?: string | null;
+  contentUrl?: string | null;
+  uploadStatus?: string | null;
+}
+
 export interface AlertItem {
   id: number;
   type: string;
@@ -10,6 +21,7 @@ export interface AlertItem {
   status: string;
   createdAt: string;
   readAt: string | null;
+  evidence?: AlertEvidence[];
 }
 
 export interface AlertPage {
@@ -42,7 +54,9 @@ async function read<T>(path: string, init?: RequestInit): Promise<T> {
   const res = await authApi.authFetch(path, init);
   const json = await res.json().catch(() => null);
   if (!res.ok) throw new Error(json?.message || 'Không thể tải cảnh báo.');
-  return json?.data as T;
+  return (json && typeof json === 'object' && 'data' in json && json.data !== undefined
+    ? json.data
+    : json) as T;
 }
 
 export interface AlertMediaItem {
@@ -80,6 +94,28 @@ export const alertApi = {
   getAlert(id: number) { return read<AlertItem>(`/api/alerts/${id}`); },
   markAlertRead(id: number) { return read<AlertItem>(`/api/alerts/${id}/read`, { method: 'PUT' }); },
   markAlertUnread(id: number) { return read<AlertItem>(`/api/alerts/${id}/read`, { method: 'DELETE' }); },
+  async markAllAlertsRead(houseId?: number): Promise<number> {
+    const qs = typeof houseId === 'number' ? `?houseId=${houseId}` : '';
+    const res = await authApi.authFetch(`/api/alerts/read-all${qs}`, { method: 'PUT' });
+    if (res.ok) {
+      const json = await res.json().catch(() => null);
+      return Number(json?.markedCount ?? json?.data?.markedCount ?? 0);
+    }
+    if (res.status !== 404 && res.status !== 405) {
+      const json = await res.json().catch(() => null);
+      throw new Error(json?.message || 'Không thể đánh dấu tất cả đã đọc.');
+    }
+    // Fallback when deployed BE does not yet expose PUT /api/alerts/read-all
+    let totalMarked = 0;
+    for (let guard = 0; guard < 10; guard++) {
+      const page = await alertApi.listAlerts({ houseId, unread: true, page: 0, size: 50 });
+      if (!page.content.length) break;
+      await Promise.all(page.content.map((a) => alertApi.markAlertRead(a.id)));
+      totalMarked += page.content.length;
+      if (page.content.length < 50) break;
+    }
+    return totalMarked;
+  },
   async getAlertMedia(alertId: number): Promise<AlertMediaItem[]> {
     const res = await authApi.authFetch(`/api/media/alert/${alertId}`, { method: 'GET' });
     const json = await res.json().catch(() => null);

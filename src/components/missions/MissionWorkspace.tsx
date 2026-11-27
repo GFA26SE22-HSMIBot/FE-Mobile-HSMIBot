@@ -2,6 +2,7 @@ import React, { useEffect, useRef, useState } from 'react';
 import {
   ActivityIndicator,
   AppState,
+  FlatList,
   Image,
   Linking,
   Modal,
@@ -14,7 +15,17 @@ import {
   View,
 } from 'react-native';
 import * as Crypto from 'expo-crypto';
-import { ArrowLeft, ChevronRight, Play, Plus, Route, Square, X } from 'lucide-react-native';
+import {
+  ArrowLeft,
+  ChevronRight,
+  Play,
+  Plus,
+  RotateCcw,
+  Route,
+  SlidersHorizontal,
+  Square,
+  X,
+} from 'lucide-react-native';
 import type { HouseDetail } from '../../services/houseApi';
 import { runtimeApi } from '../../services/runtimeApi';
 import {
@@ -34,6 +45,7 @@ import {
   Workflow,
 } from '../../services/runtimeClient';
 import { copy } from './missionCopy';
+import { formatDateTime } from '../../utils/dateTime';
 import { toast } from '../common/ToastHost';
 
 type Tab = 'workflows' | 'missions';
@@ -74,6 +86,7 @@ const MISSION_STATUS_LABELS: Record<string, { vi: string; en: string; bg: string
 const CONFIG_KEY_LABELS: Record<string, { vi: string; en: string }> = {
   endpointKey: { vi: 'Điểm đến', en: 'Destination' },
   endpointName: { vi: 'Điểm đến', en: 'Destination' },
+  dockEndpointKey: { vi: 'Trạm sạc', en: 'Charging dock' },
   zoneKey: { vi: 'Khu vực', en: 'Zone' },
   zoneName: { vi: 'Khu vực', en: 'Zone' },
   timeoutSeconds: { vi: 'Thời gian tối đa', en: 'Timeout' },
@@ -191,8 +204,14 @@ function HouseWorkspace({
   const [robotId, setRobotId] = useState(0);
   const [name, setName] = useState('');
 
-  const [missions, setMissions] = useState<Page<Mission>>();
+  const [missionItems, setMissionItems] = useState<Mission[]>([]);
   const [page, setPage] = useState(0);
+  const [missionTotalPages, setMissionTotalPages] = useState(1);
+  const [missionInfiniteEnabled, setMissionInfiniteEnabled] = useState(false);
+  const [missionLoadingMore, setMissionLoadingMore] = useState(false);
+  const [missionStatusFilter, setMissionStatusFilter] = useState<string>('ALL');
+  const [draftMissionStatus, setDraftMissionStatus] = useState<string>('ALL');
+  const [showMissionFilterModal, setShowMissionFilterModal] = useState(false);
   const [execution, setExecution] = useState<Execution | null>(null);
   const [route, setRoute] = useState<RouteView | null>(null);
   const [preview, setPreview] = useState<RoutePreview | null>(null);
@@ -231,6 +250,10 @@ function HouseWorkspace({
     setName('');
     setMissionId(0);
     setPage(0);
+    setMissionItems([]);
+    setMissionTotalPages(1);
+    setMissionInfiniteEnabled(false);
+    setMissionStatusFilter('ALL');
     setWorkflowPage(0);
     setError('');
     setReadError('');
@@ -255,13 +278,17 @@ function HouseWorkspace({
 
   useEffect(() => {
     const controller = new AbortController();
-    if (!refreshing) setLoading(true);
+    if (!refreshing && page === 0) setLoading(true);
+    if (page > 0) setMissionLoadingMore(true);
     setReadError('');
     Promise.allSettled([
       runtimeApi.stepTypes(controller.signal),
       runtimeApi.robots(houseId, controller.signal),
       runtimeApi.workflows(houseId, workflowPage, controller.signal),
-      runtimeApi.missions(houseId, page, controller.signal),
+      runtimeApi.missions(houseId, page, controller.signal, {
+        size: 10,
+        status: missionStatusFilter,
+      }),
     ]).then(([cat, r, w, m]) => {
       if (controller.signal.aborted) return;
       if (cat.status === 'fulfilled') setCatalog(cat.value);
@@ -275,7 +302,17 @@ function HouseWorkspace({
           w.value.content.some((x) => x.workflowId === id) ? id : w.value.content[0]?.workflowId || 0
         );
       }
-      if (m.status === 'fulfilled') setMissions(m.value);
+      if (m.status === 'fulfilled') {
+        setMissionTotalPages(Math.max(1, m.value.totalPages ?? 1));
+        if (page === 0) {
+          setMissionItems(m.value.content);
+        } else {
+          setMissionItems((prev) => {
+            const seen = new Set(prev.map((x) => x.id));
+            return [...prev, ...m.value.content.filter((x) => !seen.has(x.id))];
+          });
+        }
+      }
       setReadError(
         [cat, r, w, m]
           .filter((x) => x.status === 'rejected')
@@ -284,9 +321,10 @@ function HouseWorkspace({
       );
       setLoading(false);
       setRefreshing(false);
+      setMissionLoadingMore(false);
     });
     return () => controller.abort();
-  }, [houseId, page, workflowPage, reload, c.unchanged]);
+  }, [houseId, page, workflowPage, missionStatusFilter, reload, c.unchanged]);
 
   // Fetch Workflow Detail when viewing a dedicated Workflow Detail screen
   useEffect(() => {
@@ -520,7 +558,7 @@ function HouseWorkspace({
   const routeList = (plan: RoutePlan, progress?: RouteView['progress']) => (
     <>
       <Text style={styles.message}>
-        {plan.mapName} · v{plan.planVersion} · {c.routeMapHint}
+        {plan.mapName} · {c.routeMapHint}
       </Text>
       {routeRows(plan, progress).map((row) => (
         <View key={row.workflowStepId} style={styles.step}>
@@ -823,7 +861,7 @@ function HouseWorkspace({
               <View style={styles.card}>
                 <Text style={styles.detailMainTitle}>{mission.name}</Text>
                 <Text style={styles.stepSub}>
-                  {new Date(mission.createdAt).toLocaleString(vi ? 'vi-VN' : 'en-GB')}
+                  {formatDateTime(mission.createdAt, vi)}
                 </Text>
 
                 {mission.status === 'CANCEL_REQUESTED' && (
@@ -939,7 +977,220 @@ function HouseWorkspace({
     );
   }
 
+  const loadMoreMissions = () => {
+    if (loading || missionLoadingMore || refreshing) return;
+    if (page + 1 >= missionTotalPages) return;
+    setPage((p) => p + 1);
+  };
+
+  const renderMissionFilterModal = () => (
+    <Modal
+      visible={showMissionFilterModal}
+      transparent
+      animationType="slide"
+      onRequestClose={() => setShowMissionFilterModal(false)}
+    >
+      <View style={styles.modalOverlay}>
+        <View style={styles.modalCard}>
+          <View style={styles.modalHeader}>
+            <Text style={styles.modalTitle}>
+              {vi ? 'Bộ lọc thông minh' : 'Smart Filter'}
+            </Text>
+            <TouchableOpacity
+              onPress={() => setShowMissionFilterModal(false)}
+              style={styles.modalCloseBtn}
+            >
+              <X size={18} color="#475569" />
+            </TouchableOpacity>
+          </View>
+
+          <Text style={styles.heading}>
+            {vi ? 'TRẠNG THÁI NHIỆM VỤ' : 'MISSION STATUS'}
+          </Text>
+          <View style={styles.tabs}>
+            {(
+              [
+                { id: 'ALL', label: vi ? 'Tất cả' : 'All' },
+                { id: 'QUEUED', label: vi ? 'Đang chờ' : 'Queued' },
+                { id: 'RUNNING', label: vi ? 'Đang chạy' : 'Running' },
+                { id: 'COMPLETED', label: vi ? 'Hoàn thành' : 'Completed' },
+                { id: 'FAILED', label: vi ? 'Thất bại' : 'Failed' },
+                { id: 'CANCELLED', label: vi ? 'Đã hủy' : 'Cancelled' },
+              ] as const
+            ).map((opt) => {
+              const active = draftMissionStatus === opt.id;
+              return (
+                <TouchableOpacity
+                  key={opt.id}
+                  onPress={() => setDraftMissionStatus(opt.id)}
+                  style={[styles.filterChip, active && styles.filterChipActive]}
+                >
+                  <Text style={[styles.filterChipText, active && styles.filterChipTextActive]}>
+                    {opt.label}
+                  </Text>
+                </TouchableOpacity>
+              );
+            })}
+          </View>
+
+          <View style={styles.row}>
+            <TouchableOpacity
+              style={styles.resetFilterBtn}
+              onPress={() => setDraftMissionStatus('ALL')}
+            >
+              <RotateCcw size={15} color="#475569" />
+              <Text style={styles.resetFilterText}>{vi ? 'Đặt lại' : 'Reset'}</Text>
+            </TouchableOpacity>
+            <TouchableOpacity
+              style={styles.applyFilterBtn}
+              onPress={() => {
+                setMissionInfiniteEnabled(false);
+                setPage(0);
+                setMissionStatusFilter(draftMissionStatus);
+                setShowMissionFilterModal(false);
+              }}
+            >
+              <Text style={styles.primaryModalBtnText}>{vi ? 'Áp dụng' : 'Apply'}</Text>
+            </TouchableOpacity>
+          </View>
+        </View>
+      </View>
+    </Modal>
+  );
+
   // 3. Clean List View (Workflows & Missions sub-tabs only)
+  if (tab === 'missions') {
+    return (
+      <View style={styles.container}>
+        <FlatList
+          data={missionItems}
+          keyExtractor={(item) => String(item.id)}
+          contentContainerStyle={[styles.content, { paddingBottom: 88 }]}
+          refreshControl={
+            <RefreshControl
+              refreshing={refreshing}
+              onRefresh={() => {
+                setRefreshing(true);
+                setMissionInfiniteEnabled(false);
+                setPage(0);
+                setReload((x) => x + 1);
+              }}
+              tintColor="#2563EB"
+            />
+          }
+          onEndReached={() => {
+            if (missionInfiniteEnabled) loadMoreMissions();
+          }}
+          onEndReachedThreshold={0.35}
+          ListHeaderComponent={
+            <View style={{ gap: 10 }}>
+              <View style={styles.tabs}>
+                {(['workflows', 'missions'] as Tab[]).map((key) => (
+                  <TouchableOpacity
+                    accessibilityRole="tab"
+                    accessibilityState={{ selected: key === tab }}
+                    key={key}
+                    style={[styles.tabPill, key === tab && styles.tabPillActive]}
+                    onPress={() => setTab(key)}
+                  >
+                    <Text style={[styles.tabPillText, key === tab && styles.tabPillTextActive]}>
+                      {c[key]}
+                    </Text>
+                  </TouchableOpacity>
+                ))}
+              </View>
+
+              <TouchableOpacity
+                style={styles.newMissionBtn}
+                activeOpacity={0.85}
+                onPress={() => openCreateMissionModal()}
+              >
+                <Plus size={16} color="#FFFFFF" />
+                <Text style={styles.newMissionBtnText}>
+                  {vi ? 'Thêm nhiệm vụ mới' : 'New Mission'}
+                </Text>
+              </TouchableOpacity>
+
+              {!!readError && (
+                <Text accessibilityRole="alert" style={styles.error}>
+                  {readError}
+                </Text>
+              )}
+              {loading && missionItems.length === 0 && <ActivityIndicator color="#2563EB" />}
+            </View>
+          }
+          ListEmptyComponent={
+            !loading ? <Text style={styles.message}>{c.empty}</Text> : undefined
+          }
+          ListFooterComponent={
+            missionItems.length > 0 ? (
+              <View style={styles.footerLoader}>
+                {missionLoadingMore ? (
+                  <ActivityIndicator size="small" color="#2563EB" />
+                ) : page + 1 < missionTotalPages && !missionInfiniteEnabled ? (
+                  <TouchableOpacity
+                    onPress={() => {
+                      setMissionInfiniteEnabled(true);
+                      loadMoreMissions();
+                    }}
+                    style={styles.loadMoreBtn}
+                  >
+                    <Text style={styles.loadMoreText}>
+                      {vi ? 'Xem thêm nhiệm vụ trước đó' : 'Load earlier missions'}
+                    </Text>
+                  </TouchableOpacity>
+                ) : page + 1 >= missionTotalPages ? (
+                  <Text style={styles.endText}>
+                    {vi
+                      ? `Đã hiển thị ${missionItems.length} nhiệm vụ`
+                      : `Showing ${missionItems.length} missions`}
+                  </Text>
+                ) : null}
+              </View>
+            ) : undefined
+          }
+          renderItem={({ item: m }) => {
+            const st = formatStatusBadge(m.status, vi);
+            return (
+              <TouchableOpacity
+                activeOpacity={0.85}
+                style={styles.card}
+                onPress={() => setMissionId(m.id)}
+              >
+                <View style={styles.row}>
+                  <Text style={styles.cardTitle} numberOfLines={1}>
+                    {m.name}
+                  </Text>
+                  <View style={[styles.statusPill, { backgroundColor: st.bg }]}>
+                    <Text style={[styles.statusPillText, { color: st.fg }]}>{st.label}</Text>
+                  </View>
+                </View>
+                <Text style={styles.stepSub}>{formatDateTime(m.createdAt, vi)}</Text>
+              </TouchableOpacity>
+            );
+          }}
+        />
+
+        {/* Semi-transparent Floating Smart Filter Button */}
+        <TouchableOpacity
+          accessibilityLabel={vi ? 'Bộ lọc thông minh' : 'Smart Filter'}
+          style={styles.floatingFilterBtn}
+          activeOpacity={0.85}
+          onPress={() => {
+            setDraftMissionStatus(missionStatusFilter);
+            setShowMissionFilterModal(true);
+          }}
+        >
+          <SlidersHorizontal size={20} color="#FFFFFF" />
+          {missionStatusFilter !== 'ALL' && <View style={styles.floatingFilterDot} />}
+        </TouchableOpacity>
+
+        {renderMissionFilterModal()}
+        {renderCreateModal()}
+      </View>
+    );
+  }
+
   return (
     <View style={styles.container}>
       <ScrollView
@@ -980,93 +1231,36 @@ function HouseWorkspace({
         )}
         {loading && <ActivityIndicator color="#2563EB" />}
 
-        {tab === 'workflows' && (
-          <>
-            {!workflows?.content.length && !loading && (
-              <Text style={styles.message}>{c.noWorkflows}</Text>
-            )}
-            {workflows?.content.map((w) => (
-              <TouchableOpacity
-                key={w.workflowId}
-                activeOpacity={0.85}
-                onPress={() => setSelectedWorkflowId(w.workflowId)}
-                style={styles.listRowCard}
-              >
-                <Text style={styles.cardTitle} numberOfLines={1}>
-                  {w.name}
-                </Text>
-                <ChevronRight size={18} color="#94A3B8" />
-              </TouchableOpacity>
-            ))}
-
-            {workflows && workflows.totalPages > 1 && (
-              <View style={styles.row}>
-                {button(
-                  c.previous,
-                  () => setWorkflowPage((p) => p - 1),
-                  workflowPage === 0
-                )}
-                {button(
-                  c.next,
-                  () => setWorkflowPage((p) => p + 1),
-                  workflowPage + 1 >= workflows.totalPages
-                )}
-              </View>
-            )}
-          </>
+        {!workflows?.content.length && !loading && (
+          <Text style={styles.message}>{c.noWorkflows}</Text>
         )}
+        {workflows?.content.map((w) => (
+          <TouchableOpacity
+            key={w.workflowId}
+            activeOpacity={0.85}
+            onPress={() => setSelectedWorkflowId(w.workflowId)}
+            style={styles.listRowCard}
+          >
+            <Text style={styles.cardTitle} numberOfLines={1}>
+              {w.name}
+            </Text>
+            <ChevronRight size={18} color="#94A3B8" />
+          </TouchableOpacity>
+        ))}
 
-        {tab === 'missions' && (
-          <>
-            <TouchableOpacity
-              style={styles.newMissionBtn}
-              activeOpacity={0.85}
-              onPress={() => openCreateMissionModal()}
-            >
-              <Plus size={16} color="#FFFFFF" />
-              <Text style={styles.newMissionBtnText}>
-                {vi ? 'Thêm nhiệm vụ mới' : 'New Mission'}
-              </Text>
-            </TouchableOpacity>
-
-            {!missions?.content.length && !loading && (
-              <Text style={styles.message}>{c.empty}</Text>
+        {workflows && workflows.totalPages > 1 && (
+          <View style={styles.row}>
+            {button(
+              c.previous,
+              () => setWorkflowPage((p) => p - 1),
+              workflowPage === 0
             )}
-            {missions?.content.map((m) => {
-              const st = formatStatusBadge(m.status, vi);
-              return (
-                <TouchableOpacity
-                  key={m.id}
-                  activeOpacity={0.85}
-                  style={styles.card}
-                  onPress={() => setMissionId(m.id)}
-                >
-                  <View style={styles.row}>
-                    <Text style={styles.cardTitle} numberOfLines={1}>
-                      {m.name}
-                    </Text>
-                    <View style={[styles.statusPill, { backgroundColor: st.bg }]}>
-                      <Text style={[styles.statusPillText, { color: st.fg }]}>{st.label}</Text>
-                    </View>
-                  </View>
-                  <Text style={styles.stepSub}>
-                    {new Date(m.createdAt).toLocaleString(vi ? 'vi-VN' : 'en-GB')}
-                  </Text>
-                </TouchableOpacity>
-              );
-            })}
-
-            {missions && missions.totalPages > 1 && (
-              <View style={styles.row}>
-                {button(c.previous, () => setPage((p) => p - 1), page === 0)}
-                {button(
-                  c.next,
-                  () => setPage((p) => p + 1),
-                  page + 1 >= missions.totalPages
-                )}
-              </View>
+            {button(
+              c.next,
+              () => setWorkflowPage((p) => p + 1),
+              workflowPage + 1 >= workflows.totalPages
             )}
-          </>
+          </View>
         )}
       </ScrollView>
       {renderCreateModal()}
@@ -1258,5 +1452,75 @@ const styles = StyleSheet.create({
     gap: 8,
   },
   primaryModalBtnText: { color: '#FFFFFF', fontSize: 14, fontWeight: '900' },
+  floatingFilterBtn: {
+    position: 'absolute',
+    right: 16,
+    bottom: 18,
+    width: 48,
+    height: 48,
+    borderRadius: 24,
+    backgroundColor: 'rgba(37, 99, 235, 0.78)',
+    borderWidth: 1,
+    borderColor: 'rgba(255, 255, 255, 0.45)',
+    alignItems: 'center',
+    justifyContent: 'center',
+    shadowColor: '#1E3A8A',
+    shadowOffset: { width: 0, height: 4 },
+    shadowOpacity: 0.22,
+    shadowRadius: 10,
+    elevation: 6,
+  },
+  floatingFilterDot: {
+    position: 'absolute',
+    top: 9,
+    right: 9,
+    width: 8,
+    height: 8,
+    borderRadius: 4,
+    backgroundColor: '#FACC15',
+    borderWidth: 1.5,
+    borderColor: '#FFFFFF',
+  },
+  filterChip: {
+    paddingHorizontal: 13,
+    paddingVertical: 8,
+    borderRadius: 999,
+    backgroundColor: '#F8FAFC',
+    borderWidth: 1,
+    borderColor: '#E2E8F0',
+  },
+  filterChipActive: { backgroundColor: '#2563EB', borderColor: '#2563EB' },
+  filterChipText: { fontSize: 12, fontWeight: '700', color: '#475569' },
+  filterChipTextActive: { color: '#FFFFFF' },
+  resetFilterBtn: {
+    flex: 1,
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'center',
+    gap: 6,
+    backgroundColor: '#F1F5F9',
+    borderRadius: 14,
+    paddingVertical: 13,
+  },
+  resetFilterText: { fontSize: 13, fontWeight: '800', color: '#475569' },
+  applyFilterBtn: {
+    flex: 2,
+    alignItems: 'center',
+    justifyContent: 'center',
+    backgroundColor: '#2563EB',
+    borderRadius: 14,
+    paddingVertical: 13,
+  },
+  footerLoader: { paddingVertical: 14, alignItems: 'center' },
+  loadMoreBtn: {
+    backgroundColor: '#EFF6FF',
+    borderWidth: 1,
+    borderColor: '#BFDBFE',
+    paddingHorizontal: 18,
+    paddingVertical: 9,
+    borderRadius: 999,
+  },
+  loadMoreText: { fontSize: 12, fontWeight: '800', color: '#1D4ED8' },
+  endText: { fontSize: 11, color: '#94A3B8', fontWeight: '600' },
   image: { width: '100%', height: 220, resizeMode: 'contain' },
 });

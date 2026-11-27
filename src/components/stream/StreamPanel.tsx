@@ -12,16 +12,18 @@ import {
   TouchableOpacity,
   View,
 } from 'react-native';
-import { Navigation, Play, RefreshCw, ShieldAlert, Square, UserCheck, Video, ZoomIn } from 'lucide-react-native';
+import { Navigation, Play, ShieldAlert, Square, UserCheck, Video, ZoomIn } from 'lucide-react-native';
 import { HouseDetail } from '../../services/houseApi';
 import { LiveRecognitionEvent, robotApi } from '../../services/robotApi';
 import { runtimeApi } from '../../services/runtimeApi';
 import { RobotStatus } from '../../services/runtimeClient';
+import { formatDateTime } from '../../utils/dateTime';
 import { toast } from '../common/ToastHost';
 
 interface StreamPanelProps {
   house: HouseDetail | null;
   lang: 'vi' | 'en';
+  onOpenStrangerAlert?: (event: LiveRecognitionEvent) => void;
 }
 
 function bytesToBase64(bytes: Uint8Array): string {
@@ -50,7 +52,7 @@ function findSequence(buf: Uint8Array, seq: number[], start = 0): number {
   return -1;
 }
 
-export const StreamPanel: React.FC<StreamPanelProps> = ({ house, lang }) => {
+export const StreamPanel: React.FC<StreamPanelProps> = ({ house, lang, onOpenStrangerAlert }) => {
   const vi = lang === 'vi';
   const houseId = house?.house.houseId ?? null;
 
@@ -64,7 +66,6 @@ export const StreamPanel: React.FC<StreamPanelProps> = ({ house, lang }) => {
   const [fps, setFps] = useState<number>(0);
   const [zoom, setZoom] = useState<number>(1);
   const [faceEvents, setFaceEvents] = useState<LiveRecognitionEvent[]>([]);
-  const [faceFilter, setFaceFilter] = useState<'all' | 'strangers'>('all');
   const [refreshing, setRefreshing] = useState<boolean>(false);
   const [foreground, setForeground] = useState<boolean>(AppState.currentState !== 'background');
 
@@ -357,9 +358,6 @@ export const StreamPanel: React.FC<StreamPanelProps> = ({ house, lang }) => {
             <Text style={styles.primaryBtnText}>{vi ? 'Dừng Stream' : 'Stop Stream'}</Text>
           </TouchableOpacity>
         )}
-        <TouchableOpacity style={styles.refreshBtn} onPress={() => void loadMetadata(true)}>
-          <RefreshCw size={16} color="#334155" />
-        </TouchableOpacity>
       </View>
 
       {!!streamError && (
@@ -368,55 +366,22 @@ export const StreamPanel: React.FC<StreamPanelProps> = ({ house, lang }) => {
         </View>
       )}
 
-      {/* 2. Live AI Recognition Events (Newest 5, All or Strangers) */}
+      {/* 2. Live AI Recognition Events (Newest 5, tap stranger to open Alert Detail) */}
       <View style={styles.sectionHeader}>
         <Text style={styles.sectionTitle}>
           {vi ? 'NHẬN DIỆN KHUÔN MẶT (MỚI NHẤT)' : 'LIVE FACE RECOGNITION'}
         </Text>
-        <View style={{ flexDirection: 'row', gap: 6 }}>
-          <TouchableOpacity
-            onPress={() => setFaceFilter('all')}
-            style={[styles.faceFilterPill, faceFilter === 'all' && styles.faceFilterPillActive]}
-          >
-            <Text style={[styles.faceFilterText, faceFilter === 'all' && styles.faceFilterTextActive]}>
-              {vi ? 'Tất cả' : 'All'}
-            </Text>
-          </TouchableOpacity>
-          <TouchableOpacity
-            onPress={() => setFaceFilter('strangers')}
-            style={[styles.faceFilterPill, faceFilter === 'strangers' && styles.faceFilterPillActive]}
-          >
-            <Text style={[styles.faceFilterText, faceFilter === 'strangers' && styles.faceFilterTextActive]}>
-              {vi ? 'Người lạ' : 'Strangers'}
-            </Text>
-          </TouchableOpacity>
-        </View>
       </View>
 
-      {(() => {
-        const visibleFaces =
-          faceFilter === 'strangers'
-            ? faceEvents.filter((ev) => ev.status === 'UNKNOWN' || ev.status === 'UNVERIFIED')
-            : faceEvents;
-
-        if (visibleFaces.length === 0) {
-          return (
-            <View style={styles.emptyCard}>
-              <UserCheck size={24} color="#94A3B8" />
-              <Text style={styles.emptyText}>
-                {faceFilter === 'strangers'
-                  ? vi
-                    ? 'Chưa phát hiện người lạ nào gần đây.'
-                    : 'No unknown faces detected recently.'
-                  : vi
-                  ? 'Chưa có sự kiện nhận diện khuôn mặt nào.'
-                  : 'No live face recognition events yet.'}
-              </Text>
-            </View>
-          );
-        }
-
-        return visibleFaces.map((ev) => {
+      {faceEvents.length === 0 ? (
+        <View style={styles.emptyCard}>
+          <UserCheck size={24} color="#94A3B8" />
+          <Text style={styles.emptyText}>
+            {vi ? 'Chưa có sự kiện nhận diện khuôn mặt nào.' : 'No live face recognition events yet.'}
+          </Text>
+        </View>
+      ) : (
+        faceEvents.map((ev) => {
           const isUnknown = ev.status === 'UNKNOWN';
           const isKnown = ev.status === 'KNOWN' || ev.status === 'VISITOR';
           const pillBg = isUnknown ? '#FEE2E2' : isKnown ? '#DCFCE7' : '#FEF3C7';
@@ -438,7 +403,15 @@ export const StreamPanel: React.FC<StreamPanelProps> = ({ house, lang }) => {
               ? 'Chưa rõ'
               : 'Unverified';
           return (
-            <View key={ev.eventId} style={styles.eventCard}>
+            <TouchableOpacity
+              key={ev.eventId}
+              activeOpacity={isUnknown ? 0.78 : 1}
+              disabled={!isUnknown}
+              onPress={() => {
+                if (isUnknown) onOpenStrangerAlert?.(ev);
+              }}
+              style={styles.eventCard}
+            >
               <View style={[styles.eventIcon, { backgroundColor: pillBg }]}>
                 {isUnknown ? <ShieldAlert size={16} color={pillFg} /> : <UserCheck size={16} color={pillFg} />}
               </View>
@@ -452,14 +425,14 @@ export const StreamPanel: React.FC<StreamPanelProps> = ({ house, lang }) => {
                   </View>
                 </View>
                 <Text style={styles.eventMeta}>
-                  {ev.capturedAt ? new Date(ev.capturedAt).toLocaleString(vi ? 'vi-VN' : 'en-GB') : '—'}
+                  {formatDateTime(ev.capturedAt, vi)}
                   {typeof ev.similarity === 'number' ? ` · ${(ev.similarity * 100).toFixed(0)}%` : ''}
                 </Text>
               </View>
-            </View>
+            </TouchableOpacity>
           );
-        });
-      })()}
+        })
+      )}
     </ScrollView>
   );
 };
