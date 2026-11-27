@@ -4,42 +4,39 @@ import {
   Animated,
   AppState,
   Image,
+  Modal,
   Platform,
   RefreshControl,
   ScrollView,
   StyleSheet,
   Text,
   TouchableOpacity,
+  useWindowDimensions,
   View,
 } from 'react-native';
-import { Navigation, Play, ShieldAlert, Square, UserCheck, Video, ZoomIn } from 'lucide-react-native';
+import {
+  Maximize2,
+  Minimize2,
+  Navigation,
+  Play,
+  ShieldAlert,
+  Square,
+  UserCheck,
+  Video,
+  ZoomIn,
+} from 'lucide-react-native';
 import { HouseDetail } from '../../services/houseApi';
-import { LiveRecognitionEvent, robotApi } from '../../services/robotApi';
+import { bytesToBase64, LiveRecognitionEvent, robotApi } from '../../services/robotApi';
 import { runtimeApi } from '../../services/runtimeApi';
 import { RobotStatus } from '../../services/runtimeClient';
 import { formatDateTime } from '../../utils/dateTime';
+import { StreamSkeleton } from '../common/Skeleton';
 import { toast } from '../common/ToastHost';
 
 interface StreamPanelProps {
   house: HouseDetail | null;
   lang: 'vi' | 'en';
   onOpenStrangerAlert?: (event: LiveRecognitionEvent) => void;
-}
-
-function bytesToBase64(bytes: Uint8Array): string {
-  const chars = 'ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/';
-  let out = '';
-  for (let i = 0; i < bytes.length; i += 3) {
-    const b0 = bytes[i];
-    const b1 = i + 1 < bytes.length ? bytes[i + 1] : 0;
-    const b2 = i + 2 < bytes.length ? bytes[i + 2] : 0;
-    const triplet = (b0 << 16) | (b1 << 8) | b2;
-    out += chars[(triplet >> 18) & 63];
-    out += chars[(triplet >> 12) & 63];
-    out += i + 1 < bytes.length ? chars[(triplet >> 6) & 63] : '=';
-    out += i + 2 < bytes.length ? chars[triplet & 63] : '=';
-  }
-  return out;
 }
 
 function findSequence(buf: Uint8Array, seq: number[], start = 0): number {
@@ -60,17 +57,26 @@ export const StreamPanel: React.FC<StreamPanelProps> = ({ house, lang, onOpenStr
   const [robotStatus, setRobotStatus] = useState<RobotStatus | null>(null);
   const [streaming, setStreaming] = useState<boolean>(false);
   const [connecting, setConnecting] = useState<boolean>(false);
-  const [frameUri, setFrameUri] = useState<string | null>(null);
+  const [settledUri, setSettledUri] = useState<string | null>(null);
+  const [liveUri, setLiveUri] = useState<string | null>(null);
   const [directSource, setDirectSource] = useState<{ uri: string; headers: Record<string, string> } | null>(null);
   const [streamError, setStreamError] = useState<string>('');
   const [fps, setFps] = useState<number>(0);
   const [zoom, setZoom] = useState<number>(1);
+  const [fullscreen, setFullscreen] = useState<boolean>(false);
   const [faceEvents, setFaceEvents] = useState<LiveRecognitionEvent[]>([]);
+  const [evidenceUris, setEvidenceUris] = useState<Record<number, string>>({});
+  const [initialLoading, setInitialLoading] = useState<boolean>(true);
   const [refreshing, setRefreshing] = useState<boolean>(false);
   const [foreground, setForeground] = useState<boolean>(AppState.currentState !== 'background');
 
+  const { width: winW, height: winH } = useWindowDimensions();
   const streamAbortRef = useRef<AbortController | null>(null);
   const objectUrlRef = useRef<string | null>(null);
+  const isDecodingRef = useRef<boolean>(false);
+  const lastFramePaintRef = useRef<number>(0);
+  const decodeTimeoutRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const loadedEvidenceRef = useRef<Set<number>>(new Set());
   const livePulse = useRef(new Animated.Value(1)).current;
 
   useEffect(() => {
@@ -99,10 +105,22 @@ export const StreamPanel: React.FC<StreamPanelProps> = ({ house, lang, onOpenStr
     setStreaming(false);
     setConnecting(false);
     setDirectSource(null);
+    setSettledUri(null);
+    setLiveUri(null);
+    isDecodingRef.current = false;
+    if (decodeTimeoutRef.current) {
+      clearTimeout(decodeTimeoutRef.current);
+      decodeTimeoutRef.current = null;
+    }
     setFps(0);
   }, []);
 
-  useEffect(() => stopStream, [houseId, stopStream]);
+  useEffect(() => {
+    stopStream();
+    loadedEvidenceRef.current.clear();
+    setEvidenceUris({});
+    setInitialLoading(true);
+  }, [houseId, stopStream]);
 
   const loadMetadata = useCallback(
     async (pull = false) => {
@@ -120,8 +138,24 @@ export const StreamPanel: React.FC<StreamPanelProps> = ({ house, lang, onOpenStr
         const primaryId = primaryStatus?.robotId ?? robots[0]?.robotId ?? null;
         setRobotStatus(primaryStatus);
         setRobotId(primaryId);
-        if (facesRes.status === 'fulfilled') setFaceEvents(facesRes.value);
+        if (facesRes.status === 'fulfilled') {
+          const events = facesRes.value;
+          setFaceEvents(events);
+          events.forEach((ev) => {
+            if (!ev.hasEvidence || loadedEvidenceRef.current.has(ev.eventId)) return;
+            loadedEvidenceRef.current.add(ev.eventId);
+            void robotApi
+              .fetchLiveRecognitionEvidenceDataUri(houseId, ev.eventId)
+              .then((uri) => {
+                if (uri) setEvidenceUris((prev) => ({ ...prev, [ev.eventId]: uri }));
+              })
+              .catch(() => {
+                loadedEvidenceRef.current.delete(ev.eventId);
+              });
+          });
+        }
       } finally {
+        setInitialLoading(false);
         setRefreshing(false);
       }
     },
@@ -150,7 +184,12 @@ export const StreamPanel: React.FC<StreamPanelProps> = ({ house, lang, onOpenStr
 
     try {
       const camStatus = await robotApi.getCameraStatus(robotId, controller.signal);
-      if (!camStatus.available) {
+      const isReady =
+        camStatus.streamAvailable ??
+        camStatus.cameraConnected ??
+        camStatus.available ??
+        (camStatus.status === 'AVAILABLE' || camStatus.status === 'STREAM_UNAVAILABLE');
+      if (!isReady) {
         throw new Error(
           camStatus.message ||
             (vi ? 'Camera Robot đang tắt hoặc chưa sẵn sàng.' : 'Robot camera is currently offline.')
@@ -194,29 +233,68 @@ export const StreamPanel: React.FC<StreamPanelProps> = ({ house, lang, onOpenStr
         merged.set(value, buffer.length);
         buffer = merged;
 
-        // Extract complete JPEG frames (SOI 0xFF 0xD8 .. EOI 0xFF 0xD9)
+        // Extract complete JPEG frames using multipart Content-Length (fallback to SOI..EOI)
         while (true) {
+          let jpeg: Uint8Array | null = null;
+          const headerSep = findSequence(buffer, [0x0d, 0x0a, 0x0d, 0x0a]);
           const soi = findSequence(buffer, [0xff, 0xd8]);
-          if (soi < 0) {
-            if (buffer.length > 256 * 1024) buffer = new Uint8Array(0);
-            break;
-          }
-          const eoi = findSequence(buffer, [0xff, 0xd9], soi + 2);
-          if (eoi < 0) {
-            if (soi > 0) buffer = buffer.slice(soi);
-            break;
+
+          if (headerSep >= 0 && (soi < 0 || headerSep < soi)) {
+            let headerStr = '';
+            for (let i = 0; i < headerSep; i++) headerStr += String.fromCharCode(buffer[i]);
+            const clMatch = /content-length:\s*(\d+)/i.exec(headerStr);
+            if (clMatch) {
+              const contentLen = parseInt(clMatch[1], 10);
+              const bodyStart = headerSep + 4;
+              if (buffer.length < bodyStart + contentLen) break;
+              jpeg = buffer.slice(bodyStart, bodyStart + contentLen);
+              buffer = buffer.slice(bodyStart + contentLen);
+            }
           }
 
-          const jpeg = buffer.slice(soi, eoi + 2);
-          buffer = buffer.slice(eoi + 2);
+          if (!jpeg) {
+            if (soi < 0) {
+              if (buffer.length > 256 * 1024) buffer = new Uint8Array(0);
+              break;
+            }
+            const eoi = findSequence(buffer, [0xff, 0xd9], soi + 2);
+            if (eoi < 0) {
+              if (soi > 0) buffer = buffer.slice(soi);
+              break;
+            }
+            jpeg = buffer.slice(soi, eoi + 2);
+            buffer = buffer.slice(eoi + 2);
+          }
 
-          if (Platform.OS === 'web' && typeof Blob !== 'undefined' && typeof URL !== 'undefined') {
-            const nextUrl = URL.createObjectURL(new Blob([jpeg], { type: 'image/jpeg' }));
-            if (objectUrlRef.current) URL.revokeObjectURL(objectUrlRef.current);
-            objectUrlRef.current = nextUrl;
-            setFrameUri(nextUrl);
-          } else {
-            setFrameUri(`data:image/jpeg;base64,${bytesToBase64(jpeg)}`);
+          // Validate complete JPEG (both SOI 0xFF 0xD8 and EOI 0xFF 0xD9) to drop truncated/corrupt frames
+          if (
+            jpeg.length < 128 ||
+            jpeg[0] !== 0xff ||
+            jpeg[1] !== 0xd8 ||
+            jpeg[jpeg.length - 2] !== 0xff ||
+            jpeg[jpeg.length - 1] !== 0xd9
+          ) {
+            continue;
+          }
+
+          const nowMs = Date.now();
+          if (!isDecodingRef.current && nowMs - lastFramePaintRef.current >= 90) {
+            lastFramePaintRef.current = nowMs;
+            let nextFrameUri: string;
+            if (Platform.OS === 'web' && typeof Blob !== 'undefined' && typeof URL !== 'undefined') {
+              nextFrameUri = URL.createObjectURL(new Blob([jpeg as unknown as BlobPart], { type: 'image/jpeg' }));
+              if (objectUrlRef.current) URL.revokeObjectURL(objectUrlRef.current);
+              objectUrlRef.current = nextFrameUri;
+            } else {
+              nextFrameUri = `data:image/jpeg;base64,${bytesToBase64(jpeg)}`;
+            }
+            isDecodingRef.current = true;
+            if (decodeTimeoutRef.current) clearTimeout(decodeTimeoutRef.current);
+            decodeTimeoutRef.current = setTimeout(() => {
+              isDecodingRef.current = false;
+            }, 400);
+            setLiveUri(nextFrameUri);
+            setSettledUri((prev) => prev ?? nextFrameUri);
           }
           setConnecting(false);
 
@@ -240,13 +318,153 @@ export const StreamPanel: React.FC<StreamPanelProps> = ({ house, lang, onOpenStr
     }
   };
 
-  const activeUri = directSource?.uri || frameUri;
+  const hasFrame = Boolean(directSource?.uri || settledUri || liveUri);
   const yawDeg =
     robotStatus?.pose && typeof robotStatus.pose.yaw === 'number'
       ? Math.round((((robotStatus.pose.yaw * 180) / Math.PI) % 360 + 360) % 360)
       : null;
 
+  const handleLiveLoaded = useCallback((_loadedUri: string) => {
+    setSettledUri((prev) => (_loadedUri === prev ? prev : _loadedUri));
+  }, []);
+
+  const handleSettledLoaded = useCallback(() => {
+    if (decodeTimeoutRef.current) {
+      clearTimeout(decodeTimeoutRef.current);
+      decodeTimeoutRef.current = null;
+    }
+    requestAnimationFrame(() => {
+      isDecodingRef.current = false;
+    });
+  }, []);
+
+  const handleLiveError = useCallback(() => {
+    if (decodeTimeoutRef.current) {
+      clearTimeout(decodeTimeoutRef.current);
+      decodeTimeoutRef.current = null;
+    }
+    isDecodingRef.current = false;
+  }, []);
+
+  const renderVideoSurface = () => {
+    if (!hasFrame) {
+      return (
+        <View style={styles.standbyOverlay}>
+          <View style={styles.standbyIconBox}>
+            <Video size={28} color="#60A5FA" />
+          </View>
+          <Text style={styles.standbyTitle}>
+            {connecting
+              ? vi
+                ? 'Đang kết nối luồng MJPEG...'
+                : 'Connecting MJPEG stream...'
+              : vi
+              ? 'Camera trực tiếp đang chờ'
+              : 'Live Camera Standby'}
+          </Text>
+          <Text style={styles.standbySub}>
+            {robotStatus?.online
+              ? vi
+                ? 'Nhấn "Bật Stream" để xem trực tiếp từ Robot'
+                : 'Tap "Start Stream" to watch live robot feed'
+              : vi
+              ? 'Robot hiện đang ngoại tuyến'
+              : 'Robot is currently offline'}
+          </Text>
+        </View>
+      );
+    }
+    if (directSource) {
+      return (
+        <Image
+          source={directSource}
+          fadeDuration={0}
+          style={[styles.streamImage, { transform: [{ scale: zoom }] }]}
+          resizeMode="contain"
+        />
+      );
+    }
+    return (
+      <>
+        {settledUri ? (
+          <Image
+            source={{ uri: settledUri }}
+            fadeDuration={0}
+            onLoad={handleSettledLoaded}
+            onError={handleLiveError}
+            style={[styles.streamImageLayer, { zIndex: 1, transform: [{ scale: zoom }] }]}
+            resizeMode="contain"
+          />
+        ) : null}
+        {liveUri ? (
+          <Image
+            source={{ uri: liveUri }}
+            fadeDuration={0}
+            onLoad={() => handleLiveLoaded(liveUri)}
+            onError={handleLiveError}
+            style={[styles.streamImageLayer, { zIndex: 2, transform: [{ scale: zoom }] }]}
+            resizeMode="contain"
+          />
+        ) : null}
+      </>
+    );
+  };
+
+  const renderViewportHud = (isFs: boolean) => (
+    <>
+      <View style={styles.hudTop}>
+        <View style={styles.hudBadge}>
+          <Animated.View
+            style={[
+              styles.hudDot,
+              {
+                backgroundColor: streaming && !connecting ? '#22C55E' : '#94A3B8',
+                opacity: streaming && !connecting ? livePulse : 1,
+              },
+            ]}
+          />
+          <Text style={styles.hudText}>
+            {streaming && !connecting
+              ? `LIVE • ${fps > 0 ? `${fps} FPS` : 'MJPEG'}`
+              : 'STANDBY'}
+          </Text>
+        </View>
+
+        <TouchableOpacity
+          style={styles.zoomBtn}
+          onPress={() => setZoom((z) => (z >= 2 ? 1 : Number((z + 0.5).toFixed(1))))}
+        >
+          <ZoomIn size={13} color="#FFFFFF" />
+          <Text style={styles.hudText}>{zoom.toFixed(1)}x</Text>
+        </TouchableOpacity>
+      </View>
+
+      <View style={styles.hudBottom}>
+        <View style={styles.poseRow}>
+          <Navigation size={12} color="#60A5FA" />
+          <Text style={styles.poseText}>
+            X: {robotStatus?.pose ? robotStatus.pose.x.toFixed(2) : '—'} m · Y:{' '}
+            {robotStatus?.pose ? robotStatus.pose.y.toFixed(2) : '—'} m ·{' '}
+            {yawDeg !== null ? `${yawDeg}°` : '—°'}
+          </Text>
+        </View>
+
+        <TouchableOpacity
+          style={styles.fullscreenBtn}
+          activeOpacity={0.8}
+          onPress={() => setFullscreen(!isFs)}
+          accessibilityLabel={isFs ? (vi ? 'Thu nhỏ' : 'Exit fullscreen') : (vi ? 'Phóng to ngang' : 'Fullscreen landscape')}
+        >
+          {isFs ? <Minimize2 size={15} color="#FFFFFF" /> : <Maximize2 size={15} color="#FFFFFF" />}
+        </TouchableOpacity>
+      </View>
+    </>
+  );
+
+  const isPortrait = winH > winW;
+
   return (
+    <>
     <ScrollView
       style={styles.container}
       contentContainerStyle={styles.content}
@@ -255,79 +473,14 @@ export const StreamPanel: React.FC<StreamPanelProps> = ({ house, lang, onOpenStr
         <RefreshControl refreshing={refreshing} onRefresh={() => void loadMetadata(true)} tintColor="#2563EB" />
       }
     >
+      {initialLoading && !robotStatus ? (
+        <StreamSkeleton />
+      ) : (
+        <>
       {/* 1. Live MJPEG Stream Viewport */}
       <View style={styles.viewport}>
-        {activeUri ? (
-          <Image
-            source={directSource ? directSource : { uri: activeUri }}
-            style={[styles.streamImage, { transform: [{ scale: zoom }] }]}
-            resizeMode="contain"
-          />
-        ) : (
-          <View style={styles.standbyOverlay}>
-            <View style={styles.standbyIconBox}>
-              <Video size={28} color="#60A5FA" />
-            </View>
-            <Text style={styles.standbyTitle}>
-              {connecting
-                ? vi
-                  ? 'Đang kết nối luồng MJPEG...'
-                  : 'Connecting MJPEG stream...'
-                : vi
-                ? 'Camera trực tiếp đang chờ'
-                : 'Live Camera Standby'}
-            </Text>
-            <Text style={styles.standbySub}>
-              {robotStatus?.online
-                ? vi
-                  ? 'Nhấn "Bật Stream" để xem trực tiếp từ Robot'
-                  : 'Tap "Start Stream" to watch live robot feed'
-                : vi
-                ? 'Robot hiện đang ngoại tuyến'
-                : 'Robot is currently offline'}
-            </Text>
-          </View>
-        )}
-
-        {/* Top HUD */}
-        <View style={styles.hudTop}>
-          <View style={styles.hudBadge}>
-            <Animated.View
-              style={[
-                styles.hudDot,
-                {
-                  backgroundColor: streaming && !connecting ? '#22C55E' : '#94A3B8',
-                  opacity: streaming && !connecting ? livePulse : 1,
-                },
-              ]}
-            />
-            <Text style={styles.hudText}>
-              {streaming && !connecting
-                ? `LIVE • ${fps > 0 ? `${fps} FPS` : 'MJPEG'}`
-                : 'STANDBY'}
-            </Text>
-          </View>
-
-          <TouchableOpacity
-            style={styles.zoomBtn}
-            onPress={() => setZoom((z) => (z >= 2 ? 1 : Number((z + 0.5).toFixed(1))))}
-          >
-            <ZoomIn size={13} color="#FFFFFF" />
-            <Text style={styles.hudText}>{zoom.toFixed(1)}x</Text>
-          </TouchableOpacity>
-        </View>
-
-        {/* Bottom Pose HUD */}
-        <View style={styles.hudBottom}>
-          <View style={styles.poseRow}>
-            <Navigation size={12} color="#60A5FA" />
-            <Text style={styles.poseText}>
-              X: {robotStatus?.pose ? robotStatus.pose.x.toFixed(2) : '—'} m · Y:{' '}
-              {robotStatus?.pose ? robotStatus.pose.y.toFixed(2) : '—'} m ·{' '}
-              {yawDeg !== null ? `${yawDeg}°` : '—°'}
-            </Text>
-          </View>
-        </View>
+        {renderVideoSurface()}
+        {renderViewportHud(false)}
       </View>
 
       {/* Stream Action Controls */}
@@ -412,28 +565,74 @@ export const StreamPanel: React.FC<StreamPanelProps> = ({ house, lang, onOpenStr
               }}
               style={styles.eventCard}
             >
-              <View style={[styles.eventIcon, { backgroundColor: pillBg }]}>
-                {isUnknown ? <ShieldAlert size={16} color={pillFg} /> : <UserCheck size={16} color={pillFg} />}
-              </View>
-              <View style={{ flex: 1 }}>
-                <View style={styles.eventTop}>
-                  <Text style={styles.eventName}>
-                    {ev.displayName || (isUnknown ? (vi ? 'Người lạ' : 'Unknown') : statusLabel)}
-                  </Text>
-                  <View style={[styles.statusPill, { backgroundColor: pillBg }]}>
-                    <Text style={[styles.statusPillText, { color: pillFg }]}>{statusLabel}</Text>
-                  </View>
+              <View style={styles.eventRow}>
+                <View style={[styles.eventIcon, { backgroundColor: pillBg }]}>
+                  {isUnknown ? <ShieldAlert size={16} color={pillFg} /> : <UserCheck size={16} color={pillFg} />}
                 </View>
-                <Text style={styles.eventMeta}>
-                  {formatDateTime(ev.capturedAt, vi)}
-                  {typeof ev.similarity === 'number' ? ` · ${(ev.similarity * 100).toFixed(0)}%` : ''}
-                </Text>
+                <View style={{ flex: 1 }}>
+                  <View style={styles.eventTop}>
+                    <Text style={styles.eventName}>
+                      {ev.displayName || (isUnknown ? (vi ? 'Người lạ' : 'Unknown') : statusLabel)}
+                    </Text>
+                    <View style={[styles.statusPill, { backgroundColor: pillBg }]}>
+                      <Text style={[styles.statusPillText, { color: pillFg }]}>{statusLabel}</Text>
+                    </View>
+                  </View>
+                  <Text style={styles.eventMeta}>
+                    {formatDateTime(ev.capturedAt, vi)}
+                  </Text>
+                </View>
               </View>
+              {evidenceUris[ev.eventId] ? (
+                <Image
+                  source={{ uri: evidenceUris[ev.eventId] }}
+                  style={styles.eventEvidenceImg}
+                  resizeMode="cover"
+                />
+              ) : null}
             </TouchableOpacity>
           );
         })
       )}
+        </>
+      )}
     </ScrollView>
+
+    <Modal
+      visible={fullscreen}
+      transparent={false}
+      statusBarTranslucent
+      supportedOrientations={['portrait', 'landscape']}
+      animationType="fade"
+      onRequestClose={() => setFullscreen(false)}
+    >
+      <View style={styles.fullscreenBackdrop}>
+        <View
+          style={
+            isPortrait
+              ? {
+                  width: winH,
+                  height: winW,
+                  transform: [{ rotate: '90deg' }],
+                  backgroundColor: '#020617',
+                  justifyContent: 'center',
+                  alignItems: 'center',
+                }
+              : {
+                  width: winW,
+                  height: winH,
+                  backgroundColor: '#020617',
+                  justifyContent: 'center',
+                  alignItems: 'center',
+                }
+          }
+        >
+          {renderVideoSurface()}
+          {renderViewportHud(true)}
+        </View>
+      </View>
+    </Modal>
+    </>
   );
 };
 
@@ -451,6 +650,15 @@ const styles = StyleSheet.create({
     alignItems: 'center',
   },
   streamImage: { width: '100%', height: '100%' },
+  streamImageLayer: {
+    position: 'absolute',
+    top: 0,
+    left: 0,
+    right: 0,
+    bottom: 0,
+    width: '100%',
+    height: '100%',
+  },
   standbyOverlay: { alignItems: 'center', paddingHorizontal: 20, paddingBottom: 24, gap: 6 },
   standbyIconBox: {
     width: 54,
@@ -467,6 +675,7 @@ const styles = StyleSheet.create({
     top: 10,
     left: 10,
     right: 10,
+    zIndex: 10,
     flexDirection: 'row',
     justifyContent: 'space-between',
     alignItems: 'center',
@@ -496,8 +705,24 @@ const styles = StyleSheet.create({
     bottom: 10,
     left: 10,
     right: 10,
+    zIndex: 10,
     flexDirection: 'row',
+    alignItems: 'center',
     justifyContent: 'space-between',
+  },
+  fullscreenBtn: {
+    width: 32,
+    height: 32,
+    borderRadius: 10,
+    backgroundColor: 'rgba(15, 23, 42, 0.8)',
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  fullscreenBackdrop: {
+    flex: 1,
+    backgroundColor: '#000000',
+    alignItems: 'center',
+    justifyContent: 'center',
   },
   poseRow: {
     flexDirection: 'row',
@@ -573,14 +798,24 @@ const styles = StyleSheet.create({
   },
   emptyText: { color: '#64748B', fontSize: 12, fontWeight: '600' },
   eventCard: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 12,
+    flexDirection: 'column',
+    gap: 10,
     backgroundColor: '#FFFFFF',
     borderRadius: 16,
     padding: 12,
     borderWidth: 1,
     borderColor: '#E2E8F0',
+  },
+  eventRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 12,
+  },
+  eventEvidenceImg: {
+    width: '100%',
+    height: 180,
+    borderRadius: 12,
+    backgroundColor: '#0F172A',
   },
   eventIcon: { width: 36, height: 36, borderRadius: 12, alignItems: 'center', justifyContent: 'center' },
   eventTop: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: 8 },

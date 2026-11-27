@@ -28,6 +28,7 @@ import {
 } from 'lucide-react-native';
 import type { HouseDetail } from '../../services/houseApi';
 import { runtimeApi } from '../../services/runtimeApi';
+import { DetailSkeleton, WorkflowListSkeleton } from '../common/Skeleton';
 import {
   Execution,
   executionMedia,
@@ -743,7 +744,7 @@ function HouseWorkspace({
         <ScrollView contentContainerStyle={styles.content} showsVerticalScrollIndicator={false}>
           {!!workflowError && <Text style={styles.error}>{workflowError}</Text>}
           {!workflow ? (
-            <ActivityIndicator color="#2563EB" style={{ marginTop: 32 }} />
+            <DetailSkeleton />
           ) : (
             <>
               <View style={styles.card}>
@@ -855,7 +856,7 @@ function HouseWorkspace({
         <ScrollView contentContainerStyle={styles.content} showsVerticalScrollIndicator={false}>
           {!!detailError && <Text style={styles.error}>{detailError}</Text>}
           {!mission ? (
-            <ActivityIndicator color="#2563EB" style={{ marginTop: 32 }} />
+            <DetailSkeleton />
           ) : (
             <>
               <View style={styles.card}>
@@ -1116,7 +1117,7 @@ function HouseWorkspace({
                   {readError}
                 </Text>
               )}
-              {loading && missionItems.length === 0 && <ActivityIndicator color="#2563EB" />}
+              {loading && missionItems.length === 0 && <WorkflowListSkeleton />}
             </View>
           }
           ListEmptyComponent={
@@ -1229,7 +1230,7 @@ function HouseWorkspace({
             {readError}
           </Text>
         )}
-        {loading && <ActivityIndicator color="#2563EB" />}
+        {loading && <WorkflowListSkeleton />}
 
         {!workflows?.content.length && !loading && (
           <Text style={styles.message}>{c.noWorkflows}</Text>

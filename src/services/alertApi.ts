@@ -89,10 +89,15 @@ export const alertApi = {
   async listAlerts(params?: AlertQuery): Promise<AlertPage> {
     const data = await read<any>(`/api/alerts${queryString(params)}`);
     const content = Array.isArray(data?.content) ? data.content : Array.isArray(data?.items) ? data.items : Array.isArray(data) ? data : [];
-    return { content, totalElements: data?.totalElements ?? content.length, totalPages: data?.totalPages ?? 1, size: data?.size ?? 20, number: data?.number ?? data?.page ?? 0 };
+    const totalElements = data?.totalElements ?? content.length;
+    return { content, totalElements, totalPages: data?.totalPages ?? 1, size: data?.size ?? 20, number: data?.number ?? data?.page ?? 0 };
   },
-  getAlert(id: number) { return read<AlertItem>(`/api/alerts/${id}`); },
-  markAlertRead(id: number) { return read<AlertItem>(`/api/alerts/${id}/read`, { method: 'PUT' }); },
+  getAlert(id: number) {
+    return read<AlertItem>(`/api/alerts/${id}`);
+  },
+  markAlertRead(id: number) {
+    return read<AlertItem>(`/api/alerts/${id}/read`, { method: 'PUT' });
+  },
   markAlertUnread(id: number) { return read<AlertItem>(`/api/alerts/${id}/read`, { method: 'DELETE' }); },
   async markAllAlertsRead(houseId?: number): Promise<number> {
     const qs = typeof houseId === 'number' ? `?houseId=${houseId}` : '';
@@ -124,11 +129,30 @@ export const alertApi = {
     return Array.isArray(data) ? data : [];
   },
   async fetchMediaDataUri(mediaId: number, fallbackMime = 'image/jpeg'): Promise<string | null> {
-    const res = await authApi.authFetch(`/api/media/${mediaId}/content`, { method: 'GET' });
-    if (!res.ok) return null;
-    const mime = res.headers.get('content-type') || fallbackMime;
-    const buf = await res.arrayBuffer();
-    const b64 = bytesToBase64(new Uint8Array(buf));
-    return `data:${mime};base64,${b64}`;
+    // 1. Try lightweight thumbnail or raw content endpoint first
+    for (const path of [`/api/media/${mediaId}/content`, `/api/media/${mediaId}/thumbnail`]) {
+      const res = await authApi.authFetch(path, { method: 'GET' }).catch(() => null);
+      if (res && res.ok) {
+        const mime = res.headers.get('content-type') || fallbackMime;
+        const buf = await res.arrayBuffer();
+        if (buf.byteLength > 0) {
+          return `data:${mime};base64,${bytesToBase64(new Uint8Array(buf))}`;
+        }
+      }
+    }
+    // 2. Fallback to signed download URL (same as Web FE)
+    try {
+      const dlRes = await authApi.authFetch(`/api/media/${mediaId}/download-url?ttlSeconds=900`, { method: 'GET' });
+      if (dlRes.ok) {
+        const json = await dlRes.json().catch(() => null);
+        const url = json?.url || json?.data?.url;
+        if (typeof url === 'string' && /^https?:\/\//i.test(url)) {
+          return url;
+        }
+      }
+    } catch {
+      // Ignore signed URL fallback errors
+    }
+    return null;
   },
 };

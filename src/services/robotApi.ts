@@ -3,7 +3,11 @@ import { getApiBaseUrl } from './apiConfig';
 import { authStorage } from './authStorage';
 
 export interface RobotCameraStatus {
-  available: boolean;
+  available?: boolean;
+  cameraConnected?: boolean;
+  streamAvailable?: boolean;
+  lastFrameAgeMs?: number | null;
+  robotId?: number;
   status?: string;
   mode?: string;
   reason?: string;
@@ -34,6 +38,22 @@ export interface LiveFireEvent {
   status?: string | null;
   capturedAt?: string | null;
   hasEvidence?: boolean;
+}
+
+export function bytesToBase64(bytes: Uint8Array): string {
+  const chars = 'ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/';
+  let out = '';
+  for (let i = 0; i < bytes.length; i += 3) {
+    const b0 = bytes[i];
+    const b1 = i + 1 < bytes.length ? bytes[i + 1] : 0;
+    const b2 = i + 2 < bytes.length ? bytes[i + 2] : 0;
+    const triplet = (b0 << 16) | (b1 << 8) | b2;
+    out += chars[(triplet >> 18) & 63];
+    out += chars[(triplet >> 12) & 63];
+    out += i + 1 < bytes.length ? chars[(triplet >> 6) & 63] : '=';
+    out += i + 2 < bytes.length ? chars[triplet & 63] : '=';
+  }
+  return out;
 }
 
 function unwrapData<T>(json: any): T {
@@ -73,8 +93,7 @@ export const robotApi = {
   async listLiveRecognitionEvents(houseId: number, limit = 12, signal?: AbortSignal): Promise<LiveRecognitionEvent[]> {
     const res = await authApi.authFetch(`/api/houses/${houseId}/live-recognition/events?limit=${limit}`, { method: 'GET', signal });
     const json = await res.json().catch(() => null);
-    if (!res.ok) return [];
-    const data = unwrapData<any>(json);
+    const data = res.ok ? unwrapData<any>(json) : null;
     return Array.isArray(data) ? data : Array.isArray(data?.items) ? data.items : Array.isArray(data?.content) ? data.content : [];
   },
 
@@ -84,5 +103,16 @@ export const robotApi = {
     if (!res.ok) return [];
     const data = unwrapData<any>(json);
     return Array.isArray(data) ? data : Array.isArray(data?.items) ? data.items : Array.isArray(data?.content) ? data.content : [];
+  },
+
+  async fetchLiveRecognitionEvidenceDataUri(houseId: number, eventId: number): Promise<string | null> {
+    const res = await authApi.authFetch(
+      `/api/houses/${houseId}/live-recognition/events/${eventId}/evidence`,
+      { method: 'GET' }
+    );
+    if (!res.ok) return null;
+    const mime = res.headers.get('content-type') || 'image/jpeg';
+    const buf = await res.arrayBuffer();
+    return `data:${mime};base64,${bytesToBase64(new Uint8Array(buf))}`;
   },
 };

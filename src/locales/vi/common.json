@@ -3,8 +3,8 @@
   "appSubtitle": "HỆ THỐNG ROBOT QUẢN GIA THÔNG MINH",
   "tabs": {
     "overview": "Tổng quan",
-    "stream": "Stream",
-    "workflow": "Workflow",
+    "stream": "Camera",
+    "workflow": "Nhiệm vụ",
     "alerts": "Cảnh báo",
     "settings": "Cài đặt"
   },

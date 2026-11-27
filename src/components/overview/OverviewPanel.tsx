@@ -28,6 +28,7 @@ import {
 } from 'lucide-react-native';
 import { HouseDetail } from '../../services/houseApi';
 import { alertApi, AlertItem } from '../../services/alertApi';
+import { OverviewSkeleton } from '../common/Skeleton';
 import { runtimeApi } from '../../services/runtimeApi';
 import { EnvironmentReading, Mission, Robot, RobotStatus } from '../../services/runtimeClient';
 import { formatTimeOnly } from '../../utils/dateTime';
@@ -228,6 +229,10 @@ export const OverviewPanel: React.FC<OverviewPanelProps> = ({
         <RefreshControl refreshing={refreshing} onRefresh={() => void loadData(true)} tintColor="#2563EB" />
       }
     >
+      {loading && robots.length === 0 && statuses.length === 0 ? (
+        <OverviewSkeleton />
+      ) : (
+        <>
       {!houseId ? (
         <View style={styles.emptyCard}>
           <Bot size={36} color="#94A3B8" />
@@ -446,6 +451,8 @@ export const OverviewPanel: React.FC<OverviewPanelProps> = ({
             </View>
             <ChevronRight size={18} color="#94A3B8" />
           </TouchableOpacity>
+        </>
+      )}
         </>
       )}
     </ScrollView>

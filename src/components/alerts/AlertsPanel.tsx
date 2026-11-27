@@ -29,6 +29,7 @@ import {
 } from 'lucide-react-native';
 import { AlertItem, AlertMediaItem, alertApi } from '../../services/alertApi';
 import { formatDateTime } from '../../utils/dateTime';
+import { AlertsListSkeleton } from '../common/Skeleton';
 import { toast } from '../common/ToastHost';
 
 interface AlertsPanelProps {
@@ -82,8 +83,10 @@ export const AlertsPanel: React.FC<AlertsPanelProps> = ({
   const [selected, setSelected] = useState<AlertItem | null>(null);
   const [mediaList, setMediaList] = useState<AlertMediaItem[]>([]);
   const [mediaPreviews, setMediaPreviews] = useState<Record<number, string>>({});
+  const [listThumbnails, setListThumbnails] = useState<Record<number, string>>({});
   const [mediaLoading, setMediaLoading] = useState(false);
 
+  const loadedThumbRef = useRef<Set<number>>(new Set());
   const criticalPulse = useRef(new Animated.Value(1)).current;
   const detailSlide = useRef(new Animated.Value(20)).current;
   const detailFade = useRef(new Animated.Value(0)).current;
@@ -103,6 +106,62 @@ export const AlertsPanel: React.FC<AlertsPanelProps> = ({
     loop.start();
     return () => loop.stop();
   }, [criticalPulse]);
+
+  useEffect(() => {
+    let cancelled = false;
+    const pending = items.filter((it) => !loadedThumbRef.current.has(it.id));
+    if (pending.length === 0) return;
+
+    pending.forEach((it) => loadedThumbRef.current.add(it.id));
+
+    void Promise.all(
+      pending.map(async (it) => {
+        try {
+          const fromList = Array.isArray(it.evidence)
+            ? it.evidence.find(
+                (e) => e.mediaType === 'IMAGE' || (e.contentType || '').startsWith('image/')
+              )
+            : undefined;
+          let mediaId = fromList?.mediaId;
+          let mime = fromList?.contentType || 'image/jpeg';
+
+          if (!mediaId) {
+            const mediaItems = await alertApi.getAlertMedia(it.id).catch(() => []);
+            const img = mediaItems.find(
+              (m) => m.mediaType === 'IMAGE' || (m.mimeType || '').startsWith('image/')
+            );
+            if (img) {
+              mediaId = img.id;
+              mime = img.mimeType || 'image/jpeg';
+            }
+          }
+          if (!mediaId) {
+            const detail = await alertApi.getAlert(it.id).catch(() => null);
+            const fromDetail = Array.isArray(detail?.evidence)
+              ? detail.evidence.find(
+                  (e) => e.mediaType === 'IMAGE' || (e.contentType || '').startsWith('image/')
+                )
+              : undefined;
+            if (fromDetail) {
+              mediaId = fromDetail.mediaId;
+              mime = fromDetail.contentType || 'image/jpeg';
+            }
+          }
+          if (!mediaId || cancelled) return;
+          const uri = await alertApi.fetchMediaDataUri(mediaId, mime);
+          if (uri && !cancelled) {
+            setListThumbnails((prev) => ({ ...prev, [it.id]: uri }));
+          }
+        } catch {
+          // Ignore thumbnail errors in list preview
+        }
+      })
+    );
+
+    return () => {
+      cancelled = true;
+    };
+  }, [items]);
 
   const syncUnreadTotal = useCallback(async () => {
     if (!houseId) {
@@ -441,7 +500,13 @@ export const AlertsPanel: React.FC<AlertsPanelProps> = ({
               </View>
             ) : (
               <Text style={styles.noMedia}>
-                {vi ? 'Không có ảnh bằng chứng đính kèm.' : 'No attached evidence image.'}
+                {mediaList.length > 0
+                  ? vi
+                    ? 'Ảnh bằng chứng đang chờ đồng bộ từ Robot hoặc chưa khả dụng.'
+                    : 'Evidence media is pending upload from Robot or unavailable.'
+                  : vi
+                  ? 'Không có ảnh bằng chứng đính kèm.'
+                  : 'No attached evidence image.'}
               </Text>
             )}
           </View>
@@ -453,7 +518,7 @@ export const AlertsPanel: React.FC<AlertsPanelProps> = ({
   return (
     <View style={styles.container}>
       {loading && items.length === 0 ? (
-        <ActivityIndicator style={{ marginTop: 48 }} color="#2563EB" />
+        <AlertsListSkeleton />
       ) : (
         <FlatList
           data={items}
@@ -515,35 +580,41 @@ export const AlertsPanel: React.FC<AlertsPanelProps> = ({
           renderItem={({ item }) => {
             const meta = severityMeta(item.severity);
             const isCriticalUnread = item.severity?.toUpperCase() === 'CRITICAL' && !item.readAt;
+            const thumbUri = listThumbnails[item.id];
             return (
               <TouchableOpacity
                 activeOpacity={0.85}
                 onPress={() => void openDetail(item)}
                 style={[styles.item, !item.readAt && styles.unread]}
               >
-                <Animated.View
-                  style={[
-                    styles.iconBox,
-                    { backgroundColor: meta.bg },
-                    isCriticalUnread ? { opacity: criticalPulse } : undefined,
-                  ]}
-                >
-                  {meta.icon}
-                </Animated.View>
-                <View style={{ flex: 1 }}>
-                  <View style={styles.itemHead}>
-                    <Text style={styles.itemTitle} numberOfLines={1}>
-                      {item.title}
+                <View style={styles.itemRow}>
+                  <Animated.View
+                    style={[
+                      styles.iconBox,
+                      { backgroundColor: meta.bg },
+                      isCriticalUnread ? { opacity: criticalPulse } : undefined,
+                    ]}
+                  >
+                    {meta.icon}
+                  </Animated.View>
+                  <View style={{ flex: 1 }}>
+                    <View style={styles.itemHead}>
+                      <Text style={styles.itemTitle} numberOfLines={1}>
+                        {item.title}
+                      </Text>
+                      <Text style={[styles.sevTag, { color: meta.fg }]}>{meta.label}</Text>
+                    </View>
+                    <Text style={styles.message} numberOfLines={2}>
+                      {item.message}
                     </Text>
-                    <Text style={[styles.sevTag, { color: meta.fg }]}>{meta.label}</Text>
+                    <Text style={styles.meta}>
+                      {formatDateTime(item.createdAt, vi)} · {item.source === 'ROBOT' ? 'Robot' : item.source}
+                    </Text>
                   </View>
-                  <Text style={styles.message} numberOfLines={2}>
-                    {item.message}
-                  </Text>
-                  <Text style={styles.meta}>
-                    {formatDateTime(item.createdAt, vi)} · {item.source === 'ROBOT' ? 'Robot' : item.source}
-                  </Text>
                 </View>
+                {thumbUri ? (
+                  <Image source={{ uri: thumbUri }} style={styles.listThumbImg} resizeMode="cover" />
+                ) : null}
               </TouchableOpacity>
             );
           }}
@@ -740,8 +811,7 @@ const styles = StyleSheet.create({
   container: { flex: 1, backgroundColor: '#F8FAFC' },
   listContent: { padding: 16, paddingBottom: 88 },
   item: {
-    flexDirection: 'row',
-    alignItems: 'flex-start',
+    flexDirection: 'column',
     gap: 10,
     padding: 13,
     borderRadius: 16,
@@ -749,6 +819,17 @@ const styles = StyleSheet.create({
     borderWidth: 1,
     borderColor: '#E2E8F0',
     marginBottom: 10,
+  },
+  itemRow: {
+    flexDirection: 'row',
+    alignItems: 'flex-start',
+    gap: 10,
+  },
+  listThumbImg: {
+    width: '100%',
+    height: 170,
+    borderRadius: 12,
+    backgroundColor: '#0F172A',
   },
   unread: { borderColor: '#93C5FD', backgroundColor: '#EFF6FF' },
   iconBox: { width: 38, height: 38, borderRadius: 12, alignItems: 'center', justifyContent: 'center' },
