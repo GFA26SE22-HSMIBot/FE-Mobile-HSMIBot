@@ -26,12 +26,13 @@ import {
   ZoomIn,
 } from 'lucide-react-native';
 import { HouseDetail } from '../../services/houseApi';
-import { bytesToBase64, LiveRecognitionEvent, robotApi } from '../../services/robotApi';
+import { LiveRecognitionEvent, robotApi } from '../../services/robotApi';
 import { runtimeApi } from '../../services/runtimeApi';
 import { RobotStatus } from '../../services/runtimeClient';
 import { formatDateTime } from '../../utils/dateTime';
 import { StreamSkeleton } from '../common/Skeleton';
 import { toast } from '../common/ToastHost';
+import { MjpegCanvasPlayer } from './MjpegCanvasPlayer';
 
 interface StreamPanelProps {
   house: HouseDetail | null;
@@ -57,9 +58,8 @@ export const StreamPanel: React.FC<StreamPanelProps> = ({ house, lang, onOpenStr
   const [robotStatus, setRobotStatus] = useState<RobotStatus | null>(null);
   const [streaming, setStreaming] = useState<boolean>(false);
   const [connecting, setConnecting] = useState<boolean>(false);
-  const [settledUri, setSettledUri] = useState<string | null>(null);
-  const [liveUri, setLiveUri] = useState<string | null>(null);
-  const [directSource, setDirectSource] = useState<{ uri: string; headers: Record<string, string> } | null>(null);
+  const [nativeStreamConfig, setNativeStreamConfig] = useState<{ url: string; token: string } | null>(null);
+  const [webFrameUri, setWebFrameUri] = useState<string | null>(null);
   const [streamError, setStreamError] = useState<string>('');
   const [fps, setFps] = useState<number>(0);
   const [zoom, setZoom] = useState<number>(1);
@@ -73,9 +73,7 @@ export const StreamPanel: React.FC<StreamPanelProps> = ({ house, lang, onOpenStr
   const { width: winW, height: winH } = useWindowDimensions();
   const streamAbortRef = useRef<AbortController | null>(null);
   const objectUrlRef = useRef<string | null>(null);
-  const isDecodingRef = useRef<boolean>(false);
-  const lastFramePaintRef = useRef<number>(0);
-  const decodeTimeoutRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const connectedToastRef = useRef<boolean>(false);
   const loadedEvidenceRef = useRef<Set<number>>(new Set());
   const livePulse = useRef(new Animated.Value(1)).current;
 
@@ -104,14 +102,9 @@ export const StreamPanel: React.FC<StreamPanelProps> = ({ house, lang, onOpenStr
     }
     setStreaming(false);
     setConnecting(false);
-    setDirectSource(null);
-    setSettledUri(null);
-    setLiveUri(null);
-    isDecodingRef.current = false;
-    if (decodeTimeoutRef.current) {
-      clearTimeout(decodeTimeoutRef.current);
-      decodeTimeoutRef.current = null;
-    }
+    setNativeStreamConfig(null);
+    setWebFrameUri(null);
+    connectedToastRef.current = false;
     setFps(0);
   }, []);
 
@@ -196,24 +189,19 @@ export const StreamPanel: React.FC<StreamPanelProps> = ({ house, lang, onOpenStr
         );
       }
 
-      const res = await robotApi.openCameraStream(robotId, controller.signal);
-      if (!res.ok) {
-        throw new Error(vi ? `Không mở được luồng camera (HTTP ${res.status})` : `Stream failed (HTTP ${res.status})`);
-      }
-
-      const reader = res.body?.getReader?.();
-      if (!reader) {
-        // Fallback for native runtimes without ReadableStream on fetch
+      if (Platform.OS !== 'web') {
         const src = await robotApi.getCameraStreamSource(robotId);
-        setDirectSource(src);
-        setConnecting(false);
-        toast.success(
-          vi ? 'Đã kết nối camera trực tiếp.' : 'Live camera stream connected.',
-          vi ? 'Stream' : 'Stream'
-        );
+        const token = (src.headers.Authorization || '').replace(/^Bearer\s+/i, '');
+        setNativeStreamConfig({ url: src.uri, token });
         return;
       }
 
+      const res = await robotApi.openCameraStream(robotId, controller.signal);
+      if (!res.ok || !res.body) {
+        throw new Error(vi ? `Không mở được luồng camera (HTTP ${res.status})` : `Stream failed (HTTP ${res.status})`);
+      }
+
+      const reader = res.body.getReader();
       toast.success(
         vi ? 'Đã kết nối camera trực tiếp.' : 'Live camera stream connected.',
         vi ? 'Stream' : 'Stream'
@@ -233,13 +221,10 @@ export const StreamPanel: React.FC<StreamPanelProps> = ({ house, lang, onOpenStr
         merged.set(value, buffer.length);
         buffer = merged;
 
-        // Extract complete JPEG frames using multipart Content-Length (fallback to SOI..EOI)
         while (true) {
           let jpeg: Uint8Array | null = null;
           const headerSep = findSequence(buffer, [0x0d, 0x0a, 0x0d, 0x0a]);
-          const soi = findSequence(buffer, [0xff, 0xd8]);
-
-          if (headerSep >= 0 && (soi < 0 || headerSep < soi)) {
+          if (headerSep >= 0) {
             let headerStr = '';
             for (let i = 0; i < headerSep; i++) headerStr += String.fromCharCode(buffer[i]);
             const clMatch = /content-length:\s*(\d+)/i.exec(headerStr);
@@ -251,51 +236,12 @@ export const StreamPanel: React.FC<StreamPanelProps> = ({ house, lang, onOpenStr
               buffer = buffer.slice(bodyStart + contentLen);
             }
           }
+          if (!jpeg) break;
 
-          if (!jpeg) {
-            if (soi < 0) {
-              if (buffer.length > 256 * 1024) buffer = new Uint8Array(0);
-              break;
-            }
-            const eoi = findSequence(buffer, [0xff, 0xd9], soi + 2);
-            if (eoi < 0) {
-              if (soi > 0) buffer = buffer.slice(soi);
-              break;
-            }
-            jpeg = buffer.slice(soi, eoi + 2);
-            buffer = buffer.slice(eoi + 2);
-          }
-
-          // Validate complete JPEG (both SOI 0xFF 0xD8 and EOI 0xFF 0xD9) to drop truncated/corrupt frames
-          if (
-            jpeg.length < 128 ||
-            jpeg[0] !== 0xff ||
-            jpeg[1] !== 0xd8 ||
-            jpeg[jpeg.length - 2] !== 0xff ||
-            jpeg[jpeg.length - 1] !== 0xd9
-          ) {
-            continue;
-          }
-
-          const nowMs = Date.now();
-          if (!isDecodingRef.current && nowMs - lastFramePaintRef.current >= 90) {
-            lastFramePaintRef.current = nowMs;
-            let nextFrameUri: string;
-            if (Platform.OS === 'web' && typeof Blob !== 'undefined' && typeof URL !== 'undefined') {
-              nextFrameUri = URL.createObjectURL(new Blob([jpeg as unknown as BlobPart], { type: 'image/jpeg' }));
-              if (objectUrlRef.current) URL.revokeObjectURL(objectUrlRef.current);
-              objectUrlRef.current = nextFrameUri;
-            } else {
-              nextFrameUri = `data:image/jpeg;base64,${bytesToBase64(jpeg)}`;
-            }
-            isDecodingRef.current = true;
-            if (decodeTimeoutRef.current) clearTimeout(decodeTimeoutRef.current);
-            decodeTimeoutRef.current = setTimeout(() => {
-              isDecodingRef.current = false;
-            }, 400);
-            setLiveUri(nextFrameUri);
-            setSettledUri((prev) => prev ?? nextFrameUri);
-          }
+          const nextUrl = URL.createObjectURL(new Blob([jpeg as unknown as BlobPart], { type: 'image/jpeg' }));
+          if (objectUrlRef.current) URL.revokeObjectURL(objectUrlRef.current);
+          objectUrlRef.current = nextUrl;
+          setWebFrameUri(nextUrl);
           setConnecting(false);
 
           frameCount += 1;
@@ -318,93 +264,81 @@ export const StreamPanel: React.FC<StreamPanelProps> = ({ house, lang, onOpenStr
     }
   };
 
-  const hasFrame = Boolean(directSource?.uri || settledUri || liveUri);
   const yawDeg =
     robotStatus?.pose && typeof robotStatus.pose.yaw === 'number'
       ? Math.round((((robotStatus.pose.yaw * 180) / Math.PI) % 360 + 360) % 360)
       : null;
 
-  const handleLiveLoaded = useCallback((_loadedUri: string) => {
-    setSettledUri((prev) => (_loadedUri === prev ? prev : _loadedUri));
-  }, []);
-
-  const handleSettledLoaded = useCallback(() => {
-    if (decodeTimeoutRef.current) {
-      clearTimeout(decodeTimeoutRef.current);
-      decodeTimeoutRef.current = null;
-    }
-    requestAnimationFrame(() => {
-      isDecodingRef.current = false;
-    });
-  }, []);
-
-  const handleLiveError = useCallback(() => {
-    if (decodeTimeoutRef.current) {
-      clearTimeout(decodeTimeoutRef.current);
-      decodeTimeoutRef.current = null;
-    }
-    isDecodingRef.current = false;
-  }, []);
-
-  const renderVideoSurface = () => {
-    if (!hasFrame) {
-      return (
-        <View style={styles.standbyOverlay}>
-          <View style={styles.standbyIconBox}>
-            <Video size={28} color="#60A5FA" />
-          </View>
-          <Text style={styles.standbyTitle}>
-            {connecting
-              ? vi
-                ? 'Đang kết nối luồng MJPEG...'
-                : 'Connecting MJPEG stream...'
-              : vi
-              ? 'Camera trực tiếp đang chờ'
-              : 'Live Camera Standby'}
-          </Text>
-          <Text style={styles.standbySub}>
-            {robotStatus?.online
-              ? vi
-                ? 'Nhấn "Bật Stream" để xem trực tiếp từ Robot'
-                : 'Tap "Start Stream" to watch live robot feed'
-              : vi
-              ? 'Robot hiện đang ngoại tuyến'
-              : 'Robot is currently offline'}
-          </Text>
-        </View>
+  const handleNativeLive = useCallback(() => {
+    setConnecting(false);
+    if (!connectedToastRef.current) {
+      connectedToastRef.current = true;
+      toast.success(
+        vi ? 'Đã kết nối camera trực tiếp.' : 'Live camera stream connected.',
+        vi ? 'Stream' : 'Stream'
       );
     }
-    if (directSource) {
-      return (
-        <Image
-          source={directSource}
-          fadeDuration={0}
-          style={[styles.streamImage, { transform: [{ scale: zoom }] }]}
-          resizeMode="contain"
-        />
-      );
-    }
+  }, [vi]);
+
+  const handleNativeError = useCallback(
+    (msg: string) => {
+      setStreamError(msg);
+      setStreaming(false);
+      setConnecting(false);
+      setNativeStreamConfig(null);
+      toast.error(msg, vi ? 'Lỗi Stream' : 'Stream Error');
+    },
+    [vi]
+  );
+
+  const renderVideoSurface = (isFs: boolean) => {
+    const showStandby = !streaming || connecting || (Platform.OS === 'web' && !webFrameUri);
+
     return (
       <>
-        {settledUri ? (
+        {Platform.OS !== 'web' && streaming && nativeStreamConfig && isFs === fullscreen ? (
+          <MjpegCanvasPlayer
+            streamUrl={nativeStreamConfig.url}
+            accessToken={nativeStreamConfig.token}
+            zoom={zoom}
+            onLive={handleNativeLive}
+            onFps={setFps}
+            onError={handleNativeError}
+          />
+        ) : null}
+
+        {Platform.OS === 'web' && webFrameUri ? (
           <Image
-            source={{ uri: settledUri }}
-            fadeDuration={0}
-            onLoad={handleSettledLoaded}
-            onError={handleLiveError}
-            style={[styles.streamImageLayer, { zIndex: 1, transform: [{ scale: zoom }] }]}
+            source={{ uri: webFrameUri }}
+            style={[styles.streamImage, { transform: [{ scale: zoom }] }]}
             resizeMode="contain"
           />
         ) : null}
-        {liveUri ? (
-          <Image
-            source={{ uri: liveUri }}
-            fadeDuration={0}
-            onLoad={() => handleLiveLoaded(liveUri)}
-            onError={handleLiveError}
-            style={[styles.streamImageLayer, { zIndex: 2, transform: [{ scale: zoom }] }]}
-            resizeMode="contain"
-          />
+
+        {showStandby ? (
+          <View style={[styles.standbyOverlay, { zIndex: 5 }]}>
+            <View style={styles.standbyIconBox}>
+              <Video size={28} color="#60A5FA" />
+            </View>
+            <Text style={styles.standbyTitle}>
+              {connecting
+                ? vi
+                  ? 'Đang kết nối luồng MJPEG...'
+                  : 'Connecting MJPEG stream...'
+                : vi
+                ? 'Camera trực tiếp đang chờ'
+                : 'Live Camera Standby'}
+            </Text>
+            <Text style={styles.standbySub}>
+              {robotStatus?.online
+                ? vi
+                  ? 'Nhấn "Bật Stream" để xem trực tiếp từ Robot'
+                  : 'Tap "Start Stream" to watch live robot feed'
+                : vi
+                ? 'Robot hiện đang ngoại tuyến'
+                : 'Robot is currently offline'}
+            </Text>
+          </View>
         ) : null}
       </>
     );
@@ -479,7 +413,7 @@ export const StreamPanel: React.FC<StreamPanelProps> = ({ house, lang, onOpenStr
         <>
       {/* 1. Live MJPEG Stream Viewport */}
       <View style={styles.viewport}>
-        {renderVideoSurface()}
+        {renderVideoSurface(false)}
         {renderViewportHud(false)}
       </View>
 
@@ -627,7 +561,7 @@ export const StreamPanel: React.FC<StreamPanelProps> = ({ house, lang, onOpenStr
                 }
           }
         >
-          {renderVideoSurface()}
+          {renderVideoSurface(true)}
           {renderViewportHud(true)}
         </View>
       </View>
