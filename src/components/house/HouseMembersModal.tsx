@@ -11,6 +11,7 @@ import {
 import { CheckCircle2, Crown, UserRound, X } from 'lucide-react-native';
 import { HouseDetail, MemberView } from '../../services/houseApi';
 import { useAppTranslation } from '../../i18n';
+import { MemberListSkeleton } from '../common/Skeleton';
 
 interface HouseMembersModalProps {
   visible: boolean;
@@ -54,7 +55,7 @@ export const HouseMembersModal: React.FC<HouseMembersModalProps> = ({
             <TouchableOpacity style={styles.close} onPress={onClose}><X size={20} color="#475569" /></TouchableOpacity>
           </View>
 
-          {loading ? <ActivityIndicator style={{ marginVertical: 32 }} color="#2563EB" /> : (
+          {loading ? <MemberListSkeleton /> : (
             <ScrollView contentContainerStyle={styles.list} showsVerticalScrollIndicator={false}>
               {members.length === 0 ? <Text style={styles.empty}>{t('houseMembers.empty')}</Text> : members.map((member) => (
                 <View key={member.houseMemberId} style={styles.memberRow}>
