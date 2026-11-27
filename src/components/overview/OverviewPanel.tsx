@@ -30,6 +30,7 @@ import { HouseDetail } from '../../services/houseApi';
 import { alertApi, AlertItem } from '../../services/alertApi';
 import { runtimeApi } from '../../services/runtimeApi';
 import { EnvironmentReading, Mission, Robot, RobotStatus } from '../../services/runtimeClient';
+import { formatTimeOnly } from '../../utils/dateTime';
 
 export type OverviewTargetTab = 'stream' | 'workflow' | 'alerts';
 
@@ -167,7 +168,8 @@ export const OverviewPanel: React.FC<OverviewPanelProps> = ({
     robots.find((r) => r.robotId === primaryStatus?.robotId) ?? robots[0] ?? null;
   const isOnline = Boolean(primaryStatus?.online);
   const batteryPct = deriveBatteryPct(primaryStatus);
-  const env = primaryStatus?.environment?.readings ?? null;
+  const envRaw = primaryStatus?.environment;
+  const env = envRaw ? (envRaw.readings ?? envRaw) : null;
 
   const sensorCards: Array<{
     key: string;
@@ -179,7 +181,7 @@ export const OverviewPanel: React.FC<OverviewPanelProps> = ({
   }> = [
     {
       key: 'temp',
-      label: vi ? 'Nhiệt độ' : 'Temp',
+      label: vi ? 'Nhiệt độ' : 'Temperature',
       unit: '°C',
       reading: env?.temperatureC,
       icon: <Thermometer size={18} color="#D97706" />,
@@ -187,7 +189,7 @@ export const OverviewPanel: React.FC<OverviewPanelProps> = ({
     },
     {
       key: 'smoke',
-      label: vi ? 'Khói (MQ-2)' : 'Smoke (MQ-2)',
+      label: vi ? 'Khói' : 'Smoke',
       unit: 'ADC',
       reading: env?.mq2RawAdc,
       icon: <Flame size={18} color="#E11D48" />,
@@ -203,7 +205,7 @@ export const OverviewPanel: React.FC<OverviewPanelProps> = ({
     },
     {
       key: 'air',
-      label: vi ? 'Không khí (MQ-135)' : 'Air (MQ-135)',
+      label: vi ? 'Không khí' : 'Air quality',
       unit: 'ADC',
       reading: env?.mq135RawAdc,
       icon: <Wind size={18} color="#0D9488" />,
@@ -226,27 +228,6 @@ export const OverviewPanel: React.FC<OverviewPanelProps> = ({
         <RefreshControl refreshing={refreshing} onRefresh={() => void loadData(true)} tintColor="#2563EB" />
       }
     >
-      {/* House Selector */}
-      {houses.length > 0 && (
-        <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={styles.houseRow}>
-          {houses.map((h) => {
-            const active = h.house.houseId === houseId;
-            return (
-              <TouchableOpacity
-                key={h.house.houseId}
-                onPress={() => onSelectHouse(h)}
-                activeOpacity={0.8}
-                style={[styles.houseChip, active && styles.houseChipActive]}
-              >
-                <Text style={[styles.houseChipText, active && styles.houseChipTextActive]}>
-                  {h.house.houseName} · {h.membership.role}
-                </Text>
-              </TouchableOpacity>
-            );
-          })}
-        </ScrollView>
-      )}
-
       {!houseId ? (
         <View style={styles.emptyCard}>
           <Bot size={36} color="#94A3B8" />
@@ -281,8 +262,8 @@ export const OverviewPanel: React.FC<OverviewPanelProps> = ({
                   <Text style={styles.heroSub}>
                     {isOnline
                       ? vi
-                        ? 'Đang kết nối trực tiếp (ROS2 / MQTT)'
-                        : 'Connected live (ROS2 / MQTT)'
+                        ? 'Đang kết nối trực tuyến'
+                        : 'Connected online'
                       : vi
                       ? 'Robot đang ngoại tuyến'
                       : 'Robot offline'}
@@ -326,7 +307,13 @@ export const OverviewPanel: React.FC<OverviewPanelProps> = ({
                     : '—'}
                 </Text>
                 <Text style={styles.telemetryHint}>
-                  {primaryStatus?.mode?.mode || (primaryStatus?.navigation?.armed ? 'NAV2' : 'IDLE')}
+                  {primaryStatus?.navigation?.armed
+                    ? vi
+                      ? 'Đang di chuyển'
+                      : 'Active'
+                    : vi
+                    ? 'Đang chờ'
+                    : 'Standby'}
                 </Text>
               </View>
 
@@ -336,14 +323,9 @@ export const OverviewPanel: React.FC<OverviewPanelProps> = ({
                   <Text style={styles.telemetryLabel}>{vi ? 'Cập nhật' : 'Updated'}</Text>
                 </View>
                 <Text style={styles.telemetryValue}>
-                  {primaryStatus?.lastSeenAt
-                    ? new Date(primaryStatus.lastSeenAt).toLocaleTimeString(vi ? 'vi-VN' : 'en-GB', {
-                        hour: '2-digit',
-                        minute: '2-digit',
-                      })
-                    : '—'}
+                  {formatTimeOnly(primaryStatus?.lastSeenAt, vi)}
                 </Text>
-                <Text style={styles.telemetryHint}>{primaryStatus?.source || '—'}</Text>
+                <Text style={styles.telemetryHint}>{isOnline ? (vi ? 'Trực tiếp' : 'Live') : (vi ? 'Đã lưu' : 'Saved')}</Text>
               </View>
             </View>
 
@@ -419,9 +401,10 @@ export const OverviewPanel: React.FC<OverviewPanelProps> = ({
               </Text>
               <Text style={styles.summarySub}>
                 {latestMission
-                  ? `${vi ? 'Trạng thái' : 'Status'}: ${latestMission.status} · ${new Date(
-                      latestMission.createdAt
-                    ).toLocaleTimeString(vi ? 'vi-VN' : 'en-GB', { hour: '2-digit', minute: '2-digit' })}`
+                  ? `${vi ? 'Trạng thái' : 'Status'}: ${latestMission.status} · ${formatTimeOnly(
+                      latestMission.createdAt,
+                      vi
+                    )}`
                   : vi
                   ? 'Nhấn để chọn Workflow và khởi chạy Robot'
                   : 'Tap to choose and run a Workflow'}

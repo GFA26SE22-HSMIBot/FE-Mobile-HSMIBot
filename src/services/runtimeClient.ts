@@ -16,6 +16,11 @@ export interface EnvironmentReading {
 export interface RobotEnvironment {
   receivedAt?: string | null;
   ageMs?: number | null;
+  sampleAgeMs?: number | null;
+  temperatureC?: EnvironmentReading | null;
+  mq2RawAdc?: EnvironmentReading | null;
+  humidityPct?: EnvironmentReading | null;
+  mq135RawAdc?: EnvironmentReading | null;
   readings?: {
     temperatureC?: EnvironmentReading | null;
     mq2RawAdc?: EnvironmentReading | null;
@@ -115,7 +120,21 @@ export function createRuntimeClient(transport: Transport) {
     stepTypes: (signal?: AbortSignal) => request<StepType[]>('/api/step-types', { signal }),
     robots: (house: number, signal?: AbortSignal) => request<Robot[]>(`/api/houses/${house}/robots`, { signal }),
     robotStatuses: (house: number, signal?: AbortSignal) => request<RobotStatus[]>(`/api/houses/${house}/robots/status`, { signal }),
-    async missions(house: number, page = 0, signal?: AbortSignal) { return toPage<Mission>(await request(`/api/houses/${house}/missions?page=${page}&size=20&sort=createdAt,desc`, { signal })); },
+    async missions(
+      house: number,
+      page = 0,
+      signal?: AbortSignal,
+      options?: { size?: number; status?: string; robotId?: number }
+    ) {
+      const params = new URLSearchParams({
+        page: String(page),
+        size: String(options?.size ?? 20),
+        sort: 'createdAt,desc',
+      });
+      if (options?.status && options.status !== 'ALL') params.set('status', options.status);
+      if (typeof options?.robotId === 'number' && options.robotId > 0) params.set('robotId', String(options.robotId));
+      return toPage<Mission>(await request(`/api/houses/${house}/missions?${params.toString()}`, { signal }));
+    },
     mission: (id: number, signal?: AbortSignal) => request<Mission>(`/api/missions/${id}`, { signal }),
     execution: (id: number, signal?: AbortSignal) => request<Execution>(`/api/missions/${id}/execution`, { signal }),
     routePlan: (id: number, signal?: AbortSignal) => request<RouteView>(`/api/missions/${id}/route-plan`, { signal }),

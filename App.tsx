@@ -20,6 +20,8 @@ import {
   Easing
 } from 'react-native';
 import { SafeAreaProvider, SafeAreaView } from 'react-native-safe-area-context';
+import Svg, { Path } from 'react-native-svg';
+import * as Notifications from 'expo-notifications';
 import { 
   Home, 
   Video, 
@@ -60,7 +62,8 @@ import {
   Sparkles,
   Server,
   Wifi,
-  WifiOff
+  WifiOff,
+  CheckCheck
 } from 'lucide-react-native';
 import { useAppTranslation, SupportedLanguage } from './src/i18n';
 import { 
@@ -84,6 +87,7 @@ import { MissionWorkspace } from './src/components/missions/MissionWorkspace';
 import { ToastProvider, toast } from './src/components/common/ToastHost';
 import { runtimeApi } from './src/services/runtimeApi';
 import { alertApi, AlertItem } from './src/services/alertApi';
+import { parseBackendDate } from './src/utils/dateTime';
 import {
   googleAuthConfig,
   googleClientIdFallback,
@@ -92,8 +96,39 @@ import {
 
 WebBrowser.maybeCompleteAuthSession();
 
+Notifications.setNotificationHandler({
+  handleNotification: async () => ({
+    shouldShowAlert: true,
+    shouldPlaySound: true,
+    shouldSetBadge: true,
+    shouldShowBanner: true,
+    shouldShowList: true,
+  }),
+});
+
 export type UserRole = 'admin' | 'member'; // admin = Homeowner / Gia chủ, member = Family Member / Thành viên
 export type MobileTab = 'overview' | 'stream' | 'workflow' | 'alerts' | 'settings';
+
+const GoogleLogoIcon = () => (
+  <Svg width={20} height={20} viewBox="0 0 24 24">
+    <Path
+      d="M22.56 12.25c0-.78-.07-1.53-.2-2.25H12v4.26h5.92c-.26 1.37-1.04 2.53-2.21 3.31v2.77h3.57c2.08-1.92 3.28-4.74 3.28-8.09z"
+      fill="#4285F4"
+    />
+    <Path
+      d="M12 23c2.97 0 5.46-.98 7.28-2.66l-3.57-2.77c-.98.66-2.23 1.06-3.71 1.06-2.86 0-5.29-1.93-6.16-4.53H2.18v2.84C3.99 20.53 7.7 23 12 23z"
+      fill="#34A853"
+    />
+    <Path
+      d="M5.84 14.09c-.22-.66-.35-1.36-.35-2.09s.13-1.43.35-2.09V7.07H2.18C1.43 8.55 1 10.22 1 12s.43 3.45 1.18 4.93l2.85-2.22.81-.62z"
+      fill="#FBBC05"
+    />
+    <Path
+      d="M12 5.38c1.62 0 3.06.56 4.21 1.64l3.15-3.15C17.45 2.09 14.97 1 12 1 7.7 1 3.99 3.47 2.18 7.07l3.66 2.84c.87-2.6 3.3-4.53 6.16-4.53z"
+      fill="#EA4335"
+    />
+  </Svg>
+);
 
 function MobileApp() {
   // Authentication & Screen Flow State
@@ -131,6 +166,8 @@ function MobileApp() {
   const [unreadAlertsCount, setUnreadAlertsCount] = useState<number>(0);
   const [robotConnected, setRobotConnected] = useState<boolean>(false);
   const [inDetailScreen, setInDetailScreen] = useState<boolean>(false);
+  const [markAllAlertSignal, setMarkAllAlertSignal] = useState<number>(0);
+  const [focusAlert, setFocusAlert] = useState<AlertItem | null>(null);
   const [incomingBannerAlert, setIncomingBannerAlert] = useState<AlertItem | null>(null);
   const lastSeenAlertIdRef = useRef<number | null>(null);
   const bannerTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
@@ -302,6 +339,23 @@ function MobileApp() {
       return;
     }
 
+    if (Platform.OS !== 'web') {
+      void (async () => {
+        try {
+          await Notifications.requestPermissionsAsync();
+          if (Platform.OS === 'android') {
+            await Notifications.setNotificationChannelAsync('hsmibot-alerts', {
+              name: 'HSMIBot Alerts',
+              importance: Notifications.AndroidImportance.HIGH,
+              sound: 'default',
+            });
+          }
+        } catch {
+          // Ignore permission setup errors in unsupported environments
+        }
+      })();
+    }
+
     let cancelled = false;
     const dismissBanner = () => {
       Animated.timing(bannerAnim, {
@@ -347,8 +401,20 @@ function MobileApp() {
             useNativeDriver: true,
           }).start();
 
+          if (Platform.OS !== 'web') {
+            void Notifications.scheduleNotificationAsync({
+              content: {
+                title: newest.title,
+                body: newest.message,
+                sound: 'default',
+                data: { alertId: newest.id },
+              },
+              trigger: null,
+            }).catch(() => {});
+          }
+
           if (bannerTimerRef.current) clearTimeout(bannerTimerRef.current);
-          bannerTimerRef.current = setTimeout(dismissBanner, 5500);
+          bannerTimerRef.current = setTimeout(dismissBanner, 3500);
         }
       } catch {
         // Ignore silent background polling failure
@@ -906,7 +972,48 @@ function MobileApp() {
         );
 
       case 'stream':
-        return <StreamPanel house={selectedHouse} lang={isVI ? 'vi' : 'en'} />;
+        return (
+          <StreamPanel
+            house={selectedHouse}
+            lang={isVI ? 'vi' : 'en'}
+            onOpenStrangerAlert={async (ev) => {
+              const hid = selectedHouse?.house.houseId;
+              if (!hid) {
+                selectTab('alerts');
+                return;
+              }
+              try {
+                const res = await alertApi.listAlerts({
+                  houseId: hid,
+                  type: 'UNKNOWN_PERSON',
+                  page: 0,
+                  size: 20,
+                  sort: 'createdAt,desc',
+                });
+                const list = res.content;
+                const targetDate = parseBackendDate(ev.capturedAt);
+                const targetMs = targetDate ? targetDate.getTime() : NaN;
+                let chosen = list[0] ?? null;
+                if (chosen && !Number.isNaN(targetMs)) {
+                  let bestDiff = Infinity;
+                  for (const a of list) {
+                    const aDate = parseBackendDate(a.createdAt);
+                    if (!aDate) continue;
+                    const diff = Math.abs(aDate.getTime() - targetMs);
+                    if (diff < bestDiff) {
+                      bestDiff = diff;
+                      chosen = a;
+                    }
+                  }
+                }
+                if (chosen) setFocusAlert(chosen);
+              } catch {
+                // Still navigate to alerts tab if lookup fails
+              }
+              selectTab('alerts');
+            }}
+          />
+        );
 
       case 'workflow':
         return (
@@ -927,6 +1034,9 @@ function MobileApp() {
             lang={isVI ? 'vi' : 'en'}
             onUnreadCountChange={setUnreadAlertsCount}
             onDetailChange={setInDetailScreen}
+            markAllSignal={markAllAlertSignal}
+            focusAlert={focusAlert}
+            onClearFocusAlert={() => setFocusAlert(null)}
           />
         );
 
@@ -1281,15 +1391,19 @@ function MobileApp() {
           <View style={styles.authDividerLine} />
         </View>
 
-        {/* Google Sign In Button */}
+        {/* Google Sign In Button (Image 1 pill style) */}
         <TouchableOpacity 
           style={styles.googleLoginBtn}
           onPress={handleGoogleLogin}
           activeOpacity={0.85}
           disabled={isAuthLoading}
         >
-          <Sparkles size={18} color="#4F46E5" />
-          <Text style={styles.googleLoginBtnText}>{t('auth.loginWithGoogle') || 'Đăng nhập với Google'}</Text>
+          <View style={styles.googleIconWrap}>
+            <GoogleLogoIcon />
+          </View>
+          <Text style={styles.googleLoginBtnText}>
+            {isVI ? 'Tiếp tục với Google' : 'Continue with Google'}
+          </Text>
         </TouchableOpacity>
 
         {/* Switch to Register */}
@@ -2224,17 +2338,51 @@ function MobileApp() {
         </Animated.View>
       )}
       
-      {/* Top Header Bar (hidden automatically inside any Detail screen) */}
+      {/* Per-Screen Header Bar (hidden automatically inside any Detail screen) */}
       {!inDetailScreen && (
         <View style={styles.topRoleBar}>
           <View style={styles.headerTitleGroup}>
             <View style={styles.headerLogoIconBox}>
-              <Bot size={20} color="#2563EB" />
+              {activeTab === 'overview' && <Bot size={20} color="#2563EB" />}
+              {activeTab === 'stream' && <Video size={20} color="#2563EB" />}
+              {activeTab === 'workflow' && <Sliders size={20} color="#2563EB" />}
+              {activeTab === 'alerts' && <ShieldAlert size={20} color="#2563EB" />}
+              {activeTab === 'settings' && <Settings size={20} color="#2563EB" />}
             </View>
-            <Text style={styles.topLogo}>HSMIBot</Text>
+            <Text style={styles.topLogo}>
+              {activeTab === 'overview'
+                ? isVI
+                  ? 'Tổng quan'
+                  : 'Overview'
+                : activeTab === 'stream'
+                ? isVI
+                  ? 'Xem trực tiếp'
+                  : 'Live Stream'
+                : activeTab === 'workflow'
+                ? isVI
+                  ? 'Quy trình & Nhiệm vụ'
+                  : 'Workflow & Missions'
+                : activeTab === 'alerts'
+                ? isVI
+                  ? 'Cảnh báo'
+                  : 'Alerts'
+                : isVI
+                ? 'Cài đặt'
+                : 'Settings'}
+            </Text>
           </View>
 
           <View style={styles.headerRightGroup}>
+            {activeTab === 'alerts' && (
+              <TouchableOpacity
+                accessibilityLabel={isVI ? 'Đánh dấu tất cả đã đọc' : 'Mark all as read'}
+                style={styles.headerMarkAllBtn}
+                activeOpacity={0.8}
+                onPress={() => setMarkAllAlertSignal((n) => n + 1)}
+              >
+                <CheckCheck size={16} color="#1D4ED8" />
+              </TouchableOpacity>
+            )}
             <View
               accessibilityLabel={
                 robotConnected
@@ -2261,7 +2409,7 @@ function MobileApp() {
                   { color: robotConnected ? '#15803D' : '#B91C1C' },
                 ]}
               >
-                {robotConnected ? (isVI ? 'Đã kết nối' : 'Online') : isVI ? 'Mất kết nối' : 'Offline'}
+                {robotConnected ? (isVI ? 'Online' : 'Online') : isVI ? 'Offline' : 'Offline'}
               </Text>
             </View>
           </View>
@@ -2414,6 +2562,16 @@ const styles = StyleSheet.create({
     flexDirection: 'row',
     alignItems: 'center',
     gap: 6,
+  },
+  headerMarkAllBtn: {
+    width: 30,
+    height: 30,
+    borderRadius: 10,
+    backgroundColor: '#EFF6FF',
+    borderWidth: 1,
+    borderColor: '#BFDBFE',
+    alignItems: 'center',
+    justifyContent: 'center',
   },
   robotConnBadge: {
     flexDirection: 'row',
@@ -3747,23 +3905,26 @@ const styles = StyleSheet.create({
     fontWeight: '700',
     color: '#94A3B8',
   },
-  // Google sign in button
+  // Google sign in button (pill light-gray style)
   googleLoginBtn: {
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'center',
-    gap: 8,
-    backgroundColor: '#FFFFFF',
-    borderWidth: 1.5,
-    borderColor: '#E2E8F0',
-    borderRadius: 14,
-    paddingVertical: 12,
-    marginBottom: 8,
+    backgroundColor: '#E5E7EB',
+    borderRadius: 999,
+    paddingVertical: 13,
+    paddingHorizontal: 20,
+    marginBottom: 10,
+    position: 'relative',
+  },
+  googleIconWrap: {
+    position: 'absolute',
+    left: 18,
   },
   googleLoginBtnText: {
-    fontSize: 14,
-    fontWeight: '700',
-    color: '#1E293B',
+    fontSize: 15,
+    fontWeight: '600',
+    color: '#111827',
   },
   // Register Account Badge
   accountTypeBadge: {

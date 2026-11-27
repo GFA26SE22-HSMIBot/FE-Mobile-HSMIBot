@@ -1,0 +1,20 @@
+# Đặc Tả Sản Phẩm Mobile (`FE-Mobile-HSMIBot`)
+
+Ứng dụng di động React Native (Expo) giúp gia chủ và thành viên giám sát, điều phối Robot HSMIBot và nhận cảnh báo an ninh/an toàn theo thời gian thực.
+
+## 5 Màn hình Chính (Thanh điều hướng dưới cùng)
+1. **Tổng quan (`overview`)** — `src/components/overview/OverviewPanel.tsx`
+   - Giao diện nền trắng sáng, hiển thị trạng thái Robot (Pin, Tọa độ, Thời gian cập nhật), nút thao tác nhanh (`Xem Stream`, `Chạy Workflow`), 4 thẻ cảm biến môi trường (`Nhiệt độ`, `Khói`, `Độ ẩm`, `Không khí`), và tóm tắt hoạt động/cảnh báo gần nhất.
+2. **Stream (`stream`)** — `src/components/stream/StreamPanel.tsx`
+   - Xem camera trực tiếp MJPEG từ Robot, zoom `1.0x–2.0x`, tọa độ hiện tại, và danh sách **5 sự kiện nhận diện khuôn mặt mới nhất** kèm bộ lọc nhanh `Tất cả` / `Người lạ`.
+3. **Workflow (`workflow`)** — `src/components/missions/MissionWorkspace.tsx`
+   - Gồm 2 tab: **Quy trình** (danh sách tên quy trình, chạm để mở màn hình chi tiết từng bước thân thiện + bật/tắt `Xem trước lộ trình` / `Ẩn lộ trình`) và **Nhiệm vụ** (nút `+ Thêm nhiệm vụ mới` mở modal nhập tên + chọn quy trình, chạm vào nhiệm vụ để mở màn hình chi tiết điều khiển `Bắt đầu` / `Hủy` và xem bằng chứng).
+4. **Cảnh báo (`alerts`)** — `src/components/alerts/AlertsPanel.tsx`
+   - Tải cuộn vô hạn 20 thông báo/lượt, hiển thị tối đa `99+` trên badge tab.
+   - **Nút bộ lọc thông minh nổi** (hơi mờ) ở góc dưới bên phải mở bảng lọc theo Trạng thái đọc, Mức độ, Loại sự cố và nút **Đánh dấu tất cả đã đọc**.
+   - Chạm vào thông báo để mở màn hình chi tiết riêng (tự động đánh dấu đã đọc, hiển thị ảnh bằng chứng từ `evidence` hoặc `/api/media/alert/{id}`).
+5. **Cài đặt (`settings`)** — `App.tsx`
+   - Hiển thị thông tin cơ bản người dùng (avatar, tên, email, vai trò), Quản lý thành viên gia đình (`HouseMembersModal`), Chế độ Vắng Nhà, Sửa thông tin cá nhân, Đổi mật khẩu, Liên kết Google, Đổi ngôn ngữ (`vi` / `en`), Đăng xuất.
+
+## Xác thực (`Auth`)
+- Đăng nhập Email/Mật khẩu, Đăng ký + xác minh OTP 6 chữ số, và **Tiếp tục với Google** (nút pill xám nhạt với logo Google 4 màu).
