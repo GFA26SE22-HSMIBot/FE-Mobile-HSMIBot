@@ -6,9 +6,9 @@ Cập nhật lần cuối: **2026-11-27** (Asia/Ho_Chi_Minh).
 - **5 màn hình chính** (`Tổng quan`, `Camera`, `Nhiệm vụ`, `Cảnh báo`, `Cài đặt`) đã nối API thật với Backend `https://hsmibot.io.vn`; tên tab dưới đã Việt hóa đầy đủ (`src/locales/vi/common.json`).
 - **Skeleton Loading (`src/components/common/Skeleton.tsx`):** Dùng chung 1 component `Skeleton` (hiệu ứng nhấp nháy mờ kiểu YouTube) cùng 6 layout khung riêng cho `OverviewPanel`, `StreamPanel`, `AlertsPanel`, `MissionWorkspace` (danh sách & chi tiết) và `HouseMembersModal`.
 - **Tổng quan (`OverviewPanel.tsx`):** Giao diện trắng sáng, đã bỏ chip `HSMIBot Lab · OWNER`, hiển thị cảm biến môi trường LIVE trực tiếp từ `status.environment` (`temperatureC`, `mq2RawAdc`, `humidityPct`, `mq135RawAdc`).
-- **Camera (`StreamPanel.tsx`):**
+- **Camera (`StreamPanel.tsx` & `MjpegCanvasPlayer.tsx`):**
   - Sửa kiểm tra trạng thái camera khớp DTO Backend (`streamAvailable` / `cameraConnected` / `status` thay vì `available`).
-  - Parse luồng MJPEG theo `Content-Length` + kiểm tra `SOI`/`EOI`, kết hợp 2 lớp `<Image>` cố định (`settledUri` + `liveUri` với `fadeDuration={0}`) để giảm nhiễu/nhấp nháy.
+  - Khắc phục triệt để hiện tượng giật/nhiễu hình bằng `react-native-webview` (`MjpegCanvasPlayer.tsx`): đọc trực tiếp byte MJPEG theo state-machine `Content-Length` (đồng bộ với `FE-Web-HSMIBot`), giải mã bằng `createImageBitmap` ở luồng C++ nền và vẽ nguyên tử lên `<canvas>` phần cứng (`LIVE • 14 FPS`), loại bỏ hoàn toàn chuyển đổi Base64 và re-render `<Image>` mỗi frame.
   - Thêm nút phóng to toàn màn hình (icon 4 góc vuông `Maximize2` / `Minimize2`) mở Modal xoay ngang 90° kiểu YouTube.
   - Bỏ hiển thị `%` độ tương đồng khó hiểu; hiển thị ảnh chứng cứ phía dưới từng thẻ nhận diện khuôn mặt khi có `hasEvidence`; chạm **Người lạ** mở thẳng Chi tiết Cảnh báo tương ứng.
 - **Quy trình & Nhiệm vụ (`MissionWorkspace.tsx`):** Tab Quy trình hiển thị tên & màn hình chi tiết từng bước thân thiện (bật/tắt `Xem trước lộ trình` / `Ẩn lộ trình`); tab Nhiệm vụ có modal tạo mới, Bộ lọc thông minh nổi mờ theo trạng thái, tải 10 mục/lượt với nút `Xem thêm nhiệm vụ trước đó`.
@@ -17,4 +17,4 @@ Cập nhật lần cuối: **2026-11-27** (Asia/Ho_Chi_Minh).
 
 ## Kết quả Kiểm tra Gần nhất
 - `FE-Mobile-HSMIBot`: `npx tsc --noEmit` (**0 lỗi**), `npm test` (**23/23 PASS**).
-- Android emulator (`emulator-5554`): Đã kiểm tra thực tế Camera stream mượt hơn (hết lỗi rách hình), nút phóng to toàn màn hình ngang, Skeleton loading ở Cảnh báo, và bộ lọc/cảm biến LIVE.
+- Android emulator (`emulator-5554`): Đã kiểm tra thực tế Camera stream qua `MjpegCanvasPlayer` đạt **`LIVE • 14 FPS`** mượt liên tục (hết nháy đen & hết nhiễu sọc, không cảnh báo), nút phóng to toàn màn hình ngang, Skeleton loading ở Cảnh báo, và bộ lọc/cảm biến LIVE.

@@ -521,6 +521,12 @@ function MobileApp() {
         const token = await authStorage.getAccessToken();
         if (token) {
           const acc = await accountApi.getMe();
+          if (acc.systemRole === 'ADMIN') {
+            await authApi.logout().catch(() => {});
+            await authStorage.clearAll();
+            setIsAuthenticated(false);
+            return;
+          }
           applyAccount(acc);
           setIsAuthenticated(true);
           await loadHouseContext();
@@ -559,6 +565,14 @@ function MobileApp() {
         email: cleanEmail,
         password: loginPassword,
       });
+      if (account.systemRole === 'ADMIN') {
+        await authApi.logout().catch(() => {});
+        throw new Error(
+          isVI
+            ? 'Tài khoản quản trị (Admin) chỉ được đăng nhập trên Web.'
+            : 'Admin accounts can only sign in on the Web portal.'
+        );
+      }
 
       applyAccount(account);
       await loadHouseContext();
@@ -634,6 +648,14 @@ function MobileApp() {
       }
 
       const { account } = await authApi.loginWithGoogle(token);
+      if (account.systemRole === 'ADMIN') {
+        await authApi.logout().catch(() => {});
+        throw new Error(
+          isVI
+            ? 'Tài khoản quản trị (Admin) chỉ được đăng nhập trên Web.'
+            : 'Admin accounts can only sign in on the Web portal.'
+        );
+      }
       applyAccount(account);
       await loadHouseContext();
 
