@@ -46,7 +46,7 @@ export const TERMINAL = new Set(['COMPLETED','FAILED','CANCELLED']);
 
 /** Mission Route Plan schema 1 (subset the mobile app shows). The plan is frozen by the Backend at Mission start. */
 export interface RouteIssue { code: string; message: string; workflowStepId: number | null; targetSeq: number | null; }
-export interface RoutePolicy { policyId: string; zoneKey: string; zoneName: string; ruleType: 'SPEED_LIMIT' | 'NO_STOP' | 'KEEP_OUT'; maxLinearVelocity: number | null; maxAngularVelocity: number | null; enforcement: string; }
+export interface RoutePolicy { policyId: string; zoneKey: string; zoneName: string; ruleType: 'SPEED_LIMIT' | 'FREE_SPEED' | 'KEEP_OUT'; maxLinearVelocity: number | null; maxAngularVelocity: number | null; enforcement: string; }
 export interface RouteTarget { seq: number; workflowStepId: number; kind: string; endpointKey: string | null; endpointName: string | null; x: number; y: number; policyIds: string[]; conditional: boolean; }
 export interface RouteStep { missionStepId: number | null; workflowStepId: number; name: string; action: string; zoneKey: string | null; returnToStart: boolean | null; targetSeqs: number[]; conditional: boolean; }
 export interface RoutePlan { schemaVersion: number; planVersion: number; mapId: number; mapName: string; snapshotPolicy: string; policies: RoutePolicy[]; steps: RouteStep[]; targets: RouteTarget[]; warnings: RouteIssue[]; }
@@ -72,7 +72,7 @@ export function routeRows(plan: RoutePlan, progress?: RouteView['progress']): Ro
 
 export function ruleText(policy: RoutePolicy, vi: boolean): string {
   if (policy.ruleType === 'SPEED_LIMIT') return `${vi ? 'Giới hạn' : 'Limit'} ≤ ${policy.maxLinearVelocity?.toFixed(2) ?? '?'} m/s, ≤ ${policy.maxAngularVelocity?.toFixed(2) ?? '?'} rad/s`;
-  if (policy.ruleType === 'NO_STOP') return vi ? 'Cấm dừng' : 'No stopping';
+  if (policy.ruleType === 'FREE_SPEED') return vi ? 'Không giới hạn tốc độ' : 'No speed limit';
   return vi ? 'Cấm vào' : 'Keep out';
 }
 
