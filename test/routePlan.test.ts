@@ -34,12 +34,12 @@ test('route endpoints are read-only and Backend refusals keep their code and mes
   const calls: Array<{ path: string; init?: RequestInit }> = [];
   const api = createRuntimeClient(async (path, init) => {
     calls.push({ path, init });
-    if (path.includes('route-preview')) return Response.json({ code: 'NO_STOP_TARGET', message: "Điểm 'EP' nằm trong Zone cấm dừng." }, { status: 409 });
+    if (path.includes('route-preview')) return Response.json({ code: 'TARGET_IN_KEEP_OUT', message: "Điểm 'EP' nằm trong Zone cấm vào." }, { status: 409 });
     return Response.json({ data: { missionId: 7, missionStatus: 'RUNNING', plan, progress: null, live: null } });
   });
   const view = await api.routePlan(7);
   assert.equal(view.plan?.targets.length, 4);
-  await assert.rejects(api.routePreview(3, 12), (e: RuntimeApiError) => e.code === 'NO_STOP_TARGET' && e.message.includes('cấm dừng'));
+  await assert.rejects(api.routePreview(3, 12), (e: RuntimeApiError) => e.code === 'TARGET_IN_KEEP_OUT' && e.message.includes('cấm vào'));
   assert.deepEqual(calls.map(c => c.path), ['/api/missions/7/route-plan', '/api/houses/3/workflows/12/route-preview']);
   assert.ok(calls.every(c => !c.init?.method));
 });
