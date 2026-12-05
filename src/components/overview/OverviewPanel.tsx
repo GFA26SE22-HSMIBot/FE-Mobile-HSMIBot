@@ -45,7 +45,7 @@ interface OverviewPanelProps {
 }
 
 function deriveBatteryPct(status: RobotStatus | null): number | null {
-  if (!status) return null;
+  if (!status?.online) return null;
   if (typeof status.batteryLevel === 'number' && Number.isFinite(status.batteryLevel)) {
     return Math.max(0, Math.min(100, Math.round(status.batteryLevel)));
   }
@@ -290,7 +290,7 @@ export const OverviewPanel: React.FC<OverviewPanelProps> = ({
                   {batteryPct !== null ? `${batteryPct}%` : '—'}
                 </Text>
                 <Text style={styles.telemetryHint}>
-                  {typeof primaryStatus?.batteryVoltage === 'number'
+                  {primaryStatus?.online && typeof primaryStatus.batteryVoltage === 'number'
                     ? `${primaryStatus.batteryVoltage.toFixed(1)}V`
                     : 'N/A'}
                 </Text>
