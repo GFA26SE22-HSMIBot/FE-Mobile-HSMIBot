@@ -49,11 +49,6 @@ function deriveBatteryPct(status: RobotStatus | null): number | null {
   if (typeof status.batteryLevel === 'number' && Number.isFinite(status.batteryLevel)) {
     return Math.max(0, Math.min(100, Math.round(status.batteryLevel)));
   }
-  const v = status.batteryVoltage;
-  if (typeof v === 'number' && Number.isFinite(v)) {
-    if (v > 9.0) return Math.max(5, Math.min(100, Math.round(((v - 9.6) / (12.6 - 9.6)) * 100)));
-    if (v > 5.5) return Math.max(5, Math.min(100, Math.round(((v - 6.4) / (8.4 - 6.4)) * 100)));
-  }
   return null;
 }
 
