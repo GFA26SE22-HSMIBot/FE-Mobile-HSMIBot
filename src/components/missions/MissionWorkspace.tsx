@@ -27,8 +27,10 @@ import {
   X,
 } from 'lucide-react-native';
 import type { HouseDetail } from '../../services/houseApi';
+import { accessMessage, isHousePolicyDenied, type AccessState } from '../../services/houseAccess';
 import { runtimeApi } from '../../services/runtimeApi';
 import { DetailSkeleton, WorkflowListSkeleton } from '../common/Skeleton';
+import { HouseAccessNotice } from '../common/HouseAccessNotice';
 import {
   Execution,
   executionMedia,
@@ -57,6 +59,9 @@ interface Props {
   lang: 'vi' | 'en';
   initialTab?: Tab;
   onDetailChange?: (isDetail: boolean) => void;
+  historyAccess: AccessState;
+  mediaAccess: AccessState;
+  onRetryAccess: () => void;
 }
 
 const ACTION_LABELS: Record<string, { vi: string; en: string }> = {
@@ -163,6 +168,9 @@ export function MissionWorkspace(props: Props) {
           lang={props.lang}
           initialTab={props.initialTab}
           onDetailChange={props.onDetailChange}
+          historyAccess={props.historyAccess}
+          mediaAccess={props.mediaAccess}
+          onRetryAccess={props.onRetryAccess}
         />
       ) : (
         <View style={styles.emptyWrap}>
@@ -178,11 +186,17 @@ function HouseWorkspace({
   lang,
   initialTab = 'workflows',
   onDetailChange,
+  historyAccess,
+  mediaAccess,
+  onRetryAccess,
 }: {
   houseId: number;
   lang: 'vi' | 'en';
   initialTab?: Tab;
   onDetailChange?: (isDetail: boolean) => void;
+  historyAccess: AccessState;
+  mediaAccess: AccessState;
+  onRetryAccess: () => void;
 }) {
   const c = copy[lang];
   const vi = lang === 'vi';
@@ -225,6 +239,7 @@ function HouseWorkspace({
   const [busy, setBusy] = useState(false);
   const [reload, setReload] = useState(0);
   const [readError, setReadError] = useState('');
+  const [historyDenied, setHistoryDenied] = useState(false);
   const [workflowError, setWorkflowError] = useState('');
   const [detailError, setDetailError] = useState('');
   const [error, setError] = useState('');
@@ -232,6 +247,8 @@ function HouseWorkspace({
   const mounted = useRef(true);
   const busyRef = useRef(false);
   const intent = useRef<{ fingerprint: string; key: string } | null>(null);
+  const missionAccess = historyAccess === 'allowed' && historyDenied ? 'denied' : historyAccess;
+  const readMissions = historyAccess === 'allowed';
 
   useEffect(() => {
     mounted.current = true;
@@ -272,10 +289,10 @@ function HouseWorkspace({
   useEffect(() => {
     const isDetail =
       (tab === 'workflows' && selectedWorkflowId > 0) ||
-      (tab === 'missions' && missionId > 0);
+      (tab === 'missions' && missionId > 0 && missionAccess === 'allowed');
     onDetailChange?.(isDetail);
     return () => onDetailChange?.(false);
-  }, [tab, selectedWorkflowId, missionId, onDetailChange]);
+  }, [tab, selectedWorkflowId, missionId, missionAccess, onDetailChange]);
 
   useEffect(() => {
     const controller = new AbortController();
@@ -286,10 +303,10 @@ function HouseWorkspace({
       runtimeApi.stepTypes(controller.signal),
       runtimeApi.robots(houseId, controller.signal),
       runtimeApi.workflows(houseId, workflowPage, controller.signal),
-      runtimeApi.missions(houseId, page, controller.signal, {
+      readMissions ? runtimeApi.missions(houseId, page, controller.signal, {
         size: 10,
         status: missionStatusFilter,
-      }),
+      }) : Promise.resolve(null),
     ]).then(([cat, r, w, m]) => {
       if (controller.signal.aborted) return;
       if (cat.status === 'fulfilled') setCatalog(cat.value);
@@ -303,19 +320,24 @@ function HouseWorkspace({
           w.value.content.some((x) => x.workflowId === id) ? id : w.value.content[0]?.workflowId || 0
         );
       }
-      if (m.status === 'fulfilled') {
-        setMissionTotalPages(Math.max(1, m.value.totalPages ?? 1));
+      const denied = m.status === 'rejected' && isHousePolicyDenied(m.reason);
+      setHistoryDenied(denied);
+      if (m.status === 'fulfilled' && m.value) {
+        const value = m.value;
+        setMissionTotalPages(Math.max(1, value.totalPages ?? 1));
         if (page === 0) {
-          setMissionItems(m.value.content);
+          setMissionItems(value.content);
         } else {
           setMissionItems((prev) => {
             const seen = new Set(prev.map((x) => x.id));
-            return [...prev, ...m.value.content.filter((x) => !seen.has(x.id))];
+            return [...prev, ...value.content.filter((x) => !seen.has(x.id))];
           });
         }
+      } else if (!readMissions || denied) {
+        setMissionItems([]);
       }
       setReadError(
-        [cat, r, w, m]
+        (denied ? [cat, r, w] : [cat, r, w, m])
           .filter((x) => x.status === 'rejected')
           .map((x) => (x as PromiseRejectedResult).reason?.message || c.unchanged)
           .join('\n')
@@ -325,7 +347,7 @@ function HouseWorkspace({
       setMissionLoadingMore(false);
     });
     return () => controller.abort();
-  }, [houseId, page, workflowPage, missionStatusFilter, reload, c.unchanged]);
+  }, [houseId, page, workflowPage, missionStatusFilter, reload, c.unchanged, readMissions]);
 
   // Fetch Workflow Detail when viewing a dedicated Workflow Detail screen
   useEffect(() => {
@@ -376,7 +398,7 @@ function HouseWorkspace({
   }, [missionId]);
 
   useEffect(() => {
-    if (!missionId || !foreground) return;
+    if (!missionId || !foreground || missionAccess !== 'allowed') return;
     const controller = new AbortController();
     let timer: ReturnType<typeof setTimeout>;
     const load = async () => {
@@ -386,6 +408,11 @@ function HouseWorkspace({
         runtimeApi.routePlan(missionId, controller.signal),
       ]);
       if (controller.signal.aborted) return;
+      if ([m, e, r].some((result) => result.status === 'rejected' &&
+        isHousePolicyDenied(result.reason))) {
+        setHistoryDenied(true);
+        return;
+      }
       if (m.status === 'fulfilled') setMission(m.value);
       if (e.status === 'fulfilled') setExecution(e.value);
       if (r.status === 'fulfilled') setRoute(r.value);
@@ -404,7 +431,7 @@ function HouseWorkspace({
       controller.abort();
       clearTimeout(timer);
     };
-  }, [missionId, reload, foreground, c.unchanged]);
+  }, [missionId, reload, foreground, c.unchanged, missionAccess]);
 
   const getEnabledSteps = (wf: Workflow | null) =>
     wf?.tasks
@@ -515,10 +542,17 @@ function HouseWorkspace({
   };
 
   const mediaController = useRef<AbortController | null>(null);
-  useEffect(() => () => mediaController.current?.abort(), [missionId]);
+  useEffect(() => {
+    if (mediaAccess !== 'allowed') {
+      setMedia([]);
+      setMediaError('');
+      setMediaLoading(false);
+    }
+    return () => mediaController.current?.abort();
+  }, [missionId, mediaAccess]);
 
   const loadMedia = async () => {
-    if (!execution) return;
+    if (!execution || mediaAccess !== 'allowed') return;
     mediaController.current?.abort();
     const controller = new AbortController();
     mediaController.current = controller;
@@ -538,7 +572,8 @@ function HouseWorkspace({
       }
     } catch (e) {
       if (!controller.signal.aborted) {
-        setMediaError(e instanceof Error ? e.message : c.unchanged);
+        setMediaError(isHousePolicyDenied(e) ? accessMessage('denied', vi) :
+          e instanceof Error ? e.message : c.unchanged);
       }
     } finally {
       if (!controller.signal.aborted) setMediaLoading(false);
@@ -716,6 +751,31 @@ function HouseWorkspace({
       </View>
     </Modal>
   );
+
+  const renderTabs = () => (
+    <View style={styles.tabs}>
+      {(['workflows', 'missions'] as Tab[]).map((key) => (
+        <TouchableOpacity
+          accessibilityRole="tab"
+          accessibilityState={{ selected: key === tab }}
+          key={key}
+          style={[styles.tabPill, key === tab && styles.tabPillActive]}
+          onPress={() => setTab(key)}
+        >
+          <Text style={[styles.tabPillText, key === tab && styles.tabPillTextActive]}>{c[key]}</Text>
+        </TouchableOpacity>
+      ))}
+    </View>
+  );
+
+  if (tab === 'missions' && missionAccess !== 'allowed') {
+    return (
+      <View style={styles.content}>
+        {renderTabs()}
+        <HouseAccessNotice state={missionAccess} vi={vi} onRetry={onRetryAccess} />
+      </View>
+    );
+  }
 
   // 1. Dedicated Full-Screen Workflow Detail View
   if (tab === 'workflows' && selectedWorkflowId > 0) {
@@ -946,30 +1006,34 @@ function HouseWorkspace({
 
               <View style={styles.card}>
                 <Text style={styles.heading}>{c.media}</Text>
-                {button(
-                  mediaLoading ? c.loading : c.viewMedia,
-                  () => void loadMedia(),
-                  !execution || mediaLoading
-                )}
-                {!!mediaError && <Text style={styles.error}>{mediaError}</Text>}
-                {!mediaLoading && !media.length && (
-                  <Text style={styles.message}>{c.noMedia}</Text>
-                )}
-                {media.map((m) => (
-                  <View key={m.id} style={styles.step}>
-                    <Text style={styles.stepSub}>{m.fileName || m.mediaType}</Text>
-                    {m.mediaType === 'IMAGE' && (
-                      <Image
-                        accessibilityLabel={m.fileName || `Media ${m.id}`}
-                        source={{ uri: m.url }}
-                        style={styles.image}
-                      />
+                {mediaAccess !== 'allowed' ? (
+                  <HouseAccessNotice state={mediaAccess} vi={vi} onRetry={onRetryAccess} />
+                ) : (
+                  <>
+                    {button(
+                      mediaLoading ? c.loading : c.viewMedia,
+                      () => void loadMedia(),
+                      !execution || mediaLoading
                     )}
-                    {button(c.open, () => {
-                      void Linking.openURL(m.url).catch((e) => setMediaError(e.message));
-                    })}
-                  </View>
-                ))}
+                    {!!mediaError && <Text style={styles.error}>{mediaError}</Text>}
+                    {!mediaLoading && !media.length && <Text style={styles.message}>{c.noMedia}</Text>}
+                    {media.map((m) => (
+                      <View key={m.id} style={styles.step}>
+                        <Text style={styles.stepSub}>{m.fileName || m.mediaType}</Text>
+                        {m.mediaType === 'IMAGE' && (
+                          <Image
+                            accessibilityLabel={m.fileName || `Media ${m.id}`}
+                            source={{ uri: m.url }}
+                            style={styles.image}
+                          />
+                        )}
+                        {button(c.open, () => {
+                          void Linking.openURL(m.url).catch((e) => setMediaError(e.message));
+                        })}
+                      </View>
+                    ))}
+                  </>
+                )}
               </View>
             </>
           )}
@@ -1085,21 +1149,7 @@ function HouseWorkspace({
           onEndReachedThreshold={0.35}
           ListHeaderComponent={
             <View style={{ gap: 10 }}>
-              <View style={styles.tabs}>
-                {(['workflows', 'missions'] as Tab[]).map((key) => (
-                  <TouchableOpacity
-                    accessibilityRole="tab"
-                    accessibilityState={{ selected: key === tab }}
-                    key={key}
-                    style={[styles.tabPill, key === tab && styles.tabPillActive]}
-                    onPress={() => setTab(key)}
-                  >
-                    <Text style={[styles.tabPillText, key === tab && styles.tabPillTextActive]}>
-                      {c[key]}
-                    </Text>
-                  </TouchableOpacity>
-                ))}
-              </View>
+              {renderTabs()}
 
               <TouchableOpacity
                 style={styles.newMissionBtn}
@@ -1209,21 +1259,7 @@ function HouseWorkspace({
           />
         }
       >
-        <View style={styles.tabs}>
-          {(['workflows', 'missions'] as Tab[]).map((key) => (
-            <TouchableOpacity
-              accessibilityRole="tab"
-              accessibilityState={{ selected: key === tab }}
-              key={key}
-              style={[styles.tabPill, key === tab && styles.tabPillActive]}
-              onPress={() => setTab(key)}
-            >
-              <Text style={[styles.tabPillText, key === tab && styles.tabPillTextActive]}>
-                {c[key]}
-              </Text>
-            </TouchableOpacity>
-          ))}
-        </View>
+        {renderTabs()}
 
         {!!readError && (
           <Text accessibilityRole="alert" style={styles.error}>

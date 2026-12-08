@@ -28,8 +28,10 @@ import {
   X,
 } from 'lucide-react-native';
 import { AlertItem, AlertMediaItem, alertApi } from '../../services/alertApi';
+import { isHousePolicyDenied, type AccessState } from '../../services/houseAccess';
 import { formatDateTime } from '../../utils/dateTime';
 import { AlertsListSkeleton } from '../common/Skeleton';
+import { HouseAccessNotice } from '../common/HouseAccessNotice';
 import { toast } from '../common/ToastHost';
 
 interface AlertsPanelProps {
@@ -40,6 +42,8 @@ interface AlertsPanelProps {
   markAllSignal?: number;
   focusAlert?: AlertItem | null;
   onClearFocusAlert?: () => void;
+  mediaAccess: AccessState;
+  onRetryAccess: () => void;
 }
 
 type ReadFilter = 'all' | 'unread' | 'read';
@@ -56,9 +60,12 @@ export const AlertsPanel: React.FC<AlertsPanelProps> = ({
   markAllSignal = 0,
   focusAlert,
   onClearFocusAlert,
+  mediaAccess,
+  onRetryAccess,
 }) => {
   const vi = lang === 'vi';
   const [items, setItems] = useState<AlertItem[]>([]);
+  const [historyDenied, setHistoryDenied] = useState(false);
 
   // Active smart filter state
   const [readFilter, setReadFilter] = useState<ReadFilter>('all');
@@ -108,6 +115,11 @@ export const AlertsPanel: React.FC<AlertsPanelProps> = ({
   }, [criticalPulse]);
 
   useEffect(() => {
+    if (mediaAccess !== 'allowed') {
+      loadedThumbRef.current.clear();
+      setListThumbnails({});
+      return;
+    }
     let cancelled = false;
     const pending = items.filter((it) => !loadedThumbRef.current.has(it.id));
     if (pending.length === 0) return;
@@ -161,7 +173,7 @@ export const AlertsPanel: React.FC<AlertsPanelProps> = ({
     return () => {
       cancelled = true;
     };
-  }, [items]);
+  }, [items, mediaAccess]);
 
   const syncUnreadTotal = useCallback(async () => {
     if (!houseId) {
@@ -180,6 +192,7 @@ export const AlertsPanel: React.FC<AlertsPanelProps> = ({
     async (targetPage: number, mode: 'initial' | 'refresh' | 'more') => {
       if (!houseId) {
         setItems([]);
+        setHistoryDenied(false);
         setTotalPages(1);
         onUnreadCountChange?.(0);
         return;
@@ -200,6 +213,7 @@ export const AlertsPanel: React.FC<AlertsPanelProps> = ({
           ...(typeFilter !== 'ALL' ? { type: typeFilter } : {}),
         });
 
+        setHistoryDenied(false);
         setPage(res.number ?? targetPage);
         setTotalPages(Math.max(1, res.totalPages ?? 1));
 
@@ -213,6 +227,12 @@ export const AlertsPanel: React.FC<AlertsPanelProps> = ({
         }
         void syncUnreadTotal();
       } catch (err: any) {
+        if (isHousePolicyDenied(err)) {
+          setHistoryDenied(true);
+          setItems([]);
+          onUnreadCountChange?.(0);
+          return;
+        }
         if (targetPage === 0) setItems([]);
         toast.error(
           err?.message || (vi ? 'Không thể tải danh sách cảnh báo.' : 'Failed to load alerts.'),
@@ -245,7 +265,7 @@ export const AlertsPanel: React.FC<AlertsPanelProps> = ({
     setSelected(initialSelected);
     setMediaList([]);
     setMediaPreviews({});
-    setMediaLoading(true);
+    setMediaLoading(mediaAccess === 'allowed');
 
     if (!item.readAt) {
       setItems((old) =>
@@ -278,6 +298,7 @@ export const AlertsPanel: React.FC<AlertsPanelProps> = ({
       const freshAlert = await alertApi.getAlert(item.id).catch(() => initialSelected);
       const mergedAlert = { ...freshAlert, readAt: freshAlert.readAt || optimisticReadAt };
       setSelected(mergedAlert);
+      if (mediaAccess !== 'allowed') return;
 
       const evidenceItems: AlertMediaItem[] = Array.isArray(mergedAlert.evidence) && mergedAlert.evidence.length > 0
         ? mergedAlert.evidence.map((e) => ({
@@ -419,6 +440,9 @@ export const AlertsPanel: React.FC<AlertsPanelProps> = ({
   };
 
   // Dedicated Full-Screen Alert Detail View
+  if (historyDenied) {
+    return <HouseAccessNotice state="denied" vi={vi} />;
+  }
   if (selected) {
     const meta = severityMeta(selected.severity);
     return (
@@ -481,7 +505,9 @@ export const AlertsPanel: React.FC<AlertsPanelProps> = ({
               </Text>
             </View>
 
-            {mediaLoading ? (
+            {mediaAccess !== 'allowed' ? (
+              <HouseAccessNotice state={mediaAccess} vi={vi} onRetry={onRetryAccess} />
+            ) : mediaLoading ? (
               <ActivityIndicator color="#2563EB" style={{ marginVertical: 20 }} />
             ) : Object.keys(mediaPreviews).length > 0 ? (
               <View style={{ gap: 10 }}>
@@ -580,7 +606,7 @@ export const AlertsPanel: React.FC<AlertsPanelProps> = ({
           renderItem={({ item }) => {
             const meta = severityMeta(item.severity);
             const isCriticalUnread = item.severity?.toUpperCase() === 'CRITICAL' && !item.readAt;
-            const thumbUri = listThumbnails[item.id];
+            const thumbUri = mediaAccess === 'allowed' ? listThumbnails[item.id] : undefined;
             return (
               <TouchableOpacity
                 activeOpacity={0.85}

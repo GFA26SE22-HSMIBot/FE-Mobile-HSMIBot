@@ -1,6 +1,7 @@
 import { authApi } from './authApi';
 import { getApiBaseUrl } from './apiConfig';
 import { authStorage } from './authStorage';
+import { RuntimeApiError } from './runtimeClient';
 
 export interface RobotCameraStatus {
   available?: boolean;
@@ -65,7 +66,7 @@ export const robotApi = {
     const res = await authApi.authFetch(`/api/robots/${robotId}/camera/status`, { method: 'GET', signal });
     const json = await res.json().catch(() => null);
     if (!res.ok) {
-      throw new Error(json?.message || `Camera unavailable (${res.status})`);
+      throw new RuntimeApiError(json?.message || `Camera unavailable (${res.status})`, res.status, json?.code);
     }
     return unwrapData<RobotCameraStatus>(json);
   },

@@ -27,6 +27,12 @@ export interface HouseDetail {
   membership: MemberView;
 }
 
+export interface HouseAccessPolicy {
+  memberLiveViewEnabled: boolean;
+  memberHistoryEnabled: boolean;
+  memberMediaEnabled: boolean;
+}
+
 export interface PageView<T> {
   items: T[];
   page: number;
@@ -118,6 +124,15 @@ export const houseApi = {
   },
   getHouse(houseId: number) {
     return read<HouseDetail>(`/api/houses/${houseId}`);
+  },
+  async getAccessPolicy(houseId: number, signal?: AbortSignal): Promise<HouseAccessPolicy> {
+    const policy = await read<HouseAccessPolicy>(`/api/houses/${houseId}/access-policy`, { signal });
+    if (
+      typeof policy?.memberLiveViewEnabled !== 'boolean' ||
+      typeof policy.memberHistoryEnabled !== 'boolean' ||
+      typeof policy.memberMediaEnabled !== 'boolean'
+    ) throw new Error('Invalid house access policy');
+    return policy;
   },
   updateHouse(houseId: number, data: HouseWrite) {
     return read<HouseView>(`/api/houses/${houseId}`, { method: 'PUT', ...jsonBody(data) });

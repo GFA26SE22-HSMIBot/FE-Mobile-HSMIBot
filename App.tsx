@@ -86,6 +86,8 @@ import { AwayModeView, HouseDetail, HouseInvitationView, MemberView, houseApi } 
 import { houseFromAcceptedInvitation, selectHouseContext } from './src/services/houseSelection';
 import { HouseMembersModal } from './src/components/house/HouseMembersModal';
 import { HouseInvitationsModal } from './src/components/house/HouseInvitationsModal';
+import { useHouseReadAccess } from './src/components/house/useHouseReadAccess';
+import { HouseAccessNotice } from './src/components/common/HouseAccessNotice';
 import { AlertsPanel } from './src/components/alerts/AlertsPanel';
 import { OverviewPanel } from './src/components/overview/OverviewPanel';
 import { StreamPanel } from './src/components/stream/StreamPanel';
@@ -221,6 +223,11 @@ function MobileApp() {
   }, [displayedHouseId]);
   // Quyền UI suy ra duy nhất từ membership của nhà đang chọn (OWNER -> admin, còn lại -> member).
   const role: UserRole = selectedHouse?.membership?.role === 'OWNER' ? 'admin' : 'member';
+  const { live: liveAccess, history: historyAccess, media: mediaAccess, retryAccess } = useHouseReadAccess(
+    isAuthenticated ? displayedHouseId : null,
+    isAuthenticated ? selectedHouse?.membership.role : undefined,
+    activeTab,
+  );
   const [houseMembers, setHouseMembers] = useState<MemberView[]>([]);
   const [isHouseLoading, setIsHouseLoading] = useState(false);
   const [showMembersModal, setShowMembersModal] = useState(false);
@@ -450,11 +457,13 @@ function MobileApp() {
   // YouTube/Facebook-style Live In-App Alert Banner when Robot sends a new alert
   useEffect(() => {
     const houseId = displayedHouseId;
-    if (!isAuthenticated || !houseId) {
+    if (!isAuthenticated || !houseId || historyAccess === 'denied') {
       lastSeenAlertIdRef.current = null;
       setIncomingBannerAlert(null);
+      setUnreadAlertsCount(0);
       return;
     }
+    if (historyAccess !== 'allowed') return;
 
     if (Platform.OS !== 'web') {
       void (async () => {
@@ -464,7 +473,7 @@ function MobileApp() {
             await Notifications.setNotificationChannelAsync('hsmibot-alerts', {
               name: 'HSMIBot Alerts',
               importance: Notifications.AndroidImportance.HIGH,
-              sound: 'default',
+              // Expo uses the Android system sound when the channel omits this option.
             });
           }
         } catch {
@@ -545,7 +554,7 @@ function MobileApp() {
       clearInterval(timer);
       if (bannerTimerRef.current) clearTimeout(bannerTimerRef.current);
     };
-  }, [bannerAnim, displayedHouseId, isAuthenticated]);
+  }, [bannerAnim, displayedHouseId, historyAccess, isAuthenticated]);
 
   const handleAwayModeToggle = async () => {
     if (!selectedHouse || isSavingAwayMode) return;
@@ -1270,6 +1279,7 @@ function MobileApp() {
             house={selectedHouse}
             houses={myHouses}
             houseLoading={isHouseLoading}
+            historyAccess={historyAccess}
             onSelectHouse={(house) => void loadHouseContext({ preferredHouse: house })}
             onNavigateTab={(target) => selectTab(target)}
             onUnreadCountChange={updateUnreadCount}
@@ -1278,11 +1288,16 @@ function MobileApp() {
         );
 
       case 'stream':
-        return (
+        return liveAccess !== 'allowed' ? (
+          <HouseAccessNotice state={liveAccess} vi={isVI} onRetry={retryAccess} />
+        ) : (
           <StreamPanel
             key={displayedHouseId}
             house={selectedHouse}
             lang={isVI ? 'vi' : 'en'}
+            historyAccess={historyAccess}
+            mediaAccess={mediaAccess}
+            onRetryAccess={retryAccess}
             onOpenStrangerAlert={async (ev) => {
               const hid = selectedHouse?.house.houseId;
               if (!hid) {
@@ -1331,16 +1346,23 @@ function MobileApp() {
             onSelectHouse={(house) => void loadHouseContext({ preferredHouse: house })}
             lang={isVI ? 'vi' : 'en'}
             initialTab="workflows"
+            historyAccess={historyAccess}
+            mediaAccess={mediaAccess}
+            onRetryAccess={retryAccess}
             onDetailChange={setInDetailScreen}
           />
         );
 
       case 'alerts':
-        return (
+        return historyAccess !== 'allowed' ? (
+          <HouseAccessNotice state={historyAccess} vi={isVI} onRetry={retryAccess} />
+        ) : (
           <AlertsPanel
             key={displayedHouseId}
             houseId={selectedHouse?.house.houseId}
             lang={isVI ? 'vi' : 'en'}
+            mediaAccess={mediaAccess}
+            onRetryAccess={retryAccess}
             onUnreadCountChange={updateUnreadCount}
             onDetailChange={setInDetailScreen}
             markAllSignal={markAllAlertSignal}
@@ -2675,7 +2697,7 @@ function MobileApp() {
       <StatusBar barStyle="dark-content" />
 
       {/* YouTube / Facebook-style Live Incoming Robot Alert Banner */}
-      {incomingBannerAlert && (
+      {historyAccess === 'allowed' && incomingBannerAlert && (
         <Animated.View
           style={[
             styles.liveAlertBannerWrap,
@@ -2746,7 +2768,7 @@ function MobileApp() {
           </View>
 
           <View style={styles.headerRightGroup}>
-            {activeTab === 'alerts' && (
+            {activeTab === 'alerts' && historyAccess === 'allowed' && (
               <TouchableOpacity
                 accessibilityLabel={isVI ? 'Đánh dấu tất cả đã đọc' : 'Mark all as read'}
                 style={styles.headerMarkAllBtn}
@@ -2820,7 +2842,7 @@ function MobileApp() {
         <TouchableOpacity style={styles.navItem} onPress={() => selectTab('alerts')}>
           <View style={{ position: 'relative' }}>
             <ShieldAlert size={22} color={activeTab === 'alerts' ? '#2563EB' : '#94A3B8'} />
-            {unreadAlertsCount > 0 && (
+            {historyAccess === 'allowed' && unreadAlertsCount > 0 && (
               <View style={styles.navBadge}>
                 <Text style={styles.navBadgeText}>{unreadAlertsCount > 99 ? '99+' : unreadAlertsCount}</Text>
               </View>

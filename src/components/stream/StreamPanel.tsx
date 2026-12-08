@@ -33,11 +33,16 @@ import { formatDateTime } from '../../utils/dateTime';
 import { StreamSkeleton } from '../common/Skeleton';
 import { toast } from '../common/ToastHost';
 import { MjpegCanvasPlayer } from './MjpegCanvasPlayer';
+import { accessMessage, isHousePolicyDenied, type AccessState } from '../../services/houseAccess';
+import { HouseAccessNotice } from '../common/HouseAccessNotice';
 
 interface StreamPanelProps {
   house: HouseDetail | null;
   lang: 'vi' | 'en';
   onOpenStrangerAlert?: (event: LiveRecognitionEvent) => void;
+  historyAccess: AccessState;
+  mediaAccess: AccessState;
+  onRetryAccess: () => void;
 }
 
 function findSequence(buf: Uint8Array, seq: number[], start = 0): number {
@@ -50,7 +55,9 @@ function findSequence(buf: Uint8Array, seq: number[], start = 0): number {
   return -1;
 }
 
-export const StreamPanel: React.FC<StreamPanelProps> = ({ house, lang, onOpenStrangerAlert }) => {
+export const StreamPanel: React.FC<StreamPanelProps> = ({
+  house, lang, onOpenStrangerAlert, historyAccess, mediaAccess, onRetryAccess,
+}) => {
   const vi = lang === 'vi';
   const houseId = house?.house.houseId ?? null;
 
@@ -123,7 +130,7 @@ export const StreamPanel: React.FC<StreamPanelProps> = ({ house, lang, onOpenStr
         const [robotsRes, statusesRes, facesRes] = await Promise.allSettled([
           runtimeApi.robots(houseId),
           runtimeApi.robotStatuses(houseId),
-          robotApi.listLiveRecognitionEvents(houseId, 5),
+          historyAccess === 'allowed' ? robotApi.listLiveRecognitionEvents(houseId, 5) : Promise.resolve([]),
         ]);
         const robots = robotsRes.status === 'fulfilled' ? robotsRes.value : [];
         const statuses = statusesRes.status === 'fulfilled' ? statusesRes.value : [];
@@ -134,6 +141,7 @@ export const StreamPanel: React.FC<StreamPanelProps> = ({ house, lang, onOpenStr
         if (facesRes.status === 'fulfilled') {
           const events = facesRes.value;
           setFaceEvents(events);
+          if (mediaAccess !== 'allowed') return;
           events.forEach((ev) => {
             if (!ev.hasEvidence || loadedEvidenceRef.current.has(ev.eventId)) return;
             loadedEvidenceRef.current.add(ev.eventId);
@@ -152,7 +160,7 @@ export const StreamPanel: React.FC<StreamPanelProps> = ({ house, lang, onOpenStr
         setRefreshing(false);
       }
     },
-    [houseId]
+    [houseId, historyAccess, mediaAccess]
   );
 
   useEffect(() => {
@@ -255,11 +263,14 @@ export const StreamPanel: React.FC<StreamPanelProps> = ({ house, lang, onOpenStr
       }
     } catch (err: any) {
       if (!controller.signal.aborted) {
-        const msg = err?.message || (vi ? 'Mất kết nối luồng camera.' : 'Camera stream disconnected.');
+        const denied = isHousePolicyDenied(err);
+        const msg = denied ? accessMessage('denied', vi) :
+          err?.message || (vi ? 'Mất kết nối luồng camera.' : 'Camera stream disconnected.');
         setStreamError(msg);
         setStreaming(false);
         setConnecting(false);
         toast.error(msg, vi ? 'Lỗi Stream' : 'Stream Error');
+        if (denied) onRetryAccess();
       }
     }
   };
@@ -460,7 +471,9 @@ export const StreamPanel: React.FC<StreamPanelProps> = ({ house, lang, onOpenStr
         </Text>
       </View>
 
-      {faceEvents.length === 0 ? (
+      {historyAccess !== 'allowed' ? (
+        <HouseAccessNotice state={historyAccess} vi={vi} onRetry={onRetryAccess} />
+      ) : faceEvents.length === 0 ? (
         <View style={styles.emptyCard}>
           <UserCheck size={24} color="#94A3B8" />
           <Text style={styles.emptyText}>
@@ -517,7 +530,7 @@ export const StreamPanel: React.FC<StreamPanelProps> = ({ house, lang, onOpenStr
                   </Text>
                 </View>
               </View>
-              {evidenceUris[ev.eventId] ? (
+              {mediaAccess === 'allowed' && evidenceUris[ev.eventId] ? (
                 <Image
                   source={{ uri: evidenceUris[ev.eventId] }}
                   style={styles.eventEvidenceImg}
@@ -527,6 +540,9 @@ export const StreamPanel: React.FC<StreamPanelProps> = ({ house, lang, onOpenStr
             </TouchableOpacity>
           );
         })
+      )}
+      {historyAccess === 'allowed' && mediaAccess !== 'allowed' && faceEvents.some((event) => event.hasEvidence) && (
+        <HouseAccessNotice state={mediaAccess} vi={vi} onRetry={onRetryAccess} />
       )}
         </>
       )}

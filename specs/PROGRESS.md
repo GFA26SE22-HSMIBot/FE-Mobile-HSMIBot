@@ -7,6 +7,15 @@ Cập nhật lần cuối: **2026-12-08** (Asia/Ho_Chi_Minh).
 - Mobile mở nhà vừa tham gia bằng thông tin thành viên từ phản hồi chấp nhận. Mục Nhà đang xem cho phép chuyển nhà nếu tài khoản có nhiều nhà, và Mobile khôi phục lựa chọn khi mở lại.
 - Kiểm tra TypeScript, 26 bài kiểm thử Mobile và 19 bài kiểm thử tích hợp House trên H2 đã qua. Bộ kiểm thử Mobile có trường hợp đang xem nhà mình sở hữu trước khi tham gia một nhà khác với vai trò thành viên.
 
+## Hiển thị quyền xem
+
+- Mobile đọc quyền do gia chủ cấp khi vào màn hình hoặc quay lại ứng dụng. Camera, nhiệm vụ, cảnh báo và bằng chứng hiển thị thông báo khi thiếu quyền.
+- TypeScript và 29 bài kiểm thử Mobile đã qua. Backend chạy 77 bài kiểm thử tích hợp, gồm xác nhận vai trò thành viên sau lời mời và ba quyền xem mặc định tắt.
+
+## Âm thông báo Android
+
+- Kênh cảnh báo sử dụng âm mặc định của hệ thống. Cấu hình bỏ tên âm tùy chỉnh `default` để Expo không tìm tệp âm thanh khi khởi tạo kênh.
+
 ## Trạng thái Hiện tại
 - **5 màn hình chính** (`Tổng quan`, `Camera`, `Nhiệm vụ`, `Cảnh báo`, `Cài đặt`) đã nối API thật với Backend `https://hsmibot.io.vn`; tên tab dưới đã Việt hóa đầy đủ (`src/locales/vi/common.json`).
 - **Skeleton Loading (`src/components/common/Skeleton.tsx`):** Dùng chung 1 component `Skeleton` (hiệu ứng nhấp nháy mờ kiểu YouTube) cùng 6 layout khung riêng cho `OverviewPanel`, `StreamPanel`, `AlertsPanel`, `MissionWorkspace` (danh sách & chi tiết) và `HouseMembersModal`.

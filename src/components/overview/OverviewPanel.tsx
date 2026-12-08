@@ -27,6 +27,7 @@ import {
   Wind,
 } from 'lucide-react-native';
 import { HouseDetail } from '../../services/houseApi';
+import { accessMessage, type AccessState } from '../../services/houseAccess';
 import { alertApi, AlertItem } from '../../services/alertApi';
 import { OverviewSkeleton } from '../common/Skeleton';
 import { runtimeApi } from '../../services/runtimeApi';
@@ -39,6 +40,7 @@ interface OverviewPanelProps {
   house: HouseDetail | null;
   houses: HouseDetail[];
   houseLoading?: boolean;
+  historyAccess: AccessState;
   onSelectHouse: (house: HouseDetail) => void;
   onNavigateTab: (tab: OverviewTargetTab) => void;
   onUnreadCountChange?: (count: number) => void;
@@ -57,6 +59,7 @@ export const OverviewPanel: React.FC<OverviewPanelProps> = ({
   house,
   houses,
   houseLoading = false,
+  historyAccess,
   onSelectHouse,
   onNavigateTab,
   onUnreadCountChange,
@@ -121,19 +124,21 @@ export const OverviewPanel: React.FC<OverviewPanelProps> = ({
         const [robotsRes, statusRes, missionsRes, alertsRes] = await Promise.allSettled([
           runtimeApi.robots(houseId, signal),
           runtimeApi.robotStatuses(houseId, signal),
-          runtimeApi.missions(houseId, 0, signal),
-          alertApi.listAlerts({ houseId, unread: true, page: 0, size: 3, sort: 'createdAt,desc' }),
+          historyAccess === 'allowed' ? runtimeApi.missions(houseId, 0, signal) : Promise.resolve(null),
+          historyAccess === 'allowed'
+            ? alertApi.listAlerts({ houseId, unread: true, page: 0, size: 3, sort: 'createdAt,desc' })
+            : Promise.resolve(null),
         ]);
         if (signal?.aborted) return;
 
         if (robotsRes.status === 'fulfilled') setRobots(robotsRes.value || []);
         if (statusRes.status === 'fulfilled') setStatuses(statusRes.value || []);
         if (missionsRes.status === 'fulfilled') {
-          setLatestMission(missionsRes.value.content?.[0] ?? null);
+          setLatestMission(missionsRes.value?.content[0] ?? null);
         }
         if (alertsRes.status === 'fulfilled') {
-          setUnreadAlerts(alertsRes.value.content || []);
-          const total = alertsRes.value.totalElements ?? alertsRes.value.content.length;
+          setUnreadAlerts(alertsRes.value?.content ?? []);
+          const total = alertsRes.value?.totalElements ?? alertsRes.value?.content.length ?? 0;
           setUnreadTotal(total);
           onUnreadCountChange?.(total);
         }
@@ -144,7 +149,7 @@ export const OverviewPanel: React.FC<OverviewPanelProps> = ({
         }
       }
     },
-    [houseId, onUnreadCountChange]
+    [houseId, historyAccess, onUnreadCountChange]
   );
 
   useEffect(() => {
@@ -399,10 +404,14 @@ export const OverviewPanel: React.FC<OverviewPanelProps> = ({
             </View>
             <View style={styles.summaryBody}>
               <Text style={styles.summaryTitle}>
-                {latestMission ? latestMission.name : vi ? 'Chưa có nhiệm vụ nào' : 'No missions yet'}
+                {historyAccess !== 'allowed'
+                  ? (vi ? 'Lịch sử nhiệm vụ' : 'Mission history')
+                  : latestMission ? latestMission.name : vi ? 'Chưa có nhiệm vụ nào' : 'No missions yet'}
               </Text>
               <Text style={styles.summarySub}>
-                {latestMission
+                {historyAccess !== 'allowed'
+                  ? accessMessage(historyAccess, vi)
+                  : latestMission
                   ? `${vi ? 'Trạng thái' : 'Status'}: ${latestMission.status} · ${formatTimeOnly(
                       latestMission.createdAt,
                       vi
@@ -416,7 +425,7 @@ export const OverviewPanel: React.FC<OverviewPanelProps> = ({
           </TouchableOpacity>
 
           <TouchableOpacity
-            style={[styles.summaryCard, unreadTotal > 0 && styles.summaryCardAlert]}
+            style={[styles.summaryCard, historyAccess === 'allowed' && unreadTotal > 0 && styles.summaryCardAlert]}
             activeOpacity={0.85}
             onPress={() => onNavigateTab('alerts')}
           >
@@ -430,7 +439,9 @@ export const OverviewPanel: React.FC<OverviewPanelProps> = ({
             </View>
             <View style={styles.summaryBody}>
               <Text style={styles.summaryTitle}>
-                {unreadTotal > 0
+                {historyAccess !== 'allowed'
+                  ? (vi ? 'Nhật ký sự cố' : 'Incident history')
+                  : unreadTotal > 0
                   ? vi
                     ? `${unreadTotal} cảnh báo chưa đọc`
                     : `${unreadTotal} unread alerts`
@@ -438,8 +449,10 @@ export const OverviewPanel: React.FC<OverviewPanelProps> = ({
                   ? 'Không có cảnh báo mới'
                   : 'No unread alerts'}
               </Text>
-              <Text style={styles.summarySub} numberOfLines={1}>
-                {unreadAlerts[0]
+              <Text style={styles.summarySub} numberOfLines={historyAccess === 'allowed' ? 1 : undefined}>
+                {historyAccess !== 'allowed'
+                  ? accessMessage(historyAccess, vi)
+                  : unreadAlerts[0]
                   ? unreadAlerts[0].title
                   : vi
                   ? 'Hệ thống an ninh & cháy nổ đang bình thường'

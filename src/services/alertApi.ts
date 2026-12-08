@@ -1,4 +1,5 @@
 import { authApi } from './authApi';
+import { RuntimeApiError } from './runtimeClient';
 
 export interface AlertEvidence {
   mediaId: number;
@@ -53,7 +54,7 @@ function queryString(params: AlertQuery = {}) {
 async function read<T>(path: string, init?: RequestInit): Promise<T> {
   const res = await authApi.authFetch(path, init);
   const json = await res.json().catch(() => null);
-  if (!res.ok) throw new Error(json?.message || 'Không thể tải cảnh báo.');
+  if (!res.ok) throw new RuntimeApiError(json?.message || 'Không thể tải cảnh báo.', res.status, json?.code);
   return (json && typeof json === 'object' && 'data' in json && json.data !== undefined
     ? json.data
     : json) as T;
