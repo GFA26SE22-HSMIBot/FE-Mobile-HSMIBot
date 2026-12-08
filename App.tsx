@@ -1,7 +1,11 @@
 import React, { useState, useEffect, useRef } from 'react';
 import * as WebBrowser from 'expo-web-browser';
 import * as Google from 'expo-auth-session/providers/google';
-import { ResponseType } from 'expo-auth-session';
+import {
+  exchangeCodeAsync,
+  type AuthRequest,
+  type AuthSessionResult,
+} from 'expo-auth-session';
 import { 
   StyleSheet, 
   Text, 
@@ -78,8 +82,9 @@ import {
   DEFAULT_API_BASE_URL 
 } from './src/services';
 import { BackendAccount } from './src/types';
-import { AwayModeView, HouseDetail, MemberView, houseApi } from './src/services/houseApi';
+import { AwayModeView, HouseDetail, HouseInvitationView, MemberView, houseApi } from './src/services/houseApi';
 import { HouseMembersModal } from './src/components/house/HouseMembersModal';
+import { HouseInvitationsModal } from './src/components/house/HouseInvitationsModal';
 import { AlertsPanel } from './src/components/alerts/AlertsPanel';
 import { OverviewPanel } from './src/components/overview/OverviewPanel';
 import { StreamPanel } from './src/components/stream/StreamPanel';
@@ -89,6 +94,7 @@ import { runtimeApi } from './src/services/runtimeApi';
 import { alertApi, AlertItem } from './src/services/alertApi';
 import { parseBackendDate } from './src/utils/dateTime';
 import {
+  googleAndroidRedirectUri,
   googleAuthConfig,
   googleClientIdFallback,
   hasGoogleAuthConfig,
@@ -170,6 +176,7 @@ function MobileApp() {
   const [focusAlert, setFocusAlert] = useState<AlertItem | null>(null);
   const [incomingBannerAlert, setIncomingBannerAlert] = useState<AlertItem | null>(null);
   const lastSeenAlertIdRef = useRef<number | null>(null);
+  const houseLoadSeqRef = useRef(0);
   const bannerTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const bannerAnim = useRef(new Animated.Value(-96)).current;
   const tabFade = useRef(new Animated.Value(1)).current;
@@ -196,7 +203,6 @@ function MobileApp() {
       }),
     ]).start();
   };
-  const [role, setRole] = useState<UserRole>('admin');
   const [userName, setUserName] = useState<string>('HSMIBot User');
   const [userEmail, setUserEmail] = useState<string>('');
   const [userPhone, setUserPhone] = useState<string>('');
@@ -205,6 +211,8 @@ function MobileApp() {
   // House context and real membership data
   const [myHouses, setMyHouses] = useState<HouseDetail[]>([]);
   const [selectedHouse, setSelectedHouse] = useState<HouseDetail | null>(null);
+  // Quyền UI suy ra duy nhất từ membership của nhà đang chọn (OWNER -> admin, còn lại -> member).
+  const role: UserRole = selectedHouse?.membership?.role === 'OWNER' ? 'admin' : 'member';
   const [houseMembers, setHouseMembers] = useState<MemberView[]>([]);
   const [isHouseLoading, setIsHouseLoading] = useState(false);
   const [showMembersModal, setShowMembersModal] = useState(false);
@@ -212,14 +220,20 @@ function MobileApp() {
   const [renameMemberName, setRenameMemberName] = useState('');
   const [showInviteMemberModal, setShowInviteMemberModal] = useState(false);
   const [inviteMemberEmail, setInviteMemberEmail] = useState('');
+  const [showInvitationsModal, setShowInvitationsModal] = useState(false);
+  const [receivedInvitations, setReceivedInvitations] = useState<HouseInvitationView[]>([]);
+  const [sentInvitations, setSentInvitations] = useState<HouseInvitationView[]>([]);
+  const [isInvitationsLoading, setIsInvitationsLoading] = useState(false);
+  const [busyInvitationId, setBusyInvitationId] = useState<number | null>(null);
 
-  const [googleRequest, , googlePromptAsync] = Google.useAuthRequest({
-    // ID token is what the BE verifies at POST /api/auth/google.
-    responseType: ResponseType.IdToken,
+  const [googleRequest, , googlePromptAsync] = Google.useIdTokenAuthRequest({
+    // Native uses Code + PKCE and exchanges for id_token; Web returns id_token directly.
     webClientId: googleAuthConfig.webClientId || googleClientIdFallback,
     androidClientId: googleAuthConfig.androidClientId || googleClientIdFallback,
     iosClientId: googleAuthConfig.iosClientId || googleClientIdFallback,
+    redirectUri: Platform.OS === 'android' ? googleAndroidRedirectUri : undefined,
     selectAccount: true,
+    shouldAutoExchangeCode: false,
   });
 
   // Modals in Settings
@@ -261,47 +275,110 @@ function MobileApp() {
   const applyAccount = (account: BackendAccount) => {
     const profile = accountToMobileUser(account);
     setUserAccount(account);
-    setRole(profile.role);
     setUserName(profile.name);
     setUserEmail(profile.email);
     setUserPhone(profile.phone);
     setUserAvatar(profile.avatar);
   };
 
+  const loadInvitations = async (houseOverride?: HouseDetail | null) => {
+    const seq = houseLoadSeqRef.current;
+    const targetHouse = houseOverride === undefined ? selectedHouse : houseOverride;
+    setIsInvitationsLoading(true);
+    try {
+      const canOwnerList = Boolean(targetHouse && targetHouse.membership.role === 'OWNER');
+      const [receivedRes, sentRes] = await Promise.allSettled([
+        houseApi.listMyInvitations('PENDING', 0, 20),
+        canOwnerList && targetHouse
+          ? houseApi.listHouseInvitations(targetHouse.house.houseId, 'PENDING', 0, 50)
+          : Promise.resolve(null),
+      ]);
+      if (seq !== houseLoadSeqRef.current) return;
+      if (receivedRes.status === 'fulfilled') {
+        setReceivedInvitations(receivedRes.value?.items || []);
+      }
+      if (sentRes.status === 'fulfilled') {
+        setSentInvitations(sentRes.value?.items || []);
+      } else if (!canOwnerList) {
+        setSentInvitations([]);
+      }
+    } finally {
+      if (seq === houseLoadSeqRef.current) {
+        setIsInvitationsLoading(false);
+      }
+    }
+  };
+
   const loadHouseContext = async () => {
+    const seq = ++houseLoadSeqRef.current;
     setIsHouseLoading(true);
     try {
-      const result = await houseApi.listMyHouses(0, 50);
-      const houses = result?.items || [];
+      const [housesRes, myInvitesRes] = await Promise.allSettled([
+        houseApi.listMyHouses(0, 50),
+        houseApi.listMyInvitations('PENDING', 0, 20),
+      ]);
+      if (seq !== houseLoadSeqRef.current) return;
+      if (myInvitesRes.status === 'fulfilled') {
+        setReceivedInvitations(myInvitesRes.value?.items || []);
+      }
+      if (housesRes.status !== 'fulfilled') {
+        throw housesRes.reason;
+      }
+      const houses = housesRes.value?.items || [];
       setMyHouses(houses);
-      const current = selectedHouse ? houses.find((item) => item.house.houseId === selectedHouse.house.houseId) : houses[0];
-      setSelectedHouse(current || null);
+      const current =
+        (selectedHouse
+          ? houses.find((item) => item.house.houseId === selectedHouse.house.houseId)
+          : undefined) ??
+        houses[0] ??
+        null;
+      setSelectedHouse(current);
       if (current) {
-        // Quyền UI lấy từ membership của nhà, không lấy từ Account.systemRole.
-        setRole(current.membership.role === 'OWNER' ? 'admin' : 'member');
-        const members = await houseApi.listHouseMembers(current.house.houseId, 'ACTIVE', 0, 50);
-        setHouseMembers(members?.items || []);
-        try {
-          const awayModeView = await houseApi.getAwayMode(current.house.houseId);
-          setAwayModeConfig(awayModeView);
-          setAwayMode(Boolean(awayModeView?.configuration?.enabled));
-        } catch (awayModeError: any) {
+        // Quyền UI suy ra tự động từ selectedHouse.membership.role.
+        const isOwner = current.membership.role === 'OWNER';
+        const [membersRes, awayRes, sentInvitesRes] = await Promise.allSettled([
+          houseApi.listHouseMembers(current.house.houseId, 'ACTIVE', 0, 50),
+          houseApi.getAwayMode(current.house.houseId),
+          isOwner
+            ? houseApi.listHouseInvitations(current.house.houseId, 'PENDING', 0, 50)
+            : Promise.resolve(null),
+        ]);
+        if (seq !== houseLoadSeqRef.current) return;
+        if (membersRes.status === 'fulfilled') {
+          setHouseMembers(membersRes.value?.items || []);
+        } else {
+          setHouseMembers([]);
+        }
+        if (awayRes.status === 'fulfilled') {
+          setAwayModeConfig(awayRes.value);
+          setAwayMode(Boolean(awayRes.value?.configuration?.enabled));
+        } else {
           // Do not block the rest of the app if an older Backend has no away-mode data yet.
           setAwayModeConfig(null);
-          console.warn('Failed to load away mode', awayModeError?.message || awayModeError);
+          console.warn('Failed to load away mode', awayRes.reason?.message || awayRes.reason);
+        }
+        if (sentInvitesRes.status === 'fulfilled') {
+          setSentInvitations(sentInvitesRes.value?.items || []);
+        } else if (!isOwner) {
+          setSentInvitations([]);
         }
       } else {
         setHouseMembers([]);
         setAwayModeConfig(null);
+        setSentInvitations([]);
       }
     } catch (error: any) {
+      if (seq !== houseLoadSeqRef.current) return;
       // Account login vẫn dùng được khi account chưa được gán vào House.
       setMyHouses([]);
       setSelectedHouse(null);
       setHouseMembers([]);
+      setSentInvitations([]);
       console.warn('Failed to load house context', error?.message || error);
     } finally {
-      setIsHouseLoading(false);
+      if (seq === houseLoadSeqRef.current) {
+        setIsHouseLoading(false);
+      }
     }
   };
 
@@ -528,8 +605,9 @@ function MobileApp() {
             return;
           }
           applyAccount(acc);
+          setIsHouseLoading(true);
           setIsAuthenticated(true);
-          await loadHouseContext();
+          void loadHouseContext();
         }
       } catch {
         // Token hết hạn hoặc không hợp lệ -> xóa sạch
@@ -575,10 +653,10 @@ function MobileApp() {
       }
 
       applyAccount(account);
-      await loadHouseContext();
-
+      setIsHouseLoading(true);
       setIsAuthenticated(true);
       setActiveTab('overview');
+      void loadHouseContext();
     } catch (err: any) {
       const msg = err.message || 'Đăng nhập không thành công.';
       if (msg.includes('chưa xác minh') || msg.includes('EMAIL_NOT_VERIFIED')) {
@@ -603,6 +681,31 @@ function MobileApp() {
     } finally {
       setIsAuthLoading(false);
     }
+  };
+
+  // Exchange authorization code (PKCE) or read implicit ID token for backend verification.
+  const resolveGoogleIdToken = async (
+    result: AuthSessionResult,
+    request: AuthRequest | null,
+    clientId: string | undefined
+  ): Promise<string | undefined> => {
+    if (result.type !== 'success') return undefined;
+    if (result.params?.id_token) return result.params.id_token;
+    if (result.params?.code && request && clientId) {
+      const tokenRes = await exchangeCodeAsync(
+        {
+          clientId,
+          code: result.params.code,
+          redirectUri: request.redirectUri,
+          extraParams: request.codeVerifier
+            ? { code_verifier: request.codeVerifier }
+            : undefined,
+        },
+        Google.discovery
+      );
+      return tokenRes.idToken;
+    }
+    return undefined;
   };
 
   // Handle Google OAuth login and exchange the returned ID token with the BE.
@@ -642,7 +745,7 @@ function MobileApp() {
         return;
       }
 
-      const token = result.params?.id_token;
+      const token = await resolveGoogleIdToken(result, googleRequest, platformClientId);
       if (!token) {
         throw new Error(isVI ? 'Google không trả về ID token.' : 'Google did not return an ID token.');
       }
@@ -657,10 +760,10 @@ function MobileApp() {
         );
       }
       applyAccount(account);
-      await loadHouseContext();
-
+      setIsHouseLoading(true);
       setIsAuthenticated(true);
       setActiveTab('overview');
+      void loadHouseContext();
       toast.success(
         isVI ? 'Đăng nhập Google thành công.' : 'Signed in with Google.',
         isVI ? 'Thành công' : 'Success'
@@ -827,9 +930,7 @@ function MobileApp() {
       setNewPwd('');
       setConfirmNewPwd('');
       toast.success(msg || t('common.toast.passwordChanged'), t('common.toast.success'));
-      await authApi.logout();
-      setIsAuthenticated(false);
-      setAuthScreen('login');
+      await performLocalLogout();
     } catch (e: any) {
       toast.error(e.message || (isVI ? 'Đổi mật khẩu thất bại.' : 'Password change failed.'), t('common.toast.error'));
     } finally {
@@ -947,12 +1048,148 @@ function MobileApp() {
       setInviteMemberEmail('');
       setShowInviteMemberModal(false);
       toast.success(t('common.toast.inviteSent'), t('common.toast.success'));
+      void loadInvitations();
     } catch (error: any) {
       toast.error(
         error?.message || (isVI ? 'Gửi lời mời thất bại.' : 'Failed to send invitation.'),
         t('common.toast.error')
       );
     }
+  };
+
+  const openInvitations = () => {
+    setShowInvitationsModal(true);
+    void loadInvitations();
+  };
+
+  const handleAcceptInvitation = async (invitation: HouseInvitationView) => {
+    setBusyInvitationId(invitation.invitationId);
+    try {
+      await houseApi.acceptInvitation(invitation.invitationId);
+      toast.success(
+        isVI
+          ? `Đã tham gia nhà "${invitation.houseName}".`
+          : `Joined "${invitation.houseName}".`,
+        t('common.toast.success')
+      );
+      setShowInvitationsModal(false);
+      await loadHouseContext();
+    } catch (error: any) {
+      toast.error(
+        error?.message || (isVI ? 'Không thể chấp nhận lời mời.' : 'Failed to accept invitation.'),
+        t('common.toast.error')
+      );
+    } finally {
+      setBusyInvitationId(null);
+    }
+  };
+
+  const handleRejectInvitation = (invitation: HouseInvitationView) => {
+    Alert.alert(
+      isVI ? 'Từ chối lời mời' : 'Decline Invitation',
+      isVI
+        ? `Bạn có chắc muốn từ chối lời mời tham gia "${invitation.houseName}"?`
+        : `Decline the invitation to join "${invitation.houseName}"?`,
+      [
+        { text: t('common.buttons.cancel'), style: 'cancel' },
+        {
+          text: isVI ? 'Từ chối' : 'Decline',
+          style: 'destructive',
+          onPress: async () => {
+            setBusyInvitationId(invitation.invitationId);
+            try {
+              await houseApi.rejectInvitation(invitation.invitationId);
+              toast.info(
+                isVI ? 'Đã từ chối lời mời.' : 'Invitation declined.',
+                t('common.toast.info')
+              );
+              await loadInvitations();
+            } catch (error: any) {
+              toast.error(
+                error?.message || (isVI ? 'Không thể từ chối lời mời.' : 'Failed to decline invitation.'),
+                t('common.toast.error')
+              );
+            } finally {
+              setBusyInvitationId(null);
+            }
+          },
+        },
+      ]
+    );
+  };
+
+  const handleResendInvitation = async (invitation: HouseInvitationView) => {
+    if (!selectedHouse) return;
+    setBusyInvitationId(invitation.invitationId);
+    try {
+      await houseApi.resendInvitationEmail(selectedHouse.house.houseId, invitation.invitationId);
+      toast.success(
+        isVI ? `Đã gửi lại email tới ${invitation.invitedEmail}.` : `Resent invitation to ${invitation.invitedEmail}.`,
+        t('common.toast.success')
+      );
+      await loadInvitations();
+    } catch (error: any) {
+      toast.error(
+        error?.message || (isVI ? 'Không thể gửi lại email.' : 'Failed to resend email.'),
+        t('common.toast.error')
+      );
+    } finally {
+      setBusyInvitationId(null);
+    }
+  };
+
+  const handleRevokeInvitation = (invitation: HouseInvitationView) => {
+    if (!selectedHouse) return;
+    Alert.alert(
+      isVI ? 'Thu hồi lời mời' : 'Revoke Invitation',
+      isVI
+        ? `Thu hồi lời mời đã gửi tới ${invitation.invitedEmail}?`
+        : `Revoke the invitation sent to ${invitation.invitedEmail}?`,
+      [
+        { text: t('common.buttons.cancel'), style: 'cancel' },
+        {
+          text: isVI ? 'Thu hồi' : 'Revoke',
+          style: 'destructive',
+          onPress: async () => {
+            setBusyInvitationId(invitation.invitationId);
+            try {
+              await houseApi.revokeInvitation(selectedHouse.house.houseId, invitation.invitationId);
+              toast.info(
+                isVI ? 'Đã thu hồi lời mời.' : 'Invitation revoked.',
+                t('common.toast.info')
+              );
+              await loadInvitations();
+            } catch (error: any) {
+              toast.error(
+                error?.message || (isVI ? 'Không thể thu hồi lời mời.' : 'Failed to revoke invitation.'),
+                t('common.toast.error')
+              );
+            } finally {
+              setBusyInvitationId(null);
+            }
+          },
+        },
+      ]
+    );
+  };
+
+  const performLocalLogout = async () => {
+    houseLoadSeqRef.current += 1;
+    await authApi.logout().catch(() => {});
+    setIsAuthenticated(false);
+    setAuthScreen('login');
+    setActiveTab('overview');
+    setMyHouses([]);
+    setSelectedHouse(null);
+    setHouseMembers([]);
+    setAwayModeConfig(null);
+    setUnreadAlertsCount(0);
+    setIsHouseLoading(false);
+    setShowInvitationsModal(false);
+    setReceivedInvitations([]);
+    setSentInvitations([]);
+    setIsInvitationsLoading(false);
+    setBusyInvitationId(null);
   };
 
   // Handle Logout
@@ -965,14 +1202,8 @@ function MobileApp() {
         {
           text: t('settings.logoutBtn'),
           style: 'destructive',
-          onPress: async () => {
-            try {
-              await authApi.logout();
-            } catch {
-              // ignore
-            }
-            setIsAuthenticated(false);
-            setAuthScreen('login');
+          onPress: () => {
+            void performLocalLogout();
           },
         },
       ]
@@ -986,6 +1217,7 @@ function MobileApp() {
           <OverviewPanel
             house={selectedHouse}
             houses={myHouses}
+            houseLoading={isHouseLoading}
             onSelectHouse={setSelectedHouse}
             onNavigateTab={(target) => selectTab(target)}
             onUnreadCountChange={setUnreadAlertsCount}
@@ -1088,7 +1320,17 @@ function MobileApp() {
                       <User size={12} color="#6D28D9" />
                     )}
                     <Text style={[styles.rolePillText, role === 'admin' ? styles.rolePillTextAdmin : styles.rolePillTextMember]}>
-                      {role === 'admin' ? t('common.roles.adminShort') : t('common.roles.memberShort')}
+                      {!selectedHouse
+                        ? isHouseLoading
+                          ? isVI
+                            ? 'Đang tải vai trò...'
+                            : 'Loading role...'
+                          : isVI
+                          ? 'Chưa tham gia nhà'
+                          : 'No house joined'
+                        : role === 'admin'
+                        ? t('common.roles.adminShort')
+                        : t('common.roles.memberShort')}
                     </Text>
                   </View>
                 </View>
@@ -1124,6 +1366,42 @@ function MobileApp() {
                       : 'No house linked'}
                   </Text>
                 </View>
+                <ChevronRight size={18} color="#94A3B8" />
+              </TouchableOpacity>
+
+              {/* House Invitations */}
+              <TouchableOpacity
+                style={styles.settingsItem}
+                onPress={openInvitations}
+              >
+                <View style={[styles.settingsIconBox, { backgroundColor: '#EFF6FF' }]}>
+                  <Mail size={18} color="#2563EB" />
+                </View>
+                <View style={styles.settingsItemContent}>
+                  <Text style={styles.settingsItemTitle}>
+                    {isVI ? 'Lời mời vào nhà' : 'House Invitations'}
+                  </Text>
+                  <Text style={styles.settingsItemSub}>
+                    {receivedInvitations.length > 0
+                      ? isVI
+                        ? `${receivedInvitations.length} lời mời đang chờ xác nhận`
+                        : `${receivedInvitations.length} pending invitation(s)`
+                      : selectedHouse?.membership.role === 'OWNER' && sentInvitations.length > 0
+                      ? isVI
+                        ? `${sentInvitations.length} lời mời đã gửi đang chờ`
+                        : `${sentInvitations.length} pending sent invitation(s)`
+                      : isVI
+                      ? 'Xem và phản hồi lời mời tham gia nhà'
+                      : 'View and respond to house invitations'}
+                  </Text>
+                </View>
+                {receivedInvitations.length > 0 && (
+                  <View style={styles.inviteCountBadge}>
+                    <Text style={styles.inviteCountBadgeText}>
+                      {receivedInvitations.length > 99 ? '99+' : receivedInvitations.length}
+                    </Text>
+                  </View>
+                )}
                 <ChevronRight size={18} color="#94A3B8" />
               </TouchableOpacity>
 
@@ -1984,9 +2262,15 @@ function MobileApp() {
             disabled={isLinkingGoogle || !googleRequest}
             onPress={async () => {
               try {
+                const platformClientId = Platform.select({
+                  android: googleAuthConfig.androidClientId,
+                  ios: googleAuthConfig.iosClientId,
+                  default: googleAuthConfig.webClientId,
+                });
                 const res = await googlePromptAsync();
-                if (res.type === 'success' && res.params?.id_token) {
-                  setLinkGoogleToken(res.params.id_token);
+                const token = await resolveGoogleIdToken(res, googleRequest, platformClientId);
+                if (token) {
+                  setLinkGoogleToken(token);
                   toast.success(
                     isVI ? 'Đã lấy Google ID Token thành công.' : 'Google ID Token retrieved.',
                     'Google'
@@ -2481,7 +2765,16 @@ function MobileApp() {
         </TouchableOpacity>
 
         <TouchableOpacity style={styles.navItem} onPress={() => selectTab('settings')}>
-          <Settings size={22} color={activeTab === 'settings' ? '#2563EB' : '#94A3B8'} />
+          <View style={{ position: 'relative' }}>
+            <Settings size={22} color={activeTab === 'settings' ? '#2563EB' : '#94A3B8'} />
+            {receivedInvitations.length > 0 && (
+              <View style={styles.navBadge}>
+                <Text style={styles.navBadgeText}>
+                  {receivedInvitations.length > 99 ? '99+' : receivedInvitations.length}
+                </Text>
+              </View>
+            )}
+          </View>
           <Text style={[styles.navText, activeTab === 'settings' && styles.navTextActive]}>
             {t('common.tabs.settings')}
           </Text>
@@ -2507,6 +2800,26 @@ function MobileApp() {
         onRemove={handleRemoveMember}
         onLeave={handleLeaveHouse}
         onInvite={() => setShowInviteMemberModal(true)}
+      />
+      <HouseInvitationsModal
+        visible={showInvitationsModal}
+        lang={isVI ? 'vi' : 'en'}
+        house={selectedHouse}
+        canManage={selectedHouse?.membership.role === 'OWNER'}
+        receivedInvitations={receivedInvitations}
+        sentInvitations={sentInvitations}
+        loading={isInvitationsLoading}
+        busyId={busyInvitationId}
+        onClose={() => setShowInvitationsModal(false)}
+        onRefresh={() => void loadInvitations()}
+        onAccept={(inv) => void handleAcceptInvitation(inv)}
+        onReject={handleRejectInvitation}
+        onResend={(inv) => void handleResendInvitation(inv)}
+        onRevoke={handleRevokeInvitation}
+        onInvite={() => {
+          setShowInvitationsModal(false);
+          setShowInviteMemberModal(true);
+        }}
       />
       <Modal
         visible={Boolean(renameMemberTarget)}
@@ -3109,6 +3422,21 @@ const styles = StyleSheet.create({
     fontSize: 9,
     fontWeight: '800',
     color: '#B45309',
+  },
+  inviteCountBadge: {
+    minWidth: 22,
+    height: 22,
+    paddingHorizontal: 6,
+    borderRadius: 11,
+    backgroundColor: '#DC2626',
+    alignItems: 'center',
+    justifyContent: 'center',
+    marginRight: 6,
+  },
+  inviteCountBadgeText: {
+    color: '#FFFFFF',
+    fontSize: 11,
+    fontWeight: '800',
   },
   switchTrack: {
     width: 44,
