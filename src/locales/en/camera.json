@@ -8,5 +8,24 @@
   "nightVision": "Night Vision IR",
   "twoWayAudio": "2-Way Audio Intercom",
   "motionTracking": "Motion Tracking AI",
-  "fullscreen": "Fullscreen View"
+  "fullscreen": "Fullscreen View",
+  "recognitionLoading": "Loading recognition history…",
+  "recognitionUnavailable": "Couldn't load recognition history. Pull down to try again.",
+  "permissions": {
+    "live": {
+      "checking": "Checking access to the live camera…",
+      "denied": "You don't have access to the live camera. The homeowner can turn on “Live Camera View”.",
+      "unavailable": "Couldn't check access to the live camera."
+    },
+    "history": {
+      "checking": "Checking access to recognition history…",
+      "denied": "You don't have access to recognition history. The homeowner can turn on “Mission History & Incident Alerts”.",
+      "unavailable": "Couldn't check access to recognition history."
+    },
+    "evidence": {
+      "checking": "Checking access to recognition photos…",
+      "denied": "You don't have access to recognition photos. The homeowner can turn on “Media Captures & Downloads”.",
+      "unavailable": "Couldn't check access to recognition photos."
+    }
+  }
 }

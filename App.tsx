@@ -89,6 +89,7 @@ import { houseFromAcceptedInvitation, selectHouseContext } from './src/services/
 import { HouseMembersModal } from './src/components/house/HouseMembersModal';
 import { HouseInvitationsModal } from './src/components/house/HouseInvitationsModal';
 import { useHouseReadAccess } from './src/components/house/useHouseReadAccess';
+import { featureAccessMessage } from './src/services/houseAccess';
 import { HouseAccessNotice } from './src/components/common/HouseAccessNotice';
 import { AlertsPanel } from './src/components/alerts/AlertsPanel';
 import { OverviewPanel } from './src/components/overview/OverviewPanel';
@@ -1275,13 +1276,12 @@ function MobileApp() {
         );
 
       case 'stream':
-        return liveAccess !== 'allowed' ? (
-          <HouseAccessNotice state={liveAccess} vi={isVI} onRetry={retryAccess} />
-        ) : (
+        return (
           <StreamPanel
             key={displayedHouseId}
             house={selectedHouse}
             lang={isVI ? 'vi' : 'en'}
+            liveAccess={liveAccess}
             historyAccess={historyAccess}
             mediaAccess={mediaAccess}
             onRetryAccess={retryAccess}
@@ -1342,7 +1342,14 @@ function MobileApp() {
 
       case 'alerts':
         return historyAccess !== 'allowed' ? (
-          <HouseAccessNotice state={historyAccess} vi={isVI} onRetry={retryAccess} />
+          <View style={{ padding: 16 }}>
+            <HouseAccessNotice
+              state={historyAccess}
+              vi={isVI}
+              message={featureAccessMessage('alertHistory', historyAccess, isVI)}
+              onRetry={retryAccess}
+            />
+          </View>
         ) : (
           <AlertsPanel
             key={displayedHouseId}

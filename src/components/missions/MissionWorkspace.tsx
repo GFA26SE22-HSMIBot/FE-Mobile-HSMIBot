@@ -27,7 +27,7 @@ import {
   X,
 } from 'lucide-react-native';
 import type { HouseDetail } from '../../services/houseApi';
-import { accessMessage, isHousePolicyDenied, type AccessState } from '../../services/houseAccess';
+import { featureAccessMessage, isHousePolicyDenied, type AccessState } from '../../services/houseAccess';
 import { runtimeApi } from '../../services/runtimeApi';
 import { DetailSkeleton, WorkflowListSkeleton } from '../common/Skeleton';
 import { HouseAccessNotice } from '../common/HouseAccessNotice';
@@ -248,7 +248,7 @@ function HouseWorkspace({
   const busyRef = useRef(false);
   const intent = useRef<{ fingerprint: string; key: string } | null>(null);
   const missionAccess = historyAccess === 'allowed' && historyDenied ? 'denied' : historyAccess;
-  const tab = chosenTab ?? (missionAccess === 'allowed' ? initialTab : 'missions');
+  const tab = chosenTab ?? initialTab;
   const readMissions = historyAccess === 'allowed';
 
   useEffect(() => {
@@ -323,6 +323,7 @@ function HouseWorkspace({
       }
       const denied = m.status === 'rejected' && isHousePolicyDenied(m.reason);
       setHistoryDenied(denied);
+      if (denied) onRetryAccess();
       if (m.status === 'fulfilled' && m.value) {
         const value = m.value;
         setMissionTotalPages(Math.max(1, value.totalPages ?? 1));
@@ -573,8 +574,15 @@ function HouseWorkspace({
       }
     } catch (e) {
       if (!controller.signal.aborted) {
-        setMediaError(isHousePolicyDenied(e) ? accessMessage('denied', vi) :
-          e instanceof Error ? e.message : c.unchanged);
+        const denied = isHousePolicyDenied(e);
+        setMediaError(
+          denied
+            ? featureAccessMessage('missionMedia', 'denied', vi)
+            : e instanceof Error
+            ? e.message
+            : c.unchanged
+        );
+        if (denied) onRetryAccess();
       }
     } finally {
       if (!controller.signal.aborted) setMediaLoading(false);
@@ -773,7 +781,12 @@ function HouseWorkspace({
     return (
       <View style={styles.content}>
         {renderTabs()}
-        <HouseAccessNotice state={missionAccess} vi={vi} onRetry={onRetryAccess} />
+        <HouseAccessNotice
+          state={missionAccess}
+          vi={vi}
+          message={featureAccessMessage('missionHistory', missionAccess, vi)}
+          onRetry={onRetryAccess}
+        />
       </View>
     );
   }
@@ -1008,7 +1021,13 @@ function HouseWorkspace({
               <View style={styles.card}>
                 <Text style={styles.heading}>{c.media}</Text>
                 {mediaAccess !== 'allowed' ? (
-                  <HouseAccessNotice state={mediaAccess} vi={vi} onRetry={onRetryAccess} />
+                  <HouseAccessNotice
+                    state={mediaAccess}
+                    vi={vi}
+                    message={featureAccessMessage('missionMedia', mediaAccess, vi)}
+                    compact
+                    onRetry={onRetryAccess}
+                  />
                 ) : (
                   <>
                     {button(

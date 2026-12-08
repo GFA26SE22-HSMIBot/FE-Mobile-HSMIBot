@@ -8,5 +8,24 @@
   "nightVision": "Hồng Ngoại Ban Đêm",
   "twoWayAudio": "Đàm Thoại 2 Chiều",
   "motionTracking": "Bám Theo Chuyển Động",
-  "fullscreen": "Toàn Màn Hình"
+  "fullscreen": "Toàn Màn Hình",
+  "recognitionLoading": "Đang tải lịch sử nhận diện…",
+  "recognitionUnavailable": "Không thể tải lịch sử nhận diện. Kéo xuống để thử lại.",
+  "permissions": {
+    "live": {
+      "checking": "Đang kiểm tra quyền xem camera trực tiếp…",
+      "denied": "Bạn chưa được cấp quyền xem camera trực tiếp. Gia chủ có thể bật mục “Xem Trực Tiếp Camera Robot”.",
+      "unavailable": "Không thể kiểm tra quyền xem camera trực tiếp."
+    },
+    "history": {
+      "checking": "Đang kiểm tra quyền xem lịch sử nhận diện…",
+      "denied": "Bạn chưa được cấp quyền xem lịch sử nhận diện. Gia chủ có thể bật mục “Xem Lịch Sử Tuần Tra & Cảnh Báo”.",
+      "unavailable": "Không thể kiểm tra quyền xem lịch sử nhận diện."
+    },
+    "evidence": {
+      "checking": "Đang kiểm tra quyền xem ảnh nhận diện…",
+      "denied": "Bạn chưa được cấp quyền xem ảnh nhận diện. Gia chủ có thể bật mục “Xem & Tải Thư Viện Ảnh / Video”.",
+      "unavailable": "Không thể kiểm tra quyền xem ảnh nhận diện."
+    }
+  }
 }

@@ -27,7 +27,7 @@ import {
   Wind,
 } from 'lucide-react-native';
 import { HouseDetail } from '../../services/houseApi';
-import { accessMessage, type AccessState } from '../../services/houseAccess';
+import { featureAccessMessage, type AccessState } from '../../services/houseAccess';
 import { alertApi, AlertItem } from '../../services/alertApi';
 import { OverviewSkeleton } from '../common/Skeleton';
 import { runtimeApi } from '../../services/runtimeApi';
@@ -410,7 +410,7 @@ export const OverviewPanel: React.FC<OverviewPanelProps> = ({
               </Text>
               <Text style={styles.summarySub}>
                 {historyAccess !== 'allowed'
-                  ? accessMessage(historyAccess, vi)
+                  ? featureAccessMessage('missionHistory', historyAccess, vi)
                   : latestMission
                   ? `${vi ? 'Trạng thái' : 'Status'}: ${latestMission.status} · ${formatTimeOnly(
                       latestMission.createdAt,
@@ -451,7 +451,7 @@ export const OverviewPanel: React.FC<OverviewPanelProps> = ({
               </Text>
               <Text style={styles.summarySub} numberOfLines={historyAccess === 'allowed' ? 1 : undefined}>
                 {historyAccess !== 'allowed'
-                  ? accessMessage(historyAccess, vi)
+                  ? featureAccessMessage('alertHistory', historyAccess, vi)
                   : unreadAlerts[0]
                   ? unreadAlerts[0].title
                   : vi

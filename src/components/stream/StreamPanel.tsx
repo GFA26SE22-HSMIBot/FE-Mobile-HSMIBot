@@ -29,17 +29,19 @@ import { HouseDetail } from '../../services/houseApi';
 import { LiveRecognitionEvent, robotApi } from '../../services/robotApi';
 import { runtimeApi } from '../../services/runtimeApi';
 import { RobotStatus } from '../../services/runtimeClient';
+import { useAppTranslation } from '../../i18n';
 import { formatDateTime } from '../../utils/dateTime';
 import { StreamSkeleton } from '../common/Skeleton';
 import { toast } from '../common/ToastHost';
 import { MjpegCanvasPlayer } from './MjpegCanvasPlayer';
-import { accessMessage, isHousePolicyDenied, type AccessState } from '../../services/houseAccess';
+import { isHousePolicyDenied, type AccessState } from '../../services/houseAccess';
 import { HouseAccessNotice } from '../common/HouseAccessNotice';
 
 interface StreamPanelProps {
   house: HouseDetail | null;
   lang: 'vi' | 'en';
   onOpenStrangerAlert?: (event: LiveRecognitionEvent) => void;
+  liveAccess: AccessState;
   historyAccess: AccessState;
   mediaAccess: AccessState;
   onRetryAccess: () => void;
@@ -56,10 +58,14 @@ function findSequence(buf: Uint8Array, seq: number[], start = 0): number {
 }
 
 export const StreamPanel: React.FC<StreamPanelProps> = ({
-  house, lang, onOpenStrangerAlert, historyAccess, mediaAccess, onRetryAccess,
+  house, lang, onOpenStrangerAlert, liveAccess, historyAccess, mediaAccess, onRetryAccess,
 }) => {
   const vi = lang === 'vi';
+  const { t } = useAppTranslation('camera');
   const houseId = house?.house.houseId ?? null;
+  const canViewLive = liveAccess === 'allowed';
+  const canReadHistory = historyAccess === 'allowed';
+  const canViewEvidence = canReadHistory && mediaAccess === 'allowed';
 
   const [robotId, setRobotId] = useState<number | null>(null);
   const [robotStatus, setRobotStatus] = useState<RobotStatus | null>(null);
@@ -71,7 +77,7 @@ export const StreamPanel: React.FC<StreamPanelProps> = ({
   const [fps, setFps] = useState<number>(0);
   const [zoom, setZoom] = useState<number>(1);
   const [fullscreen, setFullscreen] = useState<boolean>(false);
-  const [faceEvents, setFaceEvents] = useState<LiveRecognitionEvent[]>([]);
+  const [faceEvents, setFaceEvents] = useState<LiveRecognitionEvent[] | 'unavailable' | null>(null);
   const [evidenceUris, setEvidenceUris] = useState<Record<number, string>>({});
   const [initialLoading, setInitialLoading] = useState<boolean>(true);
   const [refreshing, setRefreshing] = useState<boolean>(false);
@@ -81,10 +87,12 @@ export const StreamPanel: React.FC<StreamPanelProps> = ({
   const streamAbortRef = useRef<AbortController | null>(null);
   const objectUrlRef = useRef<string | null>(null);
   const connectedToastRef = useRef<boolean>(false);
+  const metadataControllerRef = useRef<AbortController | null>(null);
   const loadedEvidenceRef = useRef<Set<number>>(new Set());
   const livePulse = useRef(new Animated.Value(1)).current;
 
   useEffect(() => {
+    if (!canViewLive) return;
     const loop = Animated.loop(
       Animated.sequence([
         Animated.timing(livePulse, { toValue: 0.3, duration: 750, useNativeDriver: true }),
@@ -93,7 +101,7 @@ export const StreamPanel: React.FC<StreamPanelProps> = ({
     );
     loop.start();
     return () => loop.stop();
-  }, [livePulse]);
+  }, [canViewLive, livePulse]);
 
   useEffect(() => {
     const sub = AppState.addEventListener('change', (state) => setForeground(state === 'active'));
@@ -117,60 +125,93 @@ export const StreamPanel: React.FC<StreamPanelProps> = ({
 
   useEffect(() => {
     stopStream();
-    loadedEvidenceRef.current.clear();
-    setEvidenceUris({});
-    setInitialLoading(true);
-  }, [houseId, stopStream]);
+    setFullscreen(false);
+    setStreamError('');
+    if (!houseId) {
+      setRobotId(null);
+      setRobotStatus(null);
+      setFaceEvents([]);
+      setInitialLoading(false);
+    } else {
+      setInitialLoading(true);
+    }
+    return stopStream;
+  }, [houseId, canViewLive, stopStream]);
+
+  useEffect(() => {
+    if (!canReadHistory) setFaceEvents(null);
+    if (!canViewEvidence) setEvidenceUris({});
+  }, [canReadHistory, canViewEvidence]);
 
   const loadMetadata = useCallback(
     async (pull = false) => {
-      if (!houseId) return;
+      const signal = metadataControllerRef.current?.signal;
+      if (!houseId || !signal || signal.aborted) return;
+      const loadedEvidence = loadedEvidenceRef.current;
       if (pull) setRefreshing(true);
-      try {
-        const [robotsRes, statusesRes, facesRes] = await Promise.allSettled([
-          runtimeApi.robots(houseId),
-          runtimeApi.robotStatuses(houseId),
-          historyAccess === 'allowed' ? robotApi.listLiveRecognitionEvents(houseId, 5) : Promise.resolve([]),
-        ]);
-        const robots = robotsRes.status === 'fulfilled' ? robotsRes.value : [];
-        const statuses = statusesRes.status === 'fulfilled' ? statusesRes.value : [];
-        const primaryStatus = statuses.find((s) => s.online) ?? statuses[0] ?? null;
-        const primaryId = primaryStatus?.robotId ?? robots[0]?.robotId ?? null;
-        setRobotStatus(primaryStatus);
-        setRobotId(primaryId);
-        if (facesRes.status === 'fulfilled') {
-          const events = facesRes.value;
+      await Promise.allSettled([
+        canViewLive && Promise.allSettled([
+          runtimeApi.robots(houseId, signal),
+          runtimeApi.robotStatuses(houseId, signal),
+        ]).then(([robotsRes, statusesRes]) => {
+          if (signal.aborted) return;
+          const robots = robotsRes.status === 'fulfilled' ? robotsRes.value : [];
+          const statuses = statusesRes.status === 'fulfilled' ? statusesRes.value : [];
+          const primaryStatus = statuses.find((status) => status.online) ?? statuses[0] ?? null;
+          setRobotStatus(primaryStatus);
+          setRobotId(primaryStatus?.robotId ?? robots[0]?.robotId ?? null);
+          setInitialLoading(false);
+        }),
+        canReadHistory && robotApi.listLiveRecognitionEvents(houseId, 5, signal).then((events) => {
+          if (signal.aborted) return;
           setFaceEvents(events);
-          if (mediaAccess !== 'allowed') return;
-          events.forEach((ev) => {
-            if (!ev.hasEvidence || loadedEvidenceRef.current.has(ev.eventId)) return;
-            loadedEvidenceRef.current.add(ev.eventId);
+          if (!canViewEvidence) return;
+          for (const event of events) {
+            if (!event.hasEvidence || loadedEvidence.has(event.eventId)) continue;
+            loadedEvidence.add(event.eventId);
             void robotApi
-              .fetchLiveRecognitionEvidenceDataUri(houseId, ev.eventId)
+              .fetchLiveRecognitionEvidenceDataUri(houseId, event.eventId, signal)
               .then((uri) => {
-                if (uri) setEvidenceUris((prev) => ({ ...prev, [ev.eventId]: uri }));
+                if (uri && !signal.aborted) {
+                  setEvidenceUris((prev) => ({ ...prev, [event.eventId]: uri }));
+                } else if (!uri) {
+                  loadedEvidence.delete(event.eventId);
+                }
               })
-              .catch(() => {
-                loadedEvidenceRef.current.delete(ev.eventId);
-              });
-          });
-        }
-      } finally {
-        setInitialLoading(false);
-        setRefreshing(false);
-      }
+              .catch(() => loadedEvidence.delete(event.eventId));
+          }
+        }).catch((err) => {
+          if (signal.aborted) return;
+          if (isHousePolicyDenied(err)) {
+            setFaceEvents(null);
+            onRetryAccess();
+            return;
+          }
+          setFaceEvents((previous) => previous ?? 'unavailable');
+        }),
+      ]);
+      if (!signal.aborted) setRefreshing(false);
     },
-    [houseId, historyAccess, mediaAccess]
+    [houseId, canViewLive, canReadHistory, canViewEvidence, onRetryAccess],
   );
 
   useEffect(() => {
-    if (!foreground) return;
+    setRefreshing(false);
+    if (!foreground || !houseId || (!canViewLive && !canReadHistory)) return;
+    const controller = new AbortController();
+    metadataControllerRef.current = controller;
+    loadedEvidenceRef.current = new Set();
     void loadMetadata();
     const timer = setInterval(() => void loadMetadata(), 4000);
-    return () => clearInterval(timer);
-  }, [loadMetadata, foreground]);
+    return () => {
+      clearInterval(timer);
+      controller.abort();
+      metadataControllerRef.current = null;
+    };
+  }, [canViewLive, canReadHistory, foreground, houseId, loadMetadata]);
 
   const startStream = async () => {
+    if (!canViewLive) return;
     if (!robotId) {
       setStreamError(vi ? 'Chưa có Robot được gán cho nhà này.' : 'No Robot assigned to this house.');
       return;
@@ -185,6 +226,7 @@ export const StreamPanel: React.FC<StreamPanelProps> = ({
 
     try {
       const camStatus = await robotApi.getCameraStatus(robotId, controller.signal);
+      if (controller.signal.aborted) return;
       const isReady =
         camStatus.streamAvailable ??
         camStatus.cameraConnected ??
@@ -199,6 +241,7 @@ export const StreamPanel: React.FC<StreamPanelProps> = ({
 
       if (Platform.OS !== 'web') {
         const src = await robotApi.getCameraStreamSource(robotId);
+        if (controller.signal.aborted) return;
         const token = (src.headers.Authorization || '').replace(/^Bearer\s+/i, '');
         setNativeStreamConfig({ url: src.uri, token });
         return;
@@ -264,7 +307,7 @@ export const StreamPanel: React.FC<StreamPanelProps> = ({
     } catch (err: any) {
       if (!controller.signal.aborted) {
         const denied = isHousePolicyDenied(err);
-        const msg = denied ? accessMessage('denied', vi) :
+        const msg = denied ? t('permissions.live.denied') :
           err?.message || (vi ? 'Mất kết nối luồng camera.' : 'Camera stream disconnected.');
         setStreamError(msg);
         setStreaming(false);
@@ -292,14 +335,17 @@ export const StreamPanel: React.FC<StreamPanelProps> = ({
   }, [vi]);
 
   const handleNativeError = useCallback(
-    (msg: string) => {
-      setStreamError(msg);
+    (msg: string, code?: string) => {
+      const denied = code === 'HOUSE_POLICY_DENIED';
+      const displayMsg = denied ? t('permissions.live.denied') : msg;
+      setStreamError(displayMsg);
       setStreaming(false);
       setConnecting(false);
       setNativeStreamConfig(null);
-      toast.error(msg, vi ? 'Lỗi Stream' : 'Stream Error');
+      toast.error(displayMsg, vi ? 'Lỗi Stream' : 'Stream Error');
+      if (denied) onRetryAccess();
     },
-    [vi]
+    [onRetryAccess, t, vi]
   );
 
   const renderVideoSurface = (isFs: boolean) => {
@@ -407,6 +453,9 @@ export const StreamPanel: React.FC<StreamPanelProps> = ({
   );
 
   const isPortrait = winH > winW;
+  const accessPendingOrError =
+    (liveAccess === 'checking' && historyAccess === 'checking') ||
+    (liveAccess === 'unavailable' && historyAccess === 'unavailable');
 
   return (
     <>
@@ -414,65 +463,86 @@ export const StreamPanel: React.FC<StreamPanelProps> = ({
       style={styles.container}
       contentContainerStyle={styles.content}
       showsVerticalScrollIndicator={false}
-      refreshControl={
+      refreshControl={(canViewLive || canReadHistory) ? (
         <RefreshControl refreshing={refreshing} onRefresh={() => void loadMetadata(true)} tintColor="#2563EB" />
-      }
+      ) : undefined}
     >
-      {initialLoading && !robotStatus ? (
-        <StreamSkeleton />
+      {accessPendingOrError ? (
+        <HouseAccessNotice state={liveAccess} vi={vi} onRetry={onRetryAccess} />
       ) : (
         <>
-      {/* 1. Live MJPEG Stream Viewport */}
-      <View style={styles.viewport}>
-        {renderVideoSurface(false)}
-        {renderViewportHud(false)}
-      </View>
+          {liveAccess !== 'allowed' ? (
+            <HouseAccessNotice
+              state={liveAccess}
+              vi={vi}
+              message={t(`permissions.live.${liveAccess}`)}
+              onRetry={onRetryAccess}
+            />
+          ) : initialLoading && !robotStatus ? (
+            <StreamSkeleton />
+          ) : (
+            <>
+              <View style={styles.viewport}>
+                {renderVideoSurface(false)}
+                {renderViewportHud(false)}
+              </View>
 
-      {/* Stream Action Controls */}
-      <View style={styles.controlRow}>
-        {!streaming ? (
-          <TouchableOpacity
-            style={[styles.primaryBtn, !robotId && styles.btnDisabled]}
-            disabled={!robotId}
-            activeOpacity={0.85}
-            onPress={() => void startStream()}
-          >
-            <Play size={16} color="#FFFFFF" />
-            <Text style={styles.primaryBtnText}>{vi ? 'Kích hoạt Stream Camera' : 'Start Camera Stream'}</Text>
-          </TouchableOpacity>
-        ) : (
-          <TouchableOpacity
-            style={styles.stopBtn}
-            activeOpacity={0.85}
-            onPress={() => {
-              stopStream();
-              toast.info(
-                vi ? 'Đã dừng phát camera trực tiếp.' : 'Live camera stream stopped.',
-                vi ? 'Stream' : 'Stream'
-              );
-            }}
-          >
-            <Square size={15} color="#FFFFFF" />
-            <Text style={styles.primaryBtnText}>{vi ? 'Dừng Stream' : 'Stop Stream'}</Text>
-          </TouchableOpacity>
-        )}
-      </View>
+              <View style={styles.controlRow}>
+                {!streaming ? (
+                  <TouchableOpacity
+                    style={[styles.primaryBtn, !robotId && styles.btnDisabled]}
+                    disabled={!robotId}
+                    activeOpacity={0.85}
+                    onPress={() => void startStream()}
+                  >
+                    <Play size={16} color="#FFFFFF" />
+                    <Text style={styles.primaryBtnText}>{vi ? 'Kích hoạt Stream Camera' : 'Start Camera Stream'}</Text>
+                  </TouchableOpacity>
+                ) : (
+                  <TouchableOpacity
+                    style={styles.stopBtn}
+                    activeOpacity={0.85}
+                    onPress={() => {
+                      stopStream();
+                      toast.info(vi ? 'Đã dừng phát camera trực tiếp.' : 'Live camera stream stopped.', 'Stream');
+                    }}
+                  >
+                    <Square size={15} color="#FFFFFF" />
+                    <Text style={styles.primaryBtnText}>{vi ? 'Dừng Stream' : 'Stop Stream'}</Text>
+                  </TouchableOpacity>
+                )}
+              </View>
 
-      {!!streamError && (
-        <View style={styles.errorBox}>
-          <Text style={styles.errorText}>{streamError}</Text>
+              {!!streamError && (
+                <View style={styles.errorBox}>
+                  <Text style={styles.errorText}>{streamError}</Text>
+                </View>
+              )}
+            </>
+          )}
+
+          <View style={styles.sectionHeader}>
+            <Text style={styles.sectionTitle}>
+              {vi ? 'NHẬN DIỆN KHUÔN MẶT (MỚI NHẤT)' : 'LIVE FACE RECOGNITION'}
+            </Text>
+          </View>
+
+          {historyAccess !== 'allowed' ? (
+            <HouseAccessNotice
+              state={historyAccess}
+              vi={vi}
+              message={t(`permissions.history.${historyAccess}`)}
+              onRetry={onRetryAccess}
+            />
+          ) : faceEvents === null ? (
+        <View style={styles.emptyCard}>
+          <ActivityIndicator color="#2563EB" />
+          <Text style={styles.emptyText}>{t('recognitionLoading')}</Text>
         </View>
-      )}
-
-      {/* 2. Live AI Recognition Events (Newest 5, tap stranger to open Alert Detail) */}
-      <View style={styles.sectionHeader}>
-        <Text style={styles.sectionTitle}>
-          {vi ? 'NHẬN DIỆN KHUÔN MẶT (MỚI NHẤT)' : 'LIVE FACE RECOGNITION'}
-        </Text>
-      </View>
-
-      {historyAccess !== 'allowed' ? (
-        <HouseAccessNotice state={historyAccess} vi={vi} onRetry={onRetryAccess} />
+      ) : faceEvents === 'unavailable' ? (
+        <View style={styles.emptyCard}>
+          <Text style={styles.emptyText}>{t('recognitionUnavailable')}</Text>
+        </View>
       ) : faceEvents.length === 0 ? (
         <View style={styles.emptyCard}>
           <UserCheck size={24} color="#94A3B8" />
@@ -530,7 +600,7 @@ export const StreamPanel: React.FC<StreamPanelProps> = ({
                   </Text>
                 </View>
               </View>
-              {mediaAccess === 'allowed' && evidenceUris[ev.eventId] ? (
+              {canViewEvidence && evidenceUris[ev.eventId] ? (
                 <Image
                   source={{ uri: evidenceUris[ev.eventId] }}
                   style={styles.eventEvidenceImg}
@@ -541,15 +611,12 @@ export const StreamPanel: React.FC<StreamPanelProps> = ({
           );
         })
       )}
-      {historyAccess === 'allowed' && mediaAccess !== 'allowed' && faceEvents.some((event) => event.hasEvidence) && (
-        <HouseAccessNotice state={mediaAccess} vi={vi} onRetry={onRetryAccess} />
-      )}
         </>
       )}
     </ScrollView>
 
     <Modal
-      visible={fullscreen}
+      visible={canViewLive && fullscreen}
       transparent={false}
       statusBarTranslucent
       supportedOrientations={['portrait', 'landscape']}

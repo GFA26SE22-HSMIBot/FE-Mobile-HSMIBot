@@ -98,19 +98,6 @@ export const StreamSkeleton: React.FC = () => (
   <View style={styles.pagePad}>
     <Skeleton width="100%" height={210} borderRadius={18} />
     <Skeleton width="100%" height={46} borderRadius={14} />
-    <Skeleton width={190} height={12} style={{ marginTop: 4 }} />
-    {[0, 1, 2].map((k) => (
-      <View key={k} style={styles.listCard}>
-        <Skeleton width={36} height={36} borderRadius={12} />
-        <View style={{ flex: 1, gap: 6 }}>
-          <View style={styles.rowBetween}>
-            <Skeleton width="45%" height={13} />
-            <Skeleton width={64} height={18} borderRadius={999} />
-          </View>
-          <Skeleton width="55%" height={11} />
-        </View>
-      </View>
-    ))}
   </View>
 );
 

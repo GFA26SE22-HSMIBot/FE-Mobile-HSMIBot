@@ -28,7 +28,7 @@ import {
   X,
 } from 'lucide-react-native';
 import { AlertItem, AlertMediaItem, alertApi } from '../../services/alertApi';
-import { isHousePolicyDenied, type AccessState } from '../../services/houseAccess';
+import { featureAccessMessage, isHousePolicyDenied, type AccessState } from '../../services/houseAccess';
 import { formatDateTime } from '../../utils/dateTime';
 import { AlertsListSkeleton } from '../common/Skeleton';
 import { HouseAccessNotice } from '../common/HouseAccessNotice';
@@ -231,6 +231,7 @@ export const AlertsPanel: React.FC<AlertsPanelProps> = ({
           setHistoryDenied(true);
           setItems([]);
           onUnreadCountChange?.(0);
+          onRetryAccess();
           return;
         }
         if (targetPage === 0) setItems([]);
@@ -294,41 +295,68 @@ export const AlertsPanel: React.FC<AlertsPanelProps> = ({
       }),
     ]).start();
 
-    try {
-      const freshAlert = await alertApi.getAlert(item.id).catch(() => initialSelected);
-      const mergedAlert = { ...freshAlert, readAt: freshAlert.readAt || optimisticReadAt };
-      setSelected(mergedAlert);
-      if (mediaAccess !== 'allowed') return;
-
-      const evidenceItems: AlertMediaItem[] = Array.isArray(mergedAlert.evidence) && mergedAlert.evidence.length > 0
-        ? mergedAlert.evidence.map((e) => ({
-            id: e.mediaId,
-            mediaType: e.mediaType,
-            mimeType: e.contentType,
-            fileSize: e.fileSizeBytes,
-            uploadStatus: e.uploadStatus,
-          }))
-        : await alertApi.getAlertMedia(item.id);
-
-      setMediaList(evidenceItems);
-
-      const imageItems = evidenceItems.filter(
-        (m) => m.mediaType === 'IMAGE' || (m.mimeType || '').startsWith('image/')
-      );
-      if (imageItems.length > 0) {
-        const loaded: Record<number, string> = {};
-        await Promise.all(
-          imageItems.slice(0, 6).map(async (img) => {
-            const uri = await alertApi.fetchMediaDataUri(img.id, img.mimeType || 'image/jpeg');
-            if (uri) loaded[img.id] = uri;
-          })
-        );
-        setMediaPreviews(loaded);
-      }
-    } finally {
-      setMediaLoading(false);
-    }
+    const freshAlert = await alertApi.getAlert(item.id).catch(() => initialSelected);
+    const mergedAlert = { ...freshAlert, readAt: freshAlert.readAt || optimisticReadAt };
+    setSelected((current) => (current?.id === item.id ? mergedAlert : current));
   };
+
+  useEffect(() => {
+    if (!selected || mediaAccess !== 'allowed') {
+      setMediaList([]);
+      setMediaPreviews({});
+      setMediaLoading(false);
+      return;
+    }
+
+    let cancelled = false;
+    const alertId = selected.id;
+    const alertEvidence = selected.evidence;
+
+    const loadDetailMedia = async () => {
+      setMediaLoading(true);
+      try {
+        const evidenceItems: AlertMediaItem[] = Array.isArray(alertEvidence) && alertEvidence.length > 0
+          ? alertEvidence.map((e) => ({
+              id: e.mediaId,
+              mediaType: e.mediaType,
+              mimeType: e.contentType,
+              fileSize: e.fileSizeBytes,
+              uploadStatus: e.uploadStatus,
+            }))
+          : await alertApi.getAlertMedia(alertId);
+
+        if (cancelled) return;
+        setMediaList(evidenceItems);
+
+        const imageItems = evidenceItems.filter(
+          (m) => m.mediaType === 'IMAGE' || (m.mimeType || '').startsWith('image/')
+        );
+        if (imageItems.length > 0) {
+          const loaded: Record<number, string> = {};
+          await Promise.all(
+            imageItems.slice(0, 6).map(async (img) => {
+              const uri = await alertApi.fetchMediaDataUri(img.id, img.mimeType || 'image/jpeg');
+              if (uri) loaded[img.id] = uri;
+            })
+          );
+          if (!cancelled) setMediaPreviews(loaded);
+        } else {
+          setMediaPreviews({});
+        }
+      } catch (err) {
+        if (!cancelled && isHousePolicyDenied(err)) {
+          onRetryAccess();
+        }
+      } finally {
+        if (!cancelled) setMediaLoading(false);
+      }
+    };
+
+    void loadDetailMedia();
+    return () => {
+      cancelled = true;
+    };
+  }, [selected?.id, selected?.evidence, mediaAccess, onRetryAccess]);
 
   useEffect(() => {
     if (focusAlert) {
@@ -441,7 +469,14 @@ export const AlertsPanel: React.FC<AlertsPanelProps> = ({
 
   // Dedicated Full-Screen Alert Detail View
   if (historyDenied) {
-    return <HouseAccessNotice state="denied" vi={vi} />;
+    return (
+      <HouseAccessNotice
+        state="denied"
+        vi={vi}
+        message={featureAccessMessage('alertHistory', 'denied', vi)}
+        onRetry={onRetryAccess}
+      />
+    );
   }
   if (selected) {
     const meta = severityMeta(selected.severity);
@@ -501,12 +536,24 @@ export const AlertsPanel: React.FC<AlertsPanelProps> = ({
             <View style={styles.mediaHeader}>
               <ImageIcon size={16} color="#1E293B" />
               <Text style={styles.mediaTitle}>
-                {vi ? `Bằng chứng (${mediaList.length})` : `Evidence Media (${mediaList.length})`}
+                {mediaAccess === 'allowed'
+                  ? vi
+                    ? `Bằng chứng (${mediaList.length})`
+                    : `Evidence Media (${mediaList.length})`
+                  : vi
+                  ? 'Bằng chứng'
+                  : 'Evidence Media'}
               </Text>
             </View>
 
             {mediaAccess !== 'allowed' ? (
-              <HouseAccessNotice state={mediaAccess} vi={vi} onRetry={onRetryAccess} />
+              <HouseAccessNotice
+                state={mediaAccess}
+                vi={vi}
+                message={featureAccessMessage('alertEvidence', mediaAccess, vi)}
+                compact
+                onRetry={onRetryAccess}
+              />
             ) : mediaLoading ? (
               <ActivityIndicator color="#2563EB" style={{ marginVertical: 20 }} />
             ) : Object.keys(mediaPreviews).length > 0 ? (

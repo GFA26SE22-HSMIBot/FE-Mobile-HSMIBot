@@ -8,7 +8,7 @@ interface MjpegCanvasPlayerProps {
   zoom: number;
   onLive: () => void;
   onFps: (fps: number) => void;
-  onError: (message: string) => void;
+  onError: (message: string, code?: string) => void;
 }
 
 function buildPlayerHtml(streamUrl: string, accessToken: string): string {
@@ -223,7 +223,7 @@ function buildPlayerHtml(streamUrl: string, accessToken: string): string {
             var errJson = await res.json().catch(function () { return {}; });
             lastErr = errJson.message || ('HTTP ' + res.status);
             if (res.status === 401 || res.status === 403 || res.status === 404) {
-              post({ type: 'error', message: lastErr });
+              post({ type: 'error', message: lastErr, code: errJson.code || '' });
               return;
             }
             throw new Error(lastErr);
@@ -287,7 +287,9 @@ export const MjpegCanvasPlayer: React.FC<MjpegCanvasPlayerProps> = ({
       const msg = JSON.parse(event.nativeEvent.data);
       if (msg?.type === 'live') onLive();
       else if (msg?.type === 'fps' && typeof msg.fps === 'number') onFps(msg.fps);
-      else if (msg?.type === 'error') onError(msg.message || 'Mất kết nối luồng camera.');
+      else if (msg?.type === 'error') {
+        onError(msg.message || 'Mất kết nối luồng camera.', typeof msg.code === 'string' ? msg.code : undefined);
+      }
     } catch {
       // Ignore malformed messages
     }

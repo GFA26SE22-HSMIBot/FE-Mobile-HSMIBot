@@ -94,7 +94,10 @@ export const robotApi = {
   async listLiveRecognitionEvents(houseId: number, limit = 12, signal?: AbortSignal): Promise<LiveRecognitionEvent[]> {
     const res = await authApi.authFetch(`/api/houses/${houseId}/live-recognition/events?limit=${limit}`, { method: 'GET', signal });
     const json = await res.json().catch(() => null);
-    const data = res.ok ? unwrapData<any>(json) : null;
+    if (!res.ok) {
+      throw new RuntimeApiError(json?.message || 'Không thể tải lịch sử nhận diện.', res.status, json?.code);
+    }
+    const data = unwrapData<any>(json);
     return Array.isArray(data) ? data : Array.isArray(data?.items) ? data.items : Array.isArray(data?.content) ? data.content : [];
   },
 
@@ -106,10 +109,10 @@ export const robotApi = {
     return Array.isArray(data) ? data : Array.isArray(data?.items) ? data.items : Array.isArray(data?.content) ? data.content : [];
   },
 
-  async fetchLiveRecognitionEvidenceDataUri(houseId: number, eventId: number): Promise<string | null> {
+  async fetchLiveRecognitionEvidenceDataUri(houseId: number, eventId: number, signal?: AbortSignal): Promise<string | null> {
     const res = await authApi.authFetch(
       `/api/houses/${houseId}/live-recognition/events/${eventId}/evidence`,
-      { method: 'GET' }
+      { method: 'GET', signal }
     );
     if (!res.ok) return null;
     const mime = res.headers.get('content-type') || 'image/jpeg';

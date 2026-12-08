@@ -1,6 +1,15 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { accessMessage, isHousePolicyDenied, readHouseAccess, watchHouseAccess } from '../src/services/houseAccess.ts';
+import {
+  accessMessage,
+  featureAccessMessage,
+  isHousePolicyDenied,
+  mergeHousePolicySnapshot,
+  readHouseAccess,
+  watchHouseAccess,
+  type HouseAccessFeature,
+  type HousePolicySnapshot,
+} from '../src/services/houseAccess.ts';
 import type { HouseAccessPolicy } from '../src/services/houseApi.ts';
 
 const closed = {
@@ -66,6 +75,26 @@ test('a live member view updates from allowed to denied without opening a new sc
   assert.equal(reads, 2);
 });
 
+test('a slow permission read can still grant camera access', async (t) => {
+  t.mock.timers.enable({ apis: ['setTimeout'] });
+  const observed: string[] = [];
+  const stop = watchHouseAccess(
+    () => new Promise((resolve) => {
+      setTimeout(() => resolve({ ...closed, memberLiveViewEnabled: true }), 9_000);
+    }),
+    (next) => observed.push(readHouseAccess('MEMBER', next).live),
+  );
+  t.after(stop);
+
+  t.mock.timers.tick(8_000);
+  await settle();
+  assert.deepEqual(observed, []);
+
+  t.mock.timers.tick(1_000);
+  await settle();
+  assert.deepEqual(observed, ['allowed']);
+});
+
 test('a hanging permission read times out, retries and aborts when its house is left', async (t) => {
   t.mock.timers.enable({ apis: ['setTimeout'] });
   const requests: { signal: AbortSignal; resolve: (policy: HouseAccessPolicy) => void }[] = [];
@@ -75,7 +104,12 @@ test('a hanging permission read times out, retries and aborts when its house is 
     (next) => observed.push(next),
   );
   t.after(stop);
-  t.mock.timers.tick(8_000);
+  t.mock.timers.tick(19_999);
+  await settle();
+  assert.equal(requests[0].signal.aborted, false);
+  assert.deepEqual(observed, []);
+
+  t.mock.timers.tick(1);
   await settle();
   assert.equal(requests[0].signal.aborted, true);
   assert.deepEqual(observed, [null]);
@@ -87,4 +121,76 @@ test('a hanging permission read times out, retries and aborts when its house is 
   requests[1].resolve(closed);
   await settle();
   assert.deepEqual(observed, [null]);
+});
+
+test('featureAccessMessage names the exact permission setting and keeps states distinct', () => {
+  const expectedViSetting: Record<HouseAccessFeature, string> = {
+    live: 'Xem Trực Tiếp Camera Robot',
+    recognitionHistory: 'Xem Lịch Sử Tuần Tra & Cảnh Báo',
+    recognitionEvidence: 'Xem & Tải Thư Viện Ảnh / Video',
+    missionHistory: 'Xem Lịch Sử Tuần Tra & Cảnh Báo',
+    missionMedia: 'Xem & Tải Thư Viện Ảnh / Video',
+    alertHistory: 'Xem Lịch Sử Tuần Tra & Cảnh Báo',
+    alertEvidence: 'Xem & Tải Thư Viện Ảnh / Video',
+  };
+  const expectedEnSetting: Record<HouseAccessFeature, string> = {
+    live: 'Live Camera View',
+    recognitionHistory: 'Mission History & Incident Alerts',
+    recognitionEvidence: 'Media Captures & Downloads',
+    missionHistory: 'Mission History & Incident Alerts',
+    missionMedia: 'Media Captures & Downloads',
+    alertHistory: 'Mission History & Incident Alerts',
+    alertEvidence: 'Media Captures & Downloads',
+  };
+
+  for (const feature of Object.keys(expectedViSetting) as HouseAccessFeature[]) {
+    for (const [vi, expected] of [[true, expectedViSetting[feature]], [false, expectedEnSetting[feature]]] as const) {
+      const checking = featureAccessMessage(feature, 'checking', vi);
+      const denied = featureAccessMessage(feature, 'denied', vi);
+      const unavailable = featureAccessMessage(feature, 'unavailable', vi);
+
+      assert.ok(denied.includes(expected), `${feature} (${vi ? 'vi' : 'en'}) should name ${expected}`);
+      assert.notEqual(denied, accessMessage('denied', vi));
+      assert.notEqual(denied, checking);
+      assert.notEqual(denied, unavailable);
+      assert.notEqual(checking, unavailable);
+    }
+  }
+});
+
+test('mergeHousePolicySnapshot preserves verified policy across transient poll failures and switches houses cleanly', () => {
+  const verified: HouseAccessPolicy = {
+    memberLiveViewEnabled: true,
+    memberHistoryEnabled: true,
+    memberMediaEnabled: false,
+  };
+
+  // Initial read failure records null (unavailable) when no verified policy exists yet.
+  const initialFailure = mergeHousePolicySnapshot(undefined, 10, null);
+  assert.deepEqual(initialFailure, { houseId: 10, policy: null });
+
+  // Verified read updates snapshot.
+  const loaded = mergeHousePolicySnapshot(initialFailure, 10, verified);
+  assert.deepEqual(loaded, { houseId: 10, policy: verified });
+
+  // Same booleans preserve referential identity.
+  const sameValues = mergeHousePolicySnapshot(loaded, 10, { ...verified });
+  assert.equal(sameValues, loaded);
+
+  // Subsequent background poll timeout (null) preserves the verified policy for the same house.
+  const transientFailure = mergeHousePolicySnapshot(loaded, 10, null);
+  assert.equal(transientFailure, loaded);
+
+  // Live revocation or grant updates immediately when a non-null policy arrives.
+  const revoked: HouseAccessPolicy = {
+    memberLiveViewEnabled: false,
+    memberHistoryEnabled: true,
+    memberMediaEnabled: true,
+  };
+  const updated = mergeHousePolicySnapshot(loaded, 10, revoked);
+  assert.deepEqual(updated, { houseId: 10, policy: revoked });
+
+  // Switching to another house does NOT reuse house 10's verified policy if house 20's initial fetch fails.
+  const otherHouseFailure: HousePolicySnapshot = mergeHousePolicySnapshot(updated, 20, null);
+  assert.deepEqual(otherHouseFailure, { houseId: 20, policy: null });
 });
