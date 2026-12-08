@@ -13,6 +13,7 @@ import {
   ScrollView, 
   TouchableOpacity, 
   Image, 
+  Keyboard,
   StatusBar, 
   Alert, 
   TextInput, 
@@ -73,6 +74,7 @@ import { useAppTranslation, SupportedLanguage } from './src/i18n';
 import { 
   authApi, 
   accountApi, 
+  GoogleLinkError,
   authStorage, 
   accountToMobileUser,
   initApiBaseUrl, 
@@ -82,7 +84,7 @@ import {
   DEFAULT_API_BASE_URL 
 } from './src/services';
 import { BackendAccount } from './src/types';
-import { AwayModeView, HouseDetail, HouseInvitationView, MemberView, houseApi } from './src/services/houseApi';
+import { HouseDetail, HouseInvitationView, MemberView, houseApi } from './src/services/houseApi';
 import { houseFromAcceptedInvitation, selectHouseContext } from './src/services/houseSelection';
 import { HouseMembersModal } from './src/components/house/HouseMembersModal';
 import { HouseInvitationsModal } from './src/components/house/HouseInvitationsModal';
@@ -138,6 +140,20 @@ const GoogleLogoIcon = () => (
     />
   </Svg>
 );
+
+const googleLinkErrorKeys = new Map([
+  ['INVALID_CREDENTIALS', 'settings.googleLink.wrongPassword'],
+  ['INVALID_PASSWORD', 'settings.googleLink.wrongPassword'],
+  ['PASSWORD_NOT_SET', 'settings.googleLink.passwordNotSet'],
+  ['GOOGLE_EMAIL_MISMATCH', 'settings.googleLink.emailMismatch'],
+  ['GOOGLE_MISMATCH', 'settings.googleLink.emailMismatch'],
+  ['GOOGLE_IDENTITY_ALREADY_LINKED', 'settings.googleLink.alreadyLinked'],
+  ['IDENTITY_CONFLICT', 'settings.googleLink.alreadyLinked'],
+  ['INVALID_GOOGLE_TOKEN', 'settings.googleLink.googleFailed'],
+  ['GOOGLE_SERVICE_UNAVAILABLE', 'settings.googleLink.unavailable'],
+  ['REAUTH_RATE_LIMITED', 'settings.googleLink.tryLater'],
+  ['UNAUTHORIZED', 'settings.googleLink.signInAgain'],
+]);
 
 function MobileApp() {
   // Authentication & Screen Flow State
@@ -265,14 +281,11 @@ function MobileApp() {
   const [isSavingPassword, setIsSavingPassword] = useState<boolean>(false);
 
   const [showLinkGoogleModal, setShowLinkGoogleModal] = useState<boolean>(false);
-  const [linkGoogleToken, setLinkGoogleToken] = useState<string>('');
   const [linkGooglePassword, setLinkGooglePassword] = useState<string>('');
+  const [linkGoogleError, setLinkGoogleError] = useState('');
   const [isLinkingGoogle, setIsLinkingGoogle] = useState<boolean>(false);
+  const googleOnlyAccount = userAccount?.hasPassword === false;
 
-  // Settings interactive state
-  const [awayMode, setAwayMode] = useState<boolean>(true);
-  const [awayModeConfig, setAwayModeConfig] = useState<AwayModeView | null>(null);
-  const [isSavingAwayMode, setIsSavingAwayMode] = useState<boolean>(false);
   const [pushNotifs, setPushNotifs] = useState<boolean>(true);
   const [biometricsEnabled, setBiometricsEnabled] = useState<boolean>(true);
   
@@ -328,9 +341,8 @@ function MobileApp() {
     const houseId = house?.house.houseId ?? null;
     if (selectedHouseIdRef.current !== houseId) {
       selectedHouseIdRef.current = houseId;
+      setShowMembersModal(false);
       setHouseMembers([]);
-      setAwayModeConfig(null);
-      setAwayMode(false);
       setSentInvitations([]);
       setFocusAlert(null);
       lastSeenAlertIdRef.current = null;
@@ -388,9 +400,10 @@ function MobileApp() {
       if (current) {
         // Quyền UI suy ra tự động từ selectedHouse.membership.role.
         const isOwner = current.membership.role === 'OWNER';
-        const [membersRes, awayRes, sentInvitesRes] = await Promise.allSettled([
-          houseApi.listHouseMembers(current.house.houseId, 'ACTIVE', 0, 50),
-          houseApi.getAwayMode(current.house.houseId),
+        const [membersRes, sentInvitesRes] = await Promise.allSettled([
+          isOwner
+            ? houseApi.listHouseMembers(current.house.houseId, 'ACTIVE', 0, 50)
+            : Promise.resolve(null),
           isOwner
             ? houseApi.listHouseInvitations(current.house.houseId, 'PENDING', 0, 50)
             : Promise.resolve(null),
@@ -401,14 +414,6 @@ function MobileApp() {
         } else {
           setHouseMembers([]);
         }
-        if (awayRes.status === 'fulfilled') {
-          setAwayModeConfig(awayRes.value);
-          setAwayMode(Boolean(awayRes.value?.configuration?.enabled));
-        } else {
-          // Do not block the rest of the app if an older Backend has no away-mode data yet.
-          setAwayModeConfig(null);
-          console.warn('Failed to load away mode', awayRes.reason?.message || awayRes.reason);
-        }
         if (sentInvitesRes.status === 'fulfilled') {
           setSentInvitations(sentInvitesRes.value?.items || []);
         } else if (!isOwner) {
@@ -416,7 +421,6 @@ function MobileApp() {
         }
       } else {
         setHouseMembers([]);
-        setAwayModeConfig(null);
         setSentInvitations([]);
       }
     } catch (error: any) {
@@ -555,40 +559,6 @@ function MobileApp() {
       if (bannerTimerRef.current) clearTimeout(bannerTimerRef.current);
     };
   }, [bannerAnim, displayedHouseId, historyAccess, isAuthenticated]);
-
-  const handleAwayModeToggle = async () => {
-    if (!selectedHouse || isSavingAwayMode) return;
-
-    const houseId = selectedHouse.house.houseId;
-    const nextEnabled = !awayMode;
-    const previousEnabled = awayMode;
-    setAwayMode(nextEnabled);
-    setIsSavingAwayMode(true);
-
-    try {
-      const currentConfig = awayModeConfig || await houseApi.getAwayMode(houseId);
-      const updated = await houseApi.updateAwayMode(
-        houseId,
-        { ...currentConfig.configuration, enabled: nextEnabled },
-      );
-      if (selectedHouseIdRef.current !== houseId) return;
-      setAwayModeConfig(updated);
-      setAwayMode(Boolean(updated?.configuration?.enabled));
-      toast.success(
-        nextEnabled ? t('common.toast.awayModeOn') : t('common.toast.awayModeOff'),
-        t('settings.awayModeAlertTitle')
-      );
-    } catch (error: any) {
-      if (selectedHouseIdRef.current !== houseId) return;
-      setAwayMode(previousEnabled);
-      toast.error(
-        error?.message || (isVI ? 'Không thể lưu chế độ vắng nhà lên máy chủ.' : 'Could not save Away Mode to server.'),
-        t('common.toast.error')
-      );
-    } finally {
-      setIsSavingAwayMode(false);
-    }
-  };
 
   // Robot Hero Animation: Floating & Radar Pulse
   const floatAnim = useRef(new Animated.Value(0)).current;
@@ -990,36 +960,54 @@ function MobileApp() {
     }
   };
 
-  // Handle Link Google Account
-  const handleSaveLinkGoogle = async () => {
-    if (!linkGooglePassword || !linkGoogleToken.trim()) {
-      toast.error(
-        isVI ? 'Vui lòng nhập mật khẩu hiện tại và Google ID Token.' : 'Please enter current password and Google ID Token.',
-        t('common.toast.error')
-      );
+  const closeLinkGoogle = () => {
+    setShowLinkGoogleModal(false);
+    setLinkGooglePassword('');
+    setLinkGoogleError('');
+  };
+
+  const handleLinkGoogle = async () => {
+    if (isLinkingGoogle || googleOnlyAccount) return;
+    if (!linkGooglePassword) {
+      setLinkGoogleError('settings.googleLink.passwordRequired');
       return;
     }
 
+    const platformClientId = Platform.select({
+      android: googleAuthConfig.androidClientId,
+      ios: googleAuthConfig.iosClientId,
+      default: googleAuthConfig.webClientId,
+    });
+    if (!googleRequest || !platformClientId) {
+      setLinkGoogleError('settings.googleLink.unavailable');
+      return;
+    }
+
+    Keyboard.dismiss();
+    setLinkGoogleError('');
     setIsLinkingGoogle(true);
     try {
-      const msg = await accountApi.linkGoogle({
+      const result = await googlePromptAsync();
+      if (result.type === 'cancel' || result.type === 'dismiss') return;
+      const idToken = await resolveGoogleIdToken(result, googleRequest, platformClientId);
+      if (!idToken) {
+        setLinkGoogleError('settings.googleLink.googleFailed');
+        return;
+      }
+      await accountApi.linkGoogle({
         currentPassword: linkGooglePassword,
-        idToken: linkGoogleToken.trim(),
+        idToken,
       });
-      setShowLinkGoogleModal(false);
-      setLinkGoogleToken('');
-      setLinkGooglePassword('');
-      toast.success(msg || t('common.toast.googleLinked'), t('common.toast.success'));
-    } catch (e: any) {
-      toast.error(e.message || (isVI ? 'Không thể liên kết Google.' : 'Failed to link Google account.'), t('common.toast.error'));
+      closeLinkGoogle();
+      toast.success(t('common.toast.googleLinked'), t('common.toast.success'));
+    } catch (error) {
+      const errorKey = error instanceof GoogleLinkError
+        ? googleLinkErrorKeys.get(error.code) ?? 'settings.googleLink.failed'
+        : 'settings.googleLink.failed';
+      setLinkGoogleError(errorKey);
     } finally {
       setIsLinkingGoogle(false);
     }
-  };
-
-  const openMembers = async () => {
-    setShowMembersModal(true);
-    if (!selectedHouse) await loadHouseContext();
   };
 
   const handleRenameMember = async () => {
@@ -1079,7 +1067,6 @@ function MobileApp() {
             try {
               await houseApi.leaveHouse(selectedHouse.house.houseId);
               await loadHouseContext();
-              setShowMembersModal(false);
               toast.info(t('common.toast.leftHouse'), t('common.toast.info'));
             } catch (error: any) {
               toast.error(
@@ -1242,7 +1229,7 @@ function MobileApp() {
     activateHouse(null);
     setShowHousePicker(false);
     setHouseMembers([]);
-    setAwayModeConfig(null);
+    closeLinkGoogle();
     setUnreadAlertsCount(0);
     setIsHouseLoading(false);
     setShowInvitationsModal(false);
@@ -1437,26 +1424,20 @@ function MobileApp() {
                   <ChevronRight size={18} color="#94A3B8" />
                 </TouchableOpacity>
               )}
-              {/* Family Members Management */}
-              <TouchableOpacity 
-                style={styles.settingsItem}
-                onPress={openMembers}
-              >
-                <View style={[styles.settingsIconBox, { backgroundColor: '#F3E8FF' }]}>
-                  <Users size={18} color="#9333EA" />
-                </View>
-                <View style={styles.settingsItemContent}>
-                  <Text style={styles.settingsItemTitle}>{t('settings.membersTitle')}</Text>
-                  <Text style={styles.settingsItemSub}>
-                    {selectedHouse
-                      ? `${selectedHouse.house.houseName} · ${t('common.houseMembers.count', { count: houseMembers.length })}`
-                      : isVI
-                      ? 'Chưa có nhà được liên kết'
-                      : 'No house linked'}
-                  </Text>
-                </View>
-                <ChevronRight size={18} color="#94A3B8" />
-              </TouchableOpacity>
+              {role === 'admin' && selectedHouse && (
+                <TouchableOpacity style={styles.settingsItem} onPress={() => setShowMembersModal(true)}>
+                  <View style={[styles.settingsIconBox, { backgroundColor: '#F3E8FF' }]}>
+                    <Users size={18} color="#9333EA" />
+                  </View>
+                  <View style={styles.settingsItemContent}>
+                    <Text style={styles.settingsItemTitle}>{t('settings.membersTitle')}</Text>
+                    <Text style={styles.settingsItemSub}>
+                      {`${selectedHouse.house.houseName} · ${t('common.houseMembers.count', { count: houseMembers.length })}`}
+                    </Text>
+                  </View>
+                  <ChevronRight size={18} color="#94A3B8" />
+                </TouchableOpacity>
+              )}
 
               {/* House Invitations */}
               <TouchableOpacity
@@ -1494,35 +1475,18 @@ function MobileApp() {
                 <ChevronRight size={18} color="#94A3B8" />
               </TouchableOpacity>
 
-              {/* Away Mode (Chế độ vắng nhà) */}
-              <View style={styles.settingsItem}>
-                <View style={[styles.settingsIconBox, { backgroundColor: '#FEF2F2' }]}>
-                  <ShieldAlert size={18} color="#DC2626" />
-                </View>
-                <View style={styles.settingsItemContent}>
-                  <Text style={styles.settingsItemTitle}>{t('settings.awayModeTitle')}</Text>
-                  <Text style={styles.settingsItemSub}>
-                    {awayMode ? t('settings.awayModeSubOn') : t('settings.awayModeSubOff')}
-                  </Text>
-                </View>
-                {role === 'admin' ? (
-                  <TouchableOpacity 
-                    style={[styles.switchTrack, awayMode ? styles.switchTrackActive : styles.switchTrackInactive]}
-                    onPress={handleAwayModeToggle}
-                    disabled={isSavingAwayMode || !selectedHouse}
-                  >
-                    {isSavingAwayMode ? (
-                      <ActivityIndicator size="small" color="#FFFFFF" />
-                    ) : (
-                      <View style={[styles.switchThumb, awayMode ? styles.switchThumbActive : styles.switchThumbInactive]} />
-                    )}
-                  </TouchableOpacity>
-                ) : (
-                  <View style={styles.viewOnlyBadge}>
-                    <Text style={styles.viewOnlyText}>{t('settings.viewOnly')}</Text>
+              {role === 'member' && selectedHouse && (
+                <TouchableOpacity style={styles.settingsItem} onPress={handleLeaveHouse}>
+                  <View style={[styles.settingsIconBox, { backgroundColor: '#FEF2F2' }]}>
+                    <LogOut size={18} color="#DC2626" />
                   </View>
-                )}
-              </View>
+                  <View style={styles.settingsItemContent}>
+                    <Text style={styles.settingsItemTitle}>{t('common.houseMembers.leave')}</Text>
+                    <Text style={styles.settingsItemSub}>{selectedHouse.house.houseName}</Text>
+                  </View>
+                  <ChevronRight size={18} color="#94A3B8" />
+                </TouchableOpacity>
+              )}
             </View>
 
             {/* 3. Personal Account & Security Section */}
@@ -1571,23 +1535,15 @@ function MobileApp() {
               {/* Link Google Account */}
               <TouchableOpacity 
                 style={styles.settingsItem}
-                onPress={() => {
-                  setLinkGooglePassword('');
-                  setLinkGoogleToken('');
-                  setShowLinkGoogleModal(true);
-                }}
+                onPress={() => setShowLinkGoogleModal(true)}
               >
-                <View style={[styles.settingsIconBox, { backgroundColor: '#EEF2FF' }]}>
-                  <Sparkles size={18} color="#4F46E5" />
+                <View style={[styles.settingsIconBox, { backgroundColor: '#F8FAFC' }]}>
+                  <GoogleLogoIcon />
                 </View>
                 <View style={styles.settingsItemContent}>
-                  <Text style={styles.settingsItemTitle}>
-                    {isVI ? 'Liên kết Google' : 'Link Google Account'}
-                  </Text>
+                  <Text style={styles.settingsItemTitle}>{t('settings.googleLink.title')}</Text>
                   <Text style={styles.settingsItemSub}>
-                    {isVI
-                      ? 'Liên kết tài khoản Google để đăng nhập nhanh'
-                      : 'Link your Google account for quick sign-in'}
+                    {t(googleOnlyAccount ? 'settings.googleLink.active' : 'settings.googleLink.description')}
                   </Text>
                 </View>
                 <ChevronRight size={18} color="#94A3B8" />
@@ -1618,17 +1574,6 @@ function MobileApp() {
                 </View>
               </TouchableOpacity>
 
-              {/* App Version Info */}
-              <View style={styles.settingsItem}>
-                <View style={[styles.settingsIconBox, { backgroundColor: '#F1F5F9' }]}>
-                  <Bot size={18} color="#475569" />
-                </View>
-                <View style={styles.settingsItemContent}>
-                  <Text style={styles.settingsItemTitle}>{t('settings.appVersionTitle')}</Text>
-                  <Text style={styles.settingsItemSub}>{t('settings.appVersionSub')}</Text>
-                </View>
-                <Text style={styles.versionText}>{t('settings.versionTag')}</Text>
-              </View>
             </View>
 
             {/* 5. LOGOUT BUTTON AT THE BOTTOM */}
@@ -2298,126 +2243,90 @@ function MobileApp() {
       visible={showLinkGoogleModal}
       transparent
       animationType="fade"
-      onRequestClose={() => { if (!isLinkingGoogle) setShowLinkGoogleModal(false); }}
+      onRequestClose={() => { if (!isLinkingGoogle) closeLinkGoogle(); }}
     >
-      <TouchableOpacity 
+      <KeyboardAvoidingView
         style={styles.modalOverlay}
-        activeOpacity={1}
-        onPress={() => !isLinkingGoogle && setShowLinkGoogleModal(false)}
+        behavior={Platform.OS === 'ios' ? 'padding' : undefined}
       >
-        <TouchableOpacity activeOpacity={1} style={styles.actionModalCard}>
-          <View style={styles.modalHeader}>
-            <View style={styles.modalHeaderTitleGroup}>
-              <View style={[styles.langModalIconBox, { backgroundColor: '#EEF2FF' }]}>
-                <Sparkles size={18} color="#4F46E5" />
+        <TouchableOpacity
+          style={StyleSheet.absoluteFill}
+          accessible={false}
+          activeOpacity={1}
+          onPress={closeLinkGoogle}
+          disabled={isLinkingGoogle}
+        />
+        <View style={[styles.actionModalCard, styles.googleLinkCard]} accessibilityViewIsModal>
+          <ScrollView keyboardShouldPersistTaps="handled" bounces={false}>
+            <View style={styles.googleLinkHeader}>
+              <View style={styles.googleLinkLogo}>
+                <GoogleLogoIcon />
               </View>
-              <Text style={styles.modalTitle}>
-                {isVI ? 'Liên kết tài khoản Google' : 'Link Google Account'}
-              </Text>
+              <TouchableOpacity
+                style={styles.modalCloseBtn}
+                accessibilityRole="button"
+                accessibilityLabel={t('common.buttons.close')}
+                hitSlop={6}
+                onPress={closeLinkGoogle}
+                disabled={isLinkingGoogle}
+              >
+                <X size={18} color="#64748B" />
+              </TouchableOpacity>
             </View>
-            <TouchableOpacity 
-              style={styles.modalCloseBtn}
-              onPress={() => setShowLinkGoogleModal(false)}
-              disabled={isLinkingGoogle}
-            >
-              <X size={18} color="#64748B" />
-            </TouchableOpacity>
-          </View>
-
-          <Text style={styles.modalDesc}>
-            {isVI
-              ? 'Nhập mật khẩu hiện tại và xác thực bằng Google để liên kết vào tài khoản HSMIBot này.'
-              : 'Enter your current password and authenticate with Google to link it to this account.'}
-          </Text>
-
-          <View style={styles.inputGroup}>
-            <Text style={styles.inputLabel}>
-              {isVI ? 'Mật khẩu tài khoản hiện tại *' : 'Current password *'}
+            <Text style={styles.googleLinkTitle} accessibilityRole="header">
+              {t('settings.googleLink.title')}
             </Text>
-            <TextInput 
-              style={styles.modalInput}
-              placeholder={isVI ? 'Nhập mật khẩu tài khoản' : 'Enter current password'}
-              placeholderTextColor="#94A3B8"
-              value={linkGooglePassword}
-              onChangeText={setLinkGooglePassword}
-              secureTextEntry
-              autoCapitalize="none"
-              editable={!isLinkingGoogle}
-            />
-          </View>
-
-          <TouchableOpacity
-            style={styles.googleLoginBtn}
-            disabled={isLinkingGoogle || !googleRequest}
-            onPress={async () => {
-              try {
-                const platformClientId = Platform.select({
-                  android: googleAuthConfig.androidClientId,
-                  ios: googleAuthConfig.iosClientId,
-                  default: googleAuthConfig.webClientId,
-                });
-                const res = await googlePromptAsync();
-                const token = await resolveGoogleIdToken(res, googleRequest, platformClientId);
-                if (token) {
-                  setLinkGoogleToken(token);
-                  toast.success(
-                    isVI ? 'Đã lấy Google ID Token thành công.' : 'Google ID Token retrieved.',
-                    'Google'
-                  );
-                } else if (res.type !== 'cancel' && res.type !== 'dismiss') {
-                  toast.error(
-                    isVI ? 'Không thể lấy token từ Google.' : 'Failed to retrieve Google token.',
-                    'Google'
-                  );
-                }
-              } catch (err: any) {
-                toast.error(err?.message || 'Google Sign-In error', 'Google');
-              }
-            }}
-          >
-            <Sparkles size={16} color="#4F46E5" />
-            <Text style={styles.googleLoginBtnText}>
-              {linkGoogleToken
-                ? isVI
-                  ? '✓ Đã lấy token Google'
-                  : '✓ Google Token Ready'
-                : isVI
-                ? 'Lấy token từ Google'
-                : 'Fetch Token via Google'}
+            <Text style={styles.modalDesc}>
+              {t(googleOnlyAccount ? 'settings.googleLink.active' : 'settings.googleLink.description')}
             </Text>
-          </TouchableOpacity>
 
-          <View style={styles.inputGroup}>
-            <Text style={styles.inputLabel}>Google ID Token (RS256 JWT) *</Text>
-            <TextInput 
-              style={[styles.inputField, styles.modalTextArea]}
-              placeholder="eyJhbGciOiJSUzI1NiIsImtpZCI6..."
-              placeholderTextColor="#94A3B8"
-              value={linkGoogleToken}
-              onChangeText={setLinkGoogleToken}
-              multiline
-              numberOfLines={3}
-              autoCapitalize="none"
-              editable={!isLinkingGoogle}
-            />
-          </View>
-
-          <TouchableOpacity 
-            style={[styles.modalPrimaryBtn, isLinkingGoogle && { opacity: 0.7 }]}
-            onPress={handleSaveLinkGoogle}
-            disabled={isLinkingGoogle}
-            activeOpacity={0.85}
-          >
-            {isLinkingGoogle ? (
-              <ActivityIndicator size="small" color="#FFFFFF" />
+            {googleOnlyAccount ? (
+              <TouchableOpacity style={styles.modalPrimaryBtn} onPress={closeLinkGoogle} accessibilityRole="button">
+                <Text style={styles.modalPrimaryBtnText}>{t('common.buttons.close')}</Text>
+              </TouchableOpacity>
             ) : (
-              <Text style={styles.modalPrimaryBtnText}>
-                {isVI ? 'Xác nhận liên kết' : 'Confirm Link'}
-              </Text>
+              <>
+                <Text style={styles.googleLinkHint}>{t('settings.googleLink.emailHint', { email: userEmail })}</Text>
+                <View style={styles.inputGroup}>
+                  <Text style={styles.inputLabel}>{t('settings.googleLink.passwordLabel')}</Text>
+                  <TextInput
+                    style={styles.modalInput}
+                    accessibilityLabel={t('settings.googleLink.passwordLabel')}
+                    placeholder={t('settings.googleLink.passwordPlaceholder')}
+                    placeholderTextColor="#64748B"
+                    value={linkGooglePassword}
+                    onChangeText={(password) => {
+                      setLinkGooglePassword(password);
+                      setLinkGoogleError('');
+                    }}
+                    secureTextEntry
+                    autoCapitalize="none"
+                    autoComplete="current-password"
+                    editable={!isLinkingGoogle}
+                  />
+                </View>
+                {linkGoogleError !== '' && (
+                  <Text style={styles.googleLinkError} accessibilityLiveRegion="polite">
+                    {t(linkGoogleError)}
+                  </Text>
+                )}
+                <TouchableOpacity
+                  style={[styles.modalPrimaryBtn, styles.googleLinkButton, isLinkingGoogle && { opacity: 0.7 }]}
+                  onPress={handleLinkGoogle}
+                  disabled={isLinkingGoogle}
+                  accessibilityRole="button"
+                  accessibilityState={{ disabled: isLinkingGoogle, busy: isLinkingGoogle }}
+                >
+                  {isLinkingGoogle && <ActivityIndicator size="small" color="#FFFFFF" />}
+                  <Text style={styles.modalPrimaryBtnText}>
+                    {t(isLinkingGoogle ? 'settings.googleLink.linking' : 'settings.googleLink.continue')}
+                  </Text>
+                </TouchableOpacity>
+              </>
             )}
-          </TouchableOpacity>
-        </TouchableOpacity>
-      </TouchableOpacity>
+          </ScrollView>
+        </View>
+      </KeyboardAvoidingView>
     </Modal>
   );
 
@@ -2910,7 +2819,7 @@ function MobileApp() {
         </View>
       </Modal>
       <HouseMembersModal
-        visible={showMembersModal}
+        visible={showMembersModal && role === 'admin'}
         house={selectedHouse}
         members={houseMembers}
         loading={isHouseLoading}
@@ -3536,17 +3445,6 @@ const styles = StyleSheet.create({
     fontWeight: '700',
     color: '#64748B',
   },
-  viewOnlyBadge: {
-    backgroundColor: '#FEF3C7',
-    paddingHorizontal: 8,
-    paddingVertical: 3,
-    borderRadius: 8,
-  },
-  viewOnlyText: {
-    fontSize: 9,
-    fontWeight: '800',
-    color: '#B45309',
-  },
   inviteCountBadge: {
     minWidth: 22,
     height: 22,
@@ -3561,35 +3459,6 @@ const styles = StyleSheet.create({
     color: '#FFFFFF',
     fontSize: 11,
     fontWeight: '800',
-  },
-  switchTrack: {
-    width: 44,
-    height: 24,
-    borderRadius: 12,
-    padding: 2,
-    justifyContent: 'center',
-  },
-  switchTrackActive: {
-    backgroundColor: '#2563EB',
-  },
-  switchTrackInactive: {
-    backgroundColor: '#CBD5E1',
-  },
-  switchThumb: {
-    width: 20,
-    height: 20,
-    borderRadius: 10,
-    backgroundColor: '#FFFFFF',
-    shadowColor: '#000',
-    shadowOpacity: 0.15,
-    shadowRadius: 2,
-    elevation: 2,
-  },
-  switchThumbActive: {
-    alignSelf: 'flex-end',
-  },
-  switchThumbInactive: {
-    alignSelf: 'flex-start',
   },
   langPill: {
     backgroundColor: '#ECFDF5',
@@ -3617,12 +3486,6 @@ const styles = StyleSheet.create({
     fontFamily: 'monospace',
     fontWeight: '800',
     color: '#6D28D9',
-  },
-  versionText: {
-    fontSize: 10,
-    fontFamily: 'monospace',
-    fontWeight: '700',
-    color: '#94A3B8',
   },
 
   /* LOGOUT BUTTON */
@@ -4399,6 +4262,49 @@ const styles = StyleSheet.create({
     fontSize: 15,
     fontWeight: '600',
     color: '#111827',
+  },
+  googleLinkCard: {
+    maxHeight: '100%',
+  },
+  googleLinkHeader: {
+    flexDirection: 'row',
+    justifyContent: 'space-between',
+    alignItems: 'flex-start',
+    marginBottom: 12,
+  },
+  googleLinkLogo: {
+    width: 44,
+    height: 44,
+    borderRadius: 14,
+    backgroundColor: '#F8FAFC',
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  googleLinkTitle: {
+    fontSize: 20,
+    fontWeight: '800',
+    color: '#0F172A',
+    marginBottom: 6,
+  },
+  googleLinkHint: {
+    fontSize: 13,
+    lineHeight: 19,
+    color: '#334155',
+    backgroundColor: '#EFF6FF',
+    borderRadius: 12,
+    padding: 12,
+    marginBottom: 16,
+  },
+  googleLinkError: {
+    fontSize: 13,
+    lineHeight: 19,
+    color: '#B91C1C',
+    marginBottom: 8,
+  },
+  googleLinkButton: {
+    flexDirection: 'row',
+    gap: 8,
+    minHeight: 46,
   },
   // Register Account Badge
   accountTypeBadge: {

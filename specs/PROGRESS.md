@@ -11,6 +11,7 @@ Cập nhật lần cuối: **2026-12-08** (Asia/Ho_Chi_Minh).
 
 - Mobile đọc quyền do gia chủ cấp khi vào màn hình hoặc quay lại ứng dụng. Camera, nhiệm vụ, cảnh báo và bằng chứng hiển thị thông báo khi thiếu quyền.
 - TypeScript và 29 bài kiểm thử Mobile đã qua. Backend chạy 77 bài kiểm thử tích hợp, gồm xác nhận vai trò thành viên sau lời mời và ba quyền xem mặc định tắt.
+- Khi gia chủ thu hồi quyền, Mobile kiểm tra lại khoảng 5 giây một lần trong khi ứng dụng đang mở. Màn hình Nhiệm vụ ưu tiên mục Nhiệm vụ để hiện thông báo thiếu quyền xem lịch sử. TypeScript và 31 bài kiểm thử Mobile đã qua, gồm thu hồi quyền khi màn hình đang mở và phục hồi khi yêu cầu kiểm tra bị quá thời gian.
 
 ## Âm thông báo Android
 

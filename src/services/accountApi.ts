@@ -18,6 +18,13 @@ export interface LinkGoogleRequest {
   currentPassword: string;
 }
 
+export class GoogleLinkError extends Error {
+  constructor(public readonly code: string) {
+    super('Could not link Google account');
+    this.name = 'GoogleLinkError';
+  }
+}
+
 export const accountApi = {
   /**
    * Lấy thông tin tài khoản hiện tại từ Backend qua JWT
@@ -98,26 +105,15 @@ export const accountApi = {
    * Liên kết Google ID với tài khoản hiện tại
    * Method: POST /api/accounts/me/identities/google
    */
-  async linkGoogle(data: LinkGoogleRequest): Promise<string> {
+  async linkGoogle(data: LinkGoogleRequest): Promise<void> {
     const res = await authApi.authFetch('/api/accounts/me/identities/google', {
       method: 'POST',
       body: JSON.stringify(data),
     });
 
-    const resJson = await res.json().catch(() => null);
     if (!res.ok) {
-      const code = resJson?.code;
-      let errorMsg = resJson?.message;
-      if (code === 'INVALID_PASSWORD' || res.status === 400) {
-        errorMsg = 'Mật khẩu hiện tại không chính xác.';
-      } else if (code === 'GOOGLE_MISMATCH') {
-        errorMsg = 'Email của tài khoản Google không trùng khớp với tài khoản hiện tại.';
-      } else if (code === 'IDENTITY_CONFLICT') {
-        errorMsg = 'Tài khoản Google này đã được liên kết với một tài khoản khác.';
-      }
-      throw new Error(errorMsg || 'Liên kết Google không thành công.');
+      const resJson = await res.json().catch(() => null);
+      throw new GoogleLinkError(resJson?.code ?? '');
     }
-
-    return resJson?.data?.message || 'Đã liên kết tài khoản Google thành công.';
   },
 };

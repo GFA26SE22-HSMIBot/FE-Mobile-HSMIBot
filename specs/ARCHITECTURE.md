@@ -21,4 +21,4 @@
 
 Sau khi người dùng chấp nhận lời mời, Mobile chọn ngay nhà vừa tham gia và dùng vai trò thành viên Backend trả về. Mobile ghi nhớ nhà đã chọn theo tài khoản và máy chủ, rồi đối chiếu với danh sách nhà khi vào lại ứng dụng.
 
-Với thành viên, Mobile đọc `GET /api/houses/{houseId}/access-policy` theo nhà đang xem khi đổi màn hình hoặc quay lại ứng dụng. Camera, lịch sử và tệp bằng chứng có trạng thái đang kiểm tra, bị từ chối hoặc tải quyền thất bại. Backend tiếp tục kiểm tra quyền trên từng yêu cầu dữ liệu.
+Với thành viên, Mobile đọc `GET /api/houses/{houseId}/access-policy` theo nhà đang xem khi đổi màn hình hoặc quay lại ứng dụng, rồi kiểm tra lại khoảng 5 giây một lần trong lúc ứng dụng đang mở. Các yêu cầu đang chờ được hủy khi chuyển nhà hoặc đưa ứng dụng xuống nền. Camera, lịch sử và tệp bằng chứng có thông báo riêng khi đang kiểm tra quyền, bị từ chối hoặc tải quyền thất bại. Backend tiếp tục kiểm tra quyền trên từng yêu cầu dữ liệu.

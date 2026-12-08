@@ -200,7 +200,7 @@ function HouseWorkspace({
 }) {
   const c = copy[lang];
   const vi = lang === 'vi';
-  const [tab, setTab] = useState<Tab>(initialTab);
+  const [chosenTab, setTab] = useState<Tab | null>(null);
   const [catalog, setCatalog] = useState<StepType[]>([]);
   const [robots, setRobots] = useState<Robot[]>([]);
   const [workflows, setWorkflows] = useState<Page<Workflow>>();
@@ -248,6 +248,7 @@ function HouseWorkspace({
   const busyRef = useRef(false);
   const intent = useRef<{ fingerprint: string; key: string } | null>(null);
   const missionAccess = historyAccess === 'allowed' && historyDenied ? 'denied' : historyAccess;
+  const tab = chosenTab ?? (missionAccess === 'allowed' ? initialTab : 'missions');
   const readMissions = historyAccess === 'allowed';
 
   useEffect(() => {

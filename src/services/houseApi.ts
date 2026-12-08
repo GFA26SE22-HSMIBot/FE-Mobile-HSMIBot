@@ -1,4 +1,5 @@
 import { authApi } from './authApi';
+import { RuntimeApiError } from './runtimeClient';
 
 export type MemberRole = 'OWNER' | 'MEMBER';
 export type MemberStatus = 'ACTIVE' | 'LEFT' | 'REMOVED';
@@ -106,7 +107,9 @@ export interface SensorThresholdView {
 async function read<T>(path: string, init?: RequestInit): Promise<T> {
   const response = await authApi.authFetch(path, init);
   const json = await response.json().catch(() => null);
-  if (!response.ok) throw new Error(json?.message || 'Không thể tải dữ liệu ngôi nhà.');
+  if (!response.ok) {
+    throw new RuntimeApiError(json?.message || 'Không thể tải dữ liệu ngôi nhà.', response.status, json?.code);
+  }
   return json?.data as T;
 }
 
@@ -126,7 +129,15 @@ export const houseApi = {
     return read<HouseDetail>(`/api/houses/${houseId}`);
   },
   async getAccessPolicy(houseId: number, signal?: AbortSignal): Promise<HouseAccessPolicy> {
-    const policy = await read<HouseAccessPolicy>(`/api/houses/${houseId}/access-policy`, { signal });
+    const policy = await read<HouseAccessPolicy>(`/api/houses/${houseId}/access-policy`, {
+      signal,
+      cache: 'no-store',
+    }).catch((error) => {
+      if (error instanceof RuntimeApiError && error.status === 403) {
+        return { memberLiveViewEnabled: false, memberHistoryEnabled: false, memberMediaEnabled: false };
+      }
+      throw error;
+    });
     if (
       typeof policy?.memberLiveViewEnabled !== 'boolean' ||
       typeof policy.memberHistoryEnabled !== 'boolean' ||

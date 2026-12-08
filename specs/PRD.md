@@ -25,3 +25,4 @@
 - Gia chủ cấp quyền camera trực tiếp, lịch sử và cảnh báo, hoặc ảnh/video đã lưu cho từng nhà. Ba quyền xem này mặc định tắt cho thành viên.
 - Lịch sử nhiệm vụ và nhật ký sự cố dùng quyền xem lịch sử. Thành viên đang hoạt động vẫn có thể xem các quy trình đang hoạt động được phép sử dụng.
 - Camera, lịch sử nhiệm vụ, nhật ký sự cố và mục bằng chứng hiển thị “Bạn không có quyền truy cập vào chức năng này.” khi thiếu quyền tương ứng.
+- Sau khi gia chủ lưu quyền trên Web, Mobile kiểm tra lại quyền trong khi thành viên vẫn đang mở ứng dụng. Khi thiếu quyền xem lịch sử, màn hình Nhiệm vụ mở mục Nhiệm vụ để hiện thông báo. Thành viên vẫn có thể chọn mục Quy trình.
