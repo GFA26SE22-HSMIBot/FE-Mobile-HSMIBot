@@ -3,7 +3,11 @@
     "name": "HSMIBot Mobile",
     "slug": "hsmibot-mobile",
     "version": "1.0.0",
-    "scheme": "hsmibot",
+    "scheme": [
+      "hsmibot",
+      "com.hsmibot.mobile",
+      "com.googleusercontent.apps.713366773118-abk4slbbs345mjnpuotu15mh2ulqjl7u"
+    ],
     "orientation": "portrait",
     "userInterfaceStyle": "dark",
     "ios": {

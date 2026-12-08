@@ -38,6 +38,7 @@ export type OverviewTargetTab = 'stream' | 'workflow' | 'alerts';
 interface OverviewPanelProps {
   house: HouseDetail | null;
   houses: HouseDetail[];
+  houseLoading?: boolean;
   onSelectHouse: (house: HouseDetail) => void;
   onNavigateTab: (tab: OverviewTargetTab) => void;
   onUnreadCountChange?: (count: number) => void;
@@ -55,6 +56,7 @@ function deriveBatteryPct(status: RobotStatus | null): number | null {
 export const OverviewPanel: React.FC<OverviewPanelProps> = ({
   house,
   houses,
+  houseLoading = false,
   onSelectHouse,
   onNavigateTab,
   onUnreadCountChange,
@@ -224,7 +226,7 @@ export const OverviewPanel: React.FC<OverviewPanelProps> = ({
         <RefreshControl refreshing={refreshing} onRefresh={() => void loadData(true)} tintColor="#2563EB" />
       }
     >
-      {loading && robots.length === 0 && statuses.length === 0 ? (
+      {(houseLoading || loading) && robots.length === 0 && statuses.length === 0 ? (
         <OverviewSkeleton />
       ) : (
         <>

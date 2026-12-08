@@ -34,9 +34,9 @@ const DEFAULT_AVATAR =
 export function accountToMobileUser(account: BackendAccount): MobileUserProfile {
   const raw = account as BackendAccount & Record<string, unknown>;
   const rawRole = String(raw.role ?? raw.accountRole ?? raw.memberRole ?? '').toLowerCase();
-  const role = rawRole.includes('member') || rawRole.includes('family')
-    ? 'member'
-    : 'admin';
+  const role = rawRole.includes('owner') || rawRole.includes('admin')
+    ? 'admin'
+    : 'member';
 
   return {
     id: `usr_${account.accountId}`,
@@ -57,6 +57,21 @@ export function accountToMobileUser(account: BackendAccount): MobileUserProfile 
       : role === 'admin' ? 'full' : 'standard',
     lastActive: typeof raw.lastActive === 'string' ? raw.lastActive : 'Vừa xong',
   };
+}
+
+async function persistAuthSession(
+  accessToken: string,
+  refreshToken: string | undefined,
+  account: BackendAccount
+): Promise<MobileUserProfile> {
+  const user = accountToMobileUser(account);
+  await Promise.all([
+    accessToken ? authStorage.setAccessToken(accessToken) : Promise.resolve(),
+    refreshToken ? authStorage.setRefreshToken(refreshToken) : Promise.resolve(),
+    account ? authStorage.setBackendAccount(account) : Promise.resolve(),
+    authStorage.setUser(user),
+  ]);
+  return user;
 }
 
 async function safeFetch(url: string, init?: RequestInit): Promise<Response> {
@@ -232,14 +247,7 @@ export const authApi = {
     }
 
     const { accessToken, refreshToken, account } = resJson.data;
-
-    if (accessToken) await authStorage.setAccessToken(accessToken);
-    if (refreshToken) await authStorage.setRefreshToken(refreshToken);
-    if (account) await authStorage.setBackendAccount(account);
-
-    const user = accountToMobileUser(account);
-
-    await authStorage.setUser(user);
+    const user = await persistAuthSession(accessToken, refreshToken, account);
     return { user, accessToken, refreshToken, account };
   },
 
@@ -274,14 +282,7 @@ export const authApi = {
     }
 
     const { accessToken, refreshToken, account } = resJson.data;
-
-    if (accessToken) await authStorage.setAccessToken(accessToken);
-    if (refreshToken) await authStorage.setRefreshToken(refreshToken);
-    if (account) await authStorage.setBackendAccount(account);
-
-    const user = accountToMobileUser(account);
-
-    await authStorage.setUser(user);
+    const user = await persistAuthSession(accessToken, refreshToken, account);
     return { user, accessToken, refreshToken, account };
   },
 
@@ -322,27 +323,24 @@ export const authApi = {
   }),
 
   /**
-   * Đăng xuất phiên làm việc hiện tại
+   * Đăng xuất phiên làm việc hiện tại: xóa local storage ngay lập tức và thu hồi token ở nền.
    * Method: POST /api/auth/logout
    */
   async logout(): Promise<void> {
-    try {
-      const refreshToken = await authStorage.getRefreshToken();
-      const baseUrl = getApiBaseUrl();
-      if (refreshToken) {
-        await safeFetch(`${baseUrl}/api/auth/logout`, {
-          method: 'POST',
-          headers: {
-            'Content-Type': 'application/json',
-            'X-Client-Type': 'mobile',
-          },
-          body: JSON.stringify({ refreshToken }),
-        });
-      }
-    } catch {
-      // Bỏ qua lỗi network khi logout
-    } finally {
-      await authStorage.clearAll();
+    const refreshToken = await authStorage.getRefreshToken();
+    const baseUrl = getApiBaseUrl();
+    await authStorage.clearAll();
+    if (refreshToken) {
+      void safeFetch(`${baseUrl}/api/auth/logout`, {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          'X-Client-Type': 'mobile',
+        },
+        body: JSON.stringify({ refreshToken }),
+      }).catch(() => {
+        // Bỏ qua lỗi network khi logout ở nền
+      });
     }
   },
 
