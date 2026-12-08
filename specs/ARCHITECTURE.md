@@ -18,3 +18,5 @@
 - `robotApi.ts`: Camera status, MJPEG stream, Live Recognition events.
 - `alertApi.ts`: `GET /api/alerts`, `GET /api/alerts/{id}`, `PUT/DELETE /api/alerts/{id}/read`, `PUT /api/alerts/read-all` (có fallback theo lô), `GET /api/media/alert/{id}`, `GET /api/media/{id}/content`.
 - `houseApi.ts`: Danh sách nhà, thành viên, lời mời, Away Mode.
+
+Sau khi người dùng chấp nhận lời mời, Mobile chọn ngay nhà vừa tham gia và dùng vai trò thành viên Backend trả về. Mobile ghi nhớ nhà đã chọn theo tài khoản và máy chủ, rồi đối chiếu với danh sách nhà khi vào lại ứng dụng.

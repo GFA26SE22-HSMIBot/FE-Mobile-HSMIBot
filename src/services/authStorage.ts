@@ -5,6 +5,8 @@ const ACCESS_TOKEN_KEY = 'hsmibot_mobile_access_token';
 const REFRESH_TOKEN_KEY = 'hsmibot_mobile_refresh_token';
 const USER_KEY = 'hsmibot_mobile_user_profile';
 const ACCOUNT_KEY = 'hsmibot_mobile_backend_account';
+const selectedHouseKey = (accountId: number, serverUrl: string) =>
+  `hsmibot_mobile_selected_house:${encodeURIComponent(serverUrl)}:${accountId}`;
 
 export const authStorage = {
   async getAccessToken(): Promise<string | null> {
@@ -70,6 +72,23 @@ export const authStorage = {
       await AsyncStorage.setItem(ACCOUNT_KEY, JSON.stringify(account));
     } catch (e) {
       console.warn('Failed to save backend account', e);
+    }
+  },
+
+  async getSelectedHouseId(accountId: number, serverUrl: string): Promise<number | null> {
+    try {
+      const id = Number(await AsyncStorage.getItem(selectedHouseKey(accountId, serverUrl)));
+      return Number.isSafeInteger(id) && id > 0 ? id : null;
+    } catch {
+      return null;
+    }
+  },
+
+  async setSelectedHouseId(accountId: number, serverUrl: string, houseId: number): Promise<void> {
+    try {
+      await AsyncStorage.setItem(selectedHouseKey(accountId, serverUrl), String(houseId));
+    } catch (e) {
+      console.warn('Failed to save selected house', e);
     }
   },
 

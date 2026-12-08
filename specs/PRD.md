@@ -15,6 +15,7 @@
    - Chạm vào thông báo để mở màn hình chi tiết riêng (tự động đánh dấu đã đọc, hiển thị ảnh bằng chứng từ `evidence` hoặc `/api/media/alert/{id}`).
 5. **Cài đặt (`settings`)** — `App.tsx`
    - Hiển thị thông tin cơ bản người dùng (avatar, tên, email, vai trò), Quản lý thành viên gia đình (`HouseMembersModal`), Chế độ Vắng Nhà, Sửa thông tin cá nhân, Đổi mật khẩu, Liên kết Google, Đổi ngôn ngữ (`vi` / `en`), Đăng xuất.
+   - Chấp nhận lời mời mở nhà vừa tham gia ngay. Người dùng có nhiều nhà có thể chuyển nhà tại mục Nhà đang xem.
 
 ## Xác thực (`Auth`)
 - Đăng nhập Email/Mật khẩu, Đăng ký + xác minh OTP 6 chữ số, và **Tiếp tục với Google** (nút pill xám nhạt với logo Google 4 màu).

@@ -47,6 +47,11 @@ export interface HouseInvitationView {
   acceptedAt?: string | null;
 }
 
+export interface AcceptedHouseInvitation {
+  invitation: HouseInvitationView;
+  membership: MemberView;
+}
+
 export interface InviteMemberRequest {
   email: string;
   targetMemberId?: number | null;
@@ -143,7 +148,7 @@ export const houseApi = {
     return read<PageView<HouseInvitationView>>(`/api/houses/invitations/me?status=${status}&page=${page}&size=${size}`);
   },
   acceptInvitation(invitationId: number) {
-    return read<{ invitation: HouseInvitationView; membership: MemberView }>(`/api/houses/invitations/${invitationId}/accept`, { method: 'POST' });
+    return read<AcceptedHouseInvitation>(`/api/houses/invitations/${invitationId}/accept`, { method: 'POST' });
   },
   rejectInvitation(invitationId: number) {
     return read<HouseInvitationView>(`/api/houses/invitations/${invitationId}/reject`, { method: 'POST' });

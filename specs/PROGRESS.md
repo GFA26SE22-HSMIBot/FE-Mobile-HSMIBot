@@ -1,6 +1,11 @@
 # Tiến Độ & Nhật Ký Kiểm Tra (`FE-Mobile-HSMIBot`)
 
-Cập nhật lần cuối: **2026-11-27** (Asia/Ho_Chi_Minh).
+Cập nhật lần cuối: **2026-12-08** (Asia/Ho_Chi_Minh).
+
+## Chọn nhà sau khi chấp nhận lời mời
+
+- Mobile mở nhà vừa tham gia bằng thông tin thành viên từ phản hồi chấp nhận. Mục Nhà đang xem cho phép chuyển nhà nếu tài khoản có nhiều nhà, và Mobile khôi phục lựa chọn khi mở lại.
+- Kiểm tra TypeScript, 26 bài kiểm thử Mobile và 19 bài kiểm thử tích hợp House trên H2 đã qua. Bộ kiểm thử Mobile có trường hợp đang xem nhà mình sở hữu trước khi tham gia một nhà khác với vai trò thành viên.
 
 ## Trạng thái Hiện tại
 - **5 màn hình chính** (`Tổng quan`, `Camera`, `Nhiệm vụ`, `Cảnh báo`, `Cài đặt`) đã nối API thật với Backend `https://hsmibot.io.vn`; tên tab dưới đã Việt hóa đầy đủ (`src/locales/vi/common.json`).

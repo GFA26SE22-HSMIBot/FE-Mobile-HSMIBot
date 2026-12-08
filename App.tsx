@@ -1,4 +1,4 @@
-import React, { useState, useEffect, useRef } from 'react';
+import React, { useState, useEffect, useRef, useCallback } from 'react';
 import * as WebBrowser from 'expo-web-browser';
 import * as Google from 'expo-auth-session/providers/google';
 import {
@@ -83,6 +83,7 @@ import {
 } from './src/services';
 import { BackendAccount } from './src/types';
 import { AwayModeView, HouseDetail, HouseInvitationView, MemberView, houseApi } from './src/services/houseApi';
+import { houseFromAcceptedInvitation, selectHouseContext } from './src/services/houseSelection';
 import { HouseMembersModal } from './src/components/house/HouseMembersModal';
 import { HouseInvitationsModal } from './src/components/house/HouseInvitationsModal';
 import { AlertsPanel } from './src/components/alerts/AlertsPanel';
@@ -177,6 +178,8 @@ function MobileApp() {
   const [incomingBannerAlert, setIncomingBannerAlert] = useState<AlertItem | null>(null);
   const lastSeenAlertIdRef = useRef<number | null>(null);
   const houseLoadSeqRef = useRef(0);
+  const houseSessionRef = useRef(0);
+  const selectedHouseIdRef = useRef<number | null>(null);
   const bannerTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const bannerAnim = useRef(new Animated.Value(-96)).current;
   const tabFade = useRef(new Animated.Value(1)).current;
@@ -211,6 +214,11 @@ function MobileApp() {
   // House context and real membership data
   const [myHouses, setMyHouses] = useState<HouseDetail[]>([]);
   const [selectedHouse, setSelectedHouse] = useState<HouseDetail | null>(null);
+  const [showHousePicker, setShowHousePicker] = useState(false);
+  const displayedHouseId = selectedHouse?.house.houseId ?? null;
+  const updateUnreadCount = useCallback((count: number) => {
+    if (selectedHouseIdRef.current === displayedHouseId) setUnreadAlertsCount(count);
+  }, [displayedHouseId]);
   // Quyền UI suy ra duy nhất từ membership của nhà đang chọn (OWNER -> admin, còn lại -> member).
   const role: UserRole = selectedHouse?.membership?.role === 'OWNER' ? 'admin' : 'member';
   const [houseMembers, setHouseMembers] = useState<MemberView[]>([]);
@@ -309,30 +317,67 @@ function MobileApp() {
     }
   };
 
-  const loadHouseContext = async () => {
+  const activateHouse = (house: HouseDetail | null) => {
+    const houseId = house?.house.houseId ?? null;
+    if (selectedHouseIdRef.current !== houseId) {
+      selectedHouseIdRef.current = houseId;
+      setHouseMembers([]);
+      setAwayModeConfig(null);
+      setAwayMode(false);
+      setSentInvitations([]);
+      setFocusAlert(null);
+      lastSeenAlertIdRef.current = null;
+      setIncomingBannerAlert(null);
+      setUnreadAlertsCount(0);
+      setRobotConnected(false);
+    }
+    setSelectedHouse(house);
+  };
+
+  const loadHouseContext = async ({ accountId = userAccount?.accountId, preferredHouse }: {
+    accountId?: number;
+    preferredHouse?: HouseDetail;
+  } = {}) => {
     const seq = ++houseLoadSeqRef.current;
+    const serverUrl = getApiBaseUrl();
+    setIsInvitationsLoading(false);
     setIsHouseLoading(true);
+    if (preferredHouse) {
+      activateHouse(preferredHouse);
+      if (accountId !== undefined) {
+        void authStorage.setSelectedHouseId(accountId, serverUrl, preferredHouse.house.houseId);
+      }
+    }
     try {
-      const [housesRes, myInvitesRes] = await Promise.allSettled([
+      const [housesRes, myInvitesRes, savedHouseId] = await Promise.allSettled([
         houseApi.listMyHouses(0, 50),
         houseApi.listMyInvitations('PENDING', 0, 20),
+        selectedHouseIdRef.current === null && accountId !== undefined
+          ? authStorage.getSelectedHouseId(accountId, serverUrl)
+          : Promise.resolve(null),
       ]);
       if (seq !== houseLoadSeqRef.current) return;
       if (myInvitesRes.status === 'fulfilled') {
         setReceivedInvitations(myInvitesRes.value?.items || []);
       }
-      if (housesRes.status !== 'fulfilled') {
-        throw housesRes.reason;
+      const previousHouseId = selectedHouseIdRef.current ??
+        (savedHouseId.status === 'fulfilled' ? savedHouseId.value : null);
+      let houses = housesRes.status === 'fulfilled' ? housesRes.value.items : [];
+      let confirmedHouse = preferredHouse;
+      if (!confirmedHouse && previousHouseId !== null &&
+        !houses.some(({ house }) => house.houseId === previousHouseId) &&
+        housesRes.status === 'fulfilled' && housesRes.value.totalPages > 1) {
+        confirmedHouse = await houseApi.getHouse(previousHouseId).catch(() => undefined);
       }
-      const houses = housesRes.value?.items || [];
-      setMyHouses(houses);
-      const current =
-        (selectedHouse
-          ? houses.find((item) => item.house.houseId === selectedHouse.house.houseId)
-          : undefined) ??
-        houses[0] ??
-        null;
-      setSelectedHouse(current);
+      if (seq !== houseLoadSeqRef.current) return;
+      if (housesRes.status !== 'fulfilled' && !confirmedHouse) throw housesRes.reason;
+      if (housesRes.status !== 'fulfilled') {
+        // The accepted or explicitly selected house is already available. Keep the other known houses.
+        houses = myHouses.filter(({ house }) => house.houseId !== confirmedHouse?.house.houseId);
+      }
+      const { houses: availableHouses, current } = selectHouseContext(houses, previousHouseId, confirmedHouse);
+      setMyHouses(availableHouses);
+      activateHouse(current);
       if (current) {
         // Quyền UI suy ra tự động từ selectedHouse.membership.role.
         const isOwner = current.membership.role === 'OWNER';
@@ -369,11 +414,6 @@ function MobileApp() {
       }
     } catch (error: any) {
       if (seq !== houseLoadSeqRef.current) return;
-      // Account login vẫn dùng được khi account chưa được gán vào House.
-      setMyHouses([]);
-      setSelectedHouse(null);
-      setHouseMembers([]);
-      setSentInvitations([]);
       console.warn('Failed to load house context', error?.message || error);
     } finally {
       if (seq === houseLoadSeqRef.current) {
@@ -383,7 +423,7 @@ function MobileApp() {
   };
 
   useEffect(() => {
-    const houseId = selectedHouse?.house.houseId;
+    const houseId = displayedHouseId;
     if (!isAuthenticated || !houseId) {
       setRobotConnected(false);
       return;
@@ -392,11 +432,11 @@ function MobileApp() {
     const checkRobot = async () => {
       try {
         const list = await runtimeApi.robotStatuses(houseId);
-        if (!cancelled) {
+        if (!cancelled && selectedHouseIdRef.current === houseId) {
           setRobotConnected(list.some((r) => Boolean(r.online)));
         }
       } catch {
-        if (!cancelled) setRobotConnected(false);
+        if (!cancelled && selectedHouseIdRef.current === houseId) setRobotConnected(false);
       }
     };
     void checkRobot();
@@ -405,11 +445,11 @@ function MobileApp() {
       cancelled = true;
       clearInterval(timer);
     };
-  }, [isAuthenticated, selectedHouse]);
+  }, [displayedHouseId, isAuthenticated]);
 
   // YouTube/Facebook-style Live In-App Alert Banner when Robot sends a new alert
   useEffect(() => {
-    const houseId = selectedHouse?.house.houseId;
+    const houseId = displayedHouseId;
     if (!isAuthenticated || !houseId) {
       lastSeenAlertIdRef.current = null;
       setIncomingBannerAlert(null);
@@ -440,7 +480,7 @@ function MobileApp() {
         duration: 220,
         useNativeDriver: true,
       }).start(() => {
-        if (!cancelled) setIncomingBannerAlert(null);
+        if (!cancelled && selectedHouseIdRef.current === houseId) setIncomingBannerAlert(null);
       });
     };
 
@@ -453,7 +493,7 @@ function MobileApp() {
           size: 5,
           sort: 'createdAt,desc',
         });
-        if (cancelled) return;
+        if (cancelled || selectedHouseIdRef.current !== houseId) return;
 
         setUnreadAlertsCount(res.totalElements ?? res.content.length);
         const newest = res.content[0];
@@ -505,22 +545,24 @@ function MobileApp() {
       clearInterval(timer);
       if (bannerTimerRef.current) clearTimeout(bannerTimerRef.current);
     };
-  }, [bannerAnim, isAuthenticated, selectedHouse]);
+  }, [bannerAnim, displayedHouseId, isAuthenticated]);
 
   const handleAwayModeToggle = async () => {
     if (!selectedHouse || isSavingAwayMode) return;
 
+    const houseId = selectedHouse.house.houseId;
     const nextEnabled = !awayMode;
     const previousEnabled = awayMode;
     setAwayMode(nextEnabled);
     setIsSavingAwayMode(true);
 
     try {
-      const currentConfig = awayModeConfig || await houseApi.getAwayMode(selectedHouse.house.houseId);
+      const currentConfig = awayModeConfig || await houseApi.getAwayMode(houseId);
       const updated = await houseApi.updateAwayMode(
-        selectedHouse.house.houseId,
+        houseId,
         { ...currentConfig.configuration, enabled: nextEnabled },
       );
+      if (selectedHouseIdRef.current !== houseId) return;
       setAwayModeConfig(updated);
       setAwayMode(Boolean(updated?.configuration?.enabled));
       toast.success(
@@ -528,6 +570,7 @@ function MobileApp() {
         t('settings.awayModeAlertTitle')
       );
     } catch (error: any) {
+      if (selectedHouseIdRef.current !== houseId) return;
       setAwayMode(previousEnabled);
       toast.error(
         error?.message || (isVI ? 'Không thể lưu chế độ vắng nhà lên máy chủ.' : 'Could not save Away Mode to server.'),
@@ -607,7 +650,7 @@ function MobileApp() {
           applyAccount(acc);
           setIsHouseLoading(true);
           setIsAuthenticated(true);
-          void loadHouseContext();
+          void loadHouseContext({ accountId: acc.accountId });
         }
       } catch {
         // Token hết hạn hoặc không hợp lệ -> xóa sạch
@@ -656,7 +699,7 @@ function MobileApp() {
       setIsHouseLoading(true);
       setIsAuthenticated(true);
       setActiveTab('overview');
-      void loadHouseContext();
+      void loadHouseContext({ accountId: account.accountId });
     } catch (err: any) {
       const msg = err.message || 'Đăng nhập không thành công.';
       if (msg.includes('chưa xác minh') || msg.includes('EMAIL_NOT_VERIFIED')) {
@@ -763,7 +806,7 @@ function MobileApp() {
       setIsHouseLoading(true);
       setIsAuthenticated(true);
       setActiveTab('overview');
-      void loadHouseContext();
+      void loadHouseContext({ accountId: account.accountId });
       toast.success(
         isVI ? 'Đăng nhập Google thành công.' : 'Signed in with Google.',
         isVI ? 'Thành công' : 'Success'
@@ -1063,24 +1106,30 @@ function MobileApp() {
   };
 
   const handleAcceptInvitation = async (invitation: HouseInvitationView) => {
+    const session = houseSessionRef.current;
     setBusyInvitationId(invitation.invitationId);
     try {
-      await houseApi.acceptInvitation(invitation.invitationId);
-      toast.success(
-        isVI
-          ? `Đã tham gia nhà "${invitation.houseName}".`
-          : `Joined "${invitation.houseName}".`,
-        t('common.toast.success')
+      const accepted = await houseApi.acceptInvitation(invitation.invitationId);
+      if (session !== houseSessionRef.current) return;
+      setReceivedInvitations((invitations) =>
+        invitations.filter((item) => item.invitationId !== accepted.invitation.invitationId)
       );
       setShowInvitationsModal(false);
-      await loadHouseContext();
+      void loadHouseContext({ preferredHouse: houseFromAcceptedInvitation(accepted) });
+      toast.success(
+        isVI
+          ? `Đã tham gia nhà "${accepted.invitation.houseName}".`
+          : `Joined "${accepted.invitation.houseName}".`,
+        t('common.toast.success')
+      );
     } catch (error: any) {
+      if (session !== houseSessionRef.current) return;
       toast.error(
         error?.message || (isVI ? 'Không thể chấp nhận lời mời.' : 'Failed to accept invitation.'),
         t('common.toast.error')
       );
     } finally {
-      setBusyInvitationId(null);
+      if (session === houseSessionRef.current) setBusyInvitationId(null);
     }
   };
 
@@ -1174,13 +1223,15 @@ function MobileApp() {
   };
 
   const performLocalLogout = async () => {
+    houseSessionRef.current += 1;
     houseLoadSeqRef.current += 1;
     await authApi.logout().catch(() => {});
     setIsAuthenticated(false);
     setAuthScreen('login');
     setActiveTab('overview');
     setMyHouses([]);
-    setSelectedHouse(null);
+    activateHouse(null);
+    setShowHousePicker(false);
     setHouseMembers([]);
     setAwayModeConfig(null);
     setUnreadAlertsCount(0);
@@ -1215,12 +1266,13 @@ function MobileApp() {
       case 'overview':
         return (
           <OverviewPanel
+            key={displayedHouseId}
             house={selectedHouse}
             houses={myHouses}
             houseLoading={isHouseLoading}
-            onSelectHouse={setSelectedHouse}
+            onSelectHouse={(house) => void loadHouseContext({ preferredHouse: house })}
             onNavigateTab={(target) => selectTab(target)}
-            onUnreadCountChange={setUnreadAlertsCount}
+            onUnreadCountChange={updateUnreadCount}
             lang={isVI ? 'vi' : 'en'}
           />
         );
@@ -1228,6 +1280,7 @@ function MobileApp() {
       case 'stream':
         return (
           <StreamPanel
+            key={displayedHouseId}
             house={selectedHouse}
             lang={isVI ? 'vi' : 'en'}
             onOpenStrangerAlert={async (ev) => {
@@ -1260,11 +1313,11 @@ function MobileApp() {
                     }
                   }
                 }
-                if (chosen) setFocusAlert(chosen);
+                if (chosen && selectedHouseIdRef.current === hid) setFocusAlert(chosen);
               } catch {
                 // Still navigate to alerts tab if lookup fails
               }
-              selectTab('alerts');
+              if (selectedHouseIdRef.current === hid) selectTab('alerts');
             }}
           />
         );
@@ -1272,9 +1325,10 @@ function MobileApp() {
       case 'workflow':
         return (
           <MissionWorkspace
+            key={displayedHouseId}
             house={selectedHouse}
             houses={myHouses}
-            onSelectHouse={setSelectedHouse}
+            onSelectHouse={(house) => void loadHouseContext({ preferredHouse: house })}
             lang={isVI ? 'vi' : 'en'}
             initialTab="workflows"
             onDetailChange={setInDetailScreen}
@@ -1284,9 +1338,10 @@ function MobileApp() {
       case 'alerts':
         return (
           <AlertsPanel
+            key={displayedHouseId}
             houseId={selectedHouse?.house.houseId}
             lang={isVI ? 'vi' : 'en'}
-            onUnreadCountChange={setUnreadAlertsCount}
+            onUnreadCountChange={updateUnreadCount}
             onDetailChange={setInDetailScreen}
             markAllSignal={markAllAlertSignal}
             focusAlert={focusAlert}
@@ -1348,6 +1403,18 @@ function MobileApp() {
             </View>
 
             <View style={styles.settingsGroup}>
+              {myHouses.length > 1 && (
+                <TouchableOpacity style={styles.settingsItem} onPress={() => setShowHousePicker(true)}>
+                  <View style={[styles.settingsIconBox, { backgroundColor: '#EFF6FF' }]}>
+                    <Home size={18} color="#2563EB" />
+                  </View>
+                  <View style={styles.settingsItemContent}>
+                    <Text style={styles.settingsItemTitle}>{isVI ? 'Nhà đang xem' : 'Current house'}</Text>
+                    <Text style={styles.settingsItemSub}>{selectedHouse?.house.houseName}</Text>
+                  </View>
+                  <ChevronRight size={18} color="#94A3B8" />
+                </TouchableOpacity>
+              )}
               {/* Family Members Management */}
               <TouchableOpacity 
                 style={styles.settingsItem}
@@ -2785,6 +2852,41 @@ function MobileApp() {
       {renderEditProfileModal()}
       {renderChangePasswordModal()}
       {renderLinkGoogleModal()}
+      <Modal
+        visible={showHousePicker}
+        transparent
+        animationType="fade"
+        onRequestClose={() => setShowHousePicker(false)}
+      >
+        <View style={styles.modalOverlay}>
+          <View style={styles.actionModalCard}>
+            <Text style={styles.modalTitle}>{isVI ? 'Chọn nhà' : 'Select a house'}</Text>
+            <ScrollView style={{ maxHeight: 320 }}>
+              {myHouses.map((house) => (
+                <TouchableOpacity
+                  key={house.house.houseId}
+                  style={styles.settingsItem}
+                  onPress={() => {
+                    setShowHousePicker(false);
+                    void loadHouseContext({ preferredHouse: house });
+                  }}
+                >
+                  <View style={styles.settingsItemContent}>
+                    <Text style={styles.settingsItemTitle}>{house.house.houseName}</Text>
+                    <Text style={styles.settingsItemSub}>
+                      {t(house.membership.role === 'OWNER' ? 'common.houseMembers.owner' : 'common.houseMembers.member')}
+                    </Text>
+                  </View>
+                  {house.house.houseId === selectedHouse?.house.houseId && <Check size={18} color="#2563EB" />}
+                </TouchableOpacity>
+              ))}
+            </ScrollView>
+            <TouchableOpacity style={styles.modalPrimaryBtn} onPress={() => setShowHousePicker(false)}>
+              <Text style={styles.modalPrimaryBtnText}>{t('common.buttons.close')}</Text>
+            </TouchableOpacity>
+          </View>
+        </View>
+      </Modal>
       <HouseMembersModal
         visible={showMembersModal}
         house={selectedHouse}
