@@ -178,8 +178,14 @@ export const HouseInvitationsModal: React.FC<HouseInvitationsModalProps> = ({
                           onPress={() => onReject(inv)}
                           disabled={isBusy}
                         >
-                          <X size={14} color="#DC2626" />
-                          <Text style={styles.dangerBtnText}>{vi ? 'Từ chối' : 'Decline'}</Text>
+                          {rowBusy ? (
+                            <ActivityIndicator size="small" color="#DC2626" />
+                          ) : (
+                            <>
+                              <X size={14} color="#DC2626" />
+                              <Text style={styles.dangerBtnText}>{vi ? 'Từ chối' : 'Decline'}</Text>
+                            </>
+                          )}
                         </TouchableOpacity>
                       </View>
                     </View>
@@ -230,8 +236,14 @@ export const HouseInvitationsModal: React.FC<HouseInvitationsModalProps> = ({
                           onPress={() => onRevoke(inv)}
                           disabled={isBusy}
                         >
-                          <Trash2 size={13} color="#DC2626" />
-                          <Text style={styles.dangerBtnText}>{vi ? 'Thu hồi' : 'Revoke'}</Text>
+                          {rowBusy ? (
+                            <ActivityIndicator size="small" color="#DC2626" />
+                          ) : (
+                            <>
+                              <Trash2 size={13} color="#DC2626" />
+                              <Text style={styles.dangerBtnText}>{vi ? 'Thu hồi' : 'Revoke'}</Text>
+                            </>
+                          )}
                         </TouchableOpacity>
                       </View>
                     </View>
@@ -242,8 +254,12 @@ export const HouseInvitationsModal: React.FC<HouseInvitationsModalProps> = ({
           )}
 
           <View style={styles.footer}>
-            <TouchableOpacity style={styles.secondaryButton} onPress={onRefresh} disabled={loading}>
-              <RefreshCw size={14} color="#334155" />
+            <TouchableOpacity style={[styles.secondaryButton, loading && styles.btnDisabled]} onPress={onRefresh} disabled={loading}>
+              {loading ? (
+                <ActivityIndicator size="small" color="#334155" />
+              ) : (
+                <RefreshCw size={14} color="#334155" />
+              )}
               <Text style={styles.secondaryText}>{vi ? 'Làm mới' : 'Refresh'}</Text>
             </TouchableOpacity>
             {showSentTab && (

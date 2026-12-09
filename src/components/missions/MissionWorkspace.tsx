@@ -6,6 +6,7 @@ import {
   Image,
   Linking,
   Modal,
+  Pressable,
   RefreshControl,
   ScrollView,
   StyleSheet,
@@ -52,12 +53,15 @@ import { formatDateTime } from '../../utils/dateTime';
 import { toast } from '../common/ToastHost';
 
 type Tab = 'workflows' | 'missions';
+export type MissionWorkspaceMode = 'combined' | 'patrol' | 'history';
+
 interface Props {
   house: HouseDetail | null;
   houses: HouseDetail[];
   onSelectHouse: (house: HouseDetail) => void;
   lang: 'vi' | 'en';
   initialTab?: Tab;
+  mode?: MissionWorkspaceMode;
   onDetailChange?: (isDetail: boolean) => void;
   historyAccess: AccessState;
   mediaAccess: AccessState;
@@ -80,13 +84,13 @@ const ACTION_LABELS: Record<string, { vi: string; en: string }> = {
 const MISSION_STATUS_LABELS: Record<string, { vi: string; en: string; bg: string; fg: string }> = {
   QUEUED: { vi: 'Đang chờ', en: 'Queued', bg: '#FEF3C7', fg: '#B45309' },
   RUNNING: { vi: 'Đang chạy', en: 'Running', bg: '#DBEAFE', fg: '#1D4ED8' },
-  SUCCEEDED: { vi: 'Hoàn thành', en: 'Succeeded', bg: '#DCFCE7', fg: '#15803D' },
+  SUCCEEDED: { vi: 'Hoàn thành', en: 'Completed', bg: '#DCFCE7', fg: '#15803D' },
   COMPLETED: { vi: 'Hoàn thành', en: 'Completed', bg: '#DCFCE7', fg: '#15803D' },
-  FAILED: { vi: 'Thất bại', en: 'Failed', bg: '#FEE2E2', fg: '#DC2626' },
-  CANCELED: { vi: 'Đã hủy', en: 'Canceled', bg: '#F1F5F9', fg: '#64748B' },
-  CANCELLED: { vi: 'Đã hủy', en: 'Cancelled', bg: '#F1F5F9', fg: '#64748B' },
-  CANCEL_REQUESTED: { vi: 'Đang hủy...', en: 'Canceling...', bg: '#FFEDD5', fg: '#C2410C' },
-  RECONCILING: { vi: 'Đang đối soát', en: 'Reconciling', bg: '#EDE9FE', fg: '#6D28D9' },
+  FAILED: { vi: 'Chưa hoàn tất', en: 'Incomplete', bg: '#FEE2E2', fg: '#DC2626' },
+  CANCELED: { vi: 'Đã dừng', en: 'Stopped', bg: '#F1F5F9', fg: '#64748B' },
+  CANCELLED: { vi: 'Đã dừng', en: 'Stopped', bg: '#F1F5F9', fg: '#64748B' },
+  CANCEL_REQUESTED: { vi: 'Đang dừng...', en: 'Stopping...', bg: '#FFEDD5', fg: '#C2410C' },
+  RECONCILING: { vi: 'Đang cập nhật', en: 'Updating', bg: '#EDE9FE', fg: '#6D28D9' },
 };
 
 const CONFIG_KEY_LABELS: Record<string, { vi: string; en: string }> = {
@@ -161,12 +165,13 @@ function formatOutputSummary(outputData: string, vi: boolean): string {
 export function MissionWorkspace(props: Props) {
   const c = copy[props.lang];
   return (
-    <View style={{ flex: 1, backgroundColor: '#F8FAFC' }}>
+    <View style={{ flex: 1, backgroundColor: '#F4F6F9' }}>
       {props.house ? (
         <HouseWorkspace
           houseId={props.house.house.houseId}
           lang={props.lang}
           initialTab={props.initialTab}
+          mode={props.mode}
           onDetailChange={props.onDetailChange}
           historyAccess={props.historyAccess}
           mediaAccess={props.mediaAccess}
@@ -185,6 +190,7 @@ function HouseWorkspace({
   houseId,
   lang,
   initialTab = 'workflows',
+  mode = 'combined',
   onDetailChange,
   historyAccess,
   mediaAccess,
@@ -193,6 +199,7 @@ function HouseWorkspace({
   houseId: number;
   lang: 'vi' | 'en';
   initialTab?: Tab;
+  mode?: MissionWorkspaceMode;
   onDetailChange?: (isDetail: boolean) => void;
   historyAccess: AccessState;
   mediaAccess: AccessState;
@@ -230,6 +237,7 @@ function HouseWorkspace({
   const [execution, setExecution] = useState<Execution | null>(null);
   const [route, setRoute] = useState<RouteView | null>(null);
   const [preview, setPreview] = useState<RoutePreview | null>(null);
+  const [previewLoading, setPreviewLoading] = useState(false);
   const [previewError, setPreviewError] = useState('');
   const [media, setMedia] = useState<(Media & { url: string })[]>([]);
   const [mediaLoading, setMediaLoading] = useState(false);
@@ -237,6 +245,7 @@ function HouseWorkspace({
   const [loading, setLoading] = useState(true);
   const [refreshing, setRefreshing] = useState(false);
   const [busy, setBusy] = useState(false);
+  const [busyAction, setBusyAction] = useState<'create' | 'start' | 'cancel' | null>(null);
   const [reload, setReload] = useState(0);
   const [readError, setReadError] = useState('');
   const [historyDenied, setHistoryDenied] = useState(false);
@@ -248,7 +257,7 @@ function HouseWorkspace({
   const busyRef = useRef(false);
   const intent = useRef<{ fingerprint: string; key: string } | null>(null);
   const missionAccess = historyAccess === 'allowed' && historyDenied ? 'denied' : historyAccess;
-  const tab = chosenTab ?? initialTab;
+  const tab: Tab = mode === 'history' ? 'missions' : chosenTab ?? initialTab;
   const readMissions = historyAccess === 'allowed';
 
   useEffect(() => {
@@ -474,6 +483,7 @@ function HouseWorkspace({
     if (!canCreate || !modalWorkflow || busyRef.current) return;
     busyRef.current = true;
     setBusy(true);
+    setBusyAction('create');
     setError('');
     const body = {
       robotId,
@@ -491,11 +501,13 @@ function HouseWorkspace({
       intent.current = null;
       setShowCreateModal(false);
       setSelectedWorkflowId(0);
-      setTab('missions');
-      setMissionId(created.id);
+      if (missionAccess === 'allowed') {
+        setTab('missions');
+        setMissionId(created.id);
+      }
       setReload((x) => x + 1);
       toast.success(
-        vi ? `Đã tạo nhiệm vụ "${created.name || body.name}".` : `Mission "${created.name || body.name}" created.`,
+        vi ? `Đã lên lịch "${created.name || body.name}".` : `Patrol "${created.name || body.name}" created.`,
         vi ? 'Thành công' : 'Success'
       );
     } catch (e) {
@@ -506,7 +518,10 @@ function HouseWorkspace({
       }
     } finally {
       busyRef.current = false;
-      if (mounted.current) setBusy(false);
+      if (mounted.current) {
+        setBusy(false);
+        setBusyAction(null);
+      }
     }
   };
 
@@ -514,6 +529,7 @@ function HouseWorkspace({
     if (!mission || busyRef.current) return;
     busyRef.current = true;
     setBusy(true);
+    setBusyAction(action);
     setError('');
     try {
       const updated = await runtimeApi[action](mission.id);
@@ -523,11 +539,11 @@ function HouseWorkspace({
         toast.success(
           action === 'start'
             ? vi
-              ? 'Đã gửi lệnh bắt đầu nhiệm vụ.'
-              : 'Mission start command sent.'
+              ? 'Robot đang bắt đầu tuần tra.'
+              : 'Patrol start command sent.'
             : vi
-            ? 'Đã gửi yêu cầu hủy nhiệm vụ.'
-            : 'Mission cancellation requested.',
+            ? 'Đã gửi yêu cầu dừng tuần tra.'
+            : 'Stop request sent.',
           vi ? 'Thành công' : 'Success'
         );
       }
@@ -539,7 +555,10 @@ function HouseWorkspace({
       }
     } finally {
       busyRef.current = false;
-      if (mounted.current) setBusy(false);
+      if (mounted.current) {
+        setBusy(false);
+        setBusyAction(null);
+      }
     }
   };
 
@@ -590,13 +609,16 @@ function HouseWorkspace({
   };
 
   const loadPreview = async () => {
-    if (!workflow) return;
+    if (!workflow || previewLoading) return;
     setPreviewError('');
+    setPreviewLoading(true);
     try {
       const value = await runtimeApi.routePreview(houseId, workflow.workflowId);
       if (mounted.current) setPreview(value);
     } catch (e) {
       if (mounted.current) setPreviewError(e instanceof Error ? e.message : c.unchanged);
+    } finally {
+      if (mounted.current) setPreviewLoading(false);
     }
   };
 
@@ -666,7 +688,7 @@ function HouseWorkspace({
         <View style={styles.modalCard}>
           <View style={styles.modalHeader}>
             <Text style={styles.modalTitle}>
-              {vi ? 'Tạo Nhiệm Vụ Mới' : 'Create New Mission'}
+              {vi ? 'Lên lịch tuần tra mới' : 'Schedule New Patrol'}
             </Text>
             <TouchableOpacity
               onPress={() => setShowCreateModal(false)}
@@ -747,8 +769,13 @@ function HouseWorkspace({
             disabled={!canCreate || busy}
             onPress={() => void createMission()}
           >
-            {busy ? (
-              <ActivityIndicator size="small" color="#FFFFFF" />
+            {busy && busyAction === 'create' ? (
+              <>
+                <ActivityIndicator size="small" color="#FFFFFF" />
+                <Text style={styles.primaryModalBtnText}>
+                  {vi ? 'Đang gửi yêu cầu...' : 'Creating...'}
+                </Text>
+              </>
             ) : (
               <>
                 <Play size={16} color="#FFFFFF" />
@@ -761,21 +788,26 @@ function HouseWorkspace({
     </Modal>
   );
 
-  const renderTabs = () => (
-    <View style={styles.tabs}>
-      {(['workflows', 'missions'] as Tab[]).map((key) => (
-        <TouchableOpacity
-          accessibilityRole="tab"
-          accessibilityState={{ selected: key === tab }}
-          key={key}
-          style={[styles.tabPill, key === tab && styles.tabPillActive]}
-          onPress={() => setTab(key)}
-        >
-          <Text style={[styles.tabPillText, key === tab && styles.tabPillTextActive]}>{c[key]}</Text>
-        </TouchableOpacity>
-      ))}
-    </View>
-  );
+  const renderTabs = () =>
+    mode === 'combined' ? (
+      <View style={styles.tabs}>
+        {(['missions', 'workflows'] as Tab[]).map((key) => (
+          <Pressable
+            accessibilityRole="tab"
+            accessibilityState={{ selected: key === tab }}
+            key={key}
+            style={({ pressed }) => [
+              styles.tabPill,
+              key === tab && styles.tabPillActive,
+              pressed && key !== tab && styles.pressedGreySurface,
+            ]}
+            onPress={() => setTab(key)}
+          >
+            <Text style={[styles.tabPillText, key === tab && styles.tabPillTextActive]}>{c[key]}</Text>
+          </Pressable>
+        ))}
+      </View>
+    ) : null;
 
   if (tab === 'missions' && missionAccess !== 'allowed') {
     return (
@@ -810,7 +842,7 @@ function HouseWorkspace({
           >
             <Plus size={14} color="#FFFFFF" />
             <Text style={styles.headerActionText}>
-              {vi ? 'Tạo nhiệm vụ' : 'New Mission'}
+              {vi ? 'Chạy kịch bản' : 'New Patrol'}
             </Text>
           </TouchableOpacity>
         </View>
@@ -851,7 +883,8 @@ function HouseWorkspace({
               </View>
 
               <TouchableOpacity
-                style={styles.routeOutlineBtn}
+                style={[styles.routeOutlineBtn, previewLoading && styles.disabled]}
+                disabled={previewLoading}
                 onPress={() => {
                   if (preview) {
                     setPreview(null);
@@ -862,9 +895,15 @@ function HouseWorkspace({
                 }}
                 activeOpacity={0.85}
               >
-                <Route size={16} color="#1D4ED8" />
+                {previewLoading ? (
+                  <ActivityIndicator size="small" color="#1D4ED8" />
+                ) : (
+                  <Route size={16} color="#1D4ED8" />
+                )}
                 <Text style={styles.routeOutlineBtnText}>
-                  {preview ? (vi ? 'Ẩn lộ trình' : 'Hide route') : c.routePreview}
+                  {previewLoading
+                    ? vi ? 'Đang tải lộ trình...' : 'Loading route...'
+                    : preview ? (vi ? 'Ẩn lộ trình' : 'Hide route') : c.routePreview}
                 </Text>
               </TouchableOpacity>
 
@@ -893,7 +932,7 @@ function HouseWorkspace({
               >
                 <Play size={16} color="#FFFFFF" />
                 <Text style={styles.primaryModalBtnText}>
-                  {vi ? 'Tạo nhiệm vụ từ quy trình này' : 'Create Mission from Workflow'}
+                  {vi ? 'Tạo chuyến tuần tra từ kịch bản này' : 'Schedule Patrol from Routine'}
                 </Text>
               </TouchableOpacity>
             </>
@@ -911,7 +950,10 @@ function HouseWorkspace({
       <View style={styles.container}>
         <View style={styles.detailHeader}>
           <TouchableOpacity
-            onPress={() => setMissionId(0)}
+            onPress={() => {
+              setMissionId(0);
+              if (mode === 'patrol') setTab('workflows');
+            }}
             style={styles.backBtn}
             activeOpacity={0.8}
           >
@@ -956,8 +998,14 @@ function HouseWorkspace({
                       disabled={busy}
                       onPress={() => void control('start')}
                     >
-                      <Play size={15} color="#FFFFFF" />
-                      <Text style={styles.buttonText}>{c.start}</Text>
+                      {busy && busyAction === 'start' ? (
+                        <ActivityIndicator size="small" color="#FFFFFF" />
+                      ) : (
+                        <Play size={15} color="#FFFFFF" />
+                      )}
+                      <Text style={styles.buttonText}>
+                        {busy && busyAction === 'start' ? (vi ? 'Đang gửi...' : 'Starting...') : c.start}
+                      </Text>
                     </TouchableOpacity>
                   )}
                   {!TERMINAL.has(mission.status) && mission.status !== 'CANCEL_REQUESTED' && (
@@ -966,8 +1014,14 @@ function HouseWorkspace({
                       disabled={busy}
                       onPress={() => void control('cancel')}
                     >
-                      <Square size={14} color="#DC2626" />
-                      <Text style={styles.cancelActionText}>{c.cancel}</Text>
+                      {busy && busyAction === 'cancel' ? (
+                        <ActivityIndicator size="small" color="#DC2626" />
+                      ) : (
+                        <Square size={14} color="#DC2626" />
+                      )}
+                      <Text style={styles.cancelActionText}>
+                        {busy && busyAction === 'cancel' ? (vi ? 'Đang dừng...' : 'Stopping...') : c.cancel}
+                      </Text>
                     </TouchableOpacity>
                   )}
                 </View>
@@ -1171,16 +1225,17 @@ function HouseWorkspace({
             <View style={{ gap: 10 }}>
               {renderTabs()}
 
-              <TouchableOpacity
-                style={styles.newMissionBtn}
-                activeOpacity={0.85}
-                onPress={() => openCreateMissionModal()}
-              >
-                <Plus size={16} color="#FFFFFF" />
-                <Text style={styles.newMissionBtnText}>
-                  {vi ? 'Thêm nhiệm vụ mới' : 'New Mission'}
-                </Text>
-              </TouchableOpacity>
+              {mode !== 'history' && (
+                <Pressable
+                  style={({ pressed }) => [styles.newMissionBtn, pressed && styles.newMissionBtnPressed]}
+                  onPress={() => openCreateMissionModal()}
+                >
+                  <Plus size={16} color="#FFFFFF" />
+                  <Text style={styles.newMissionBtnText}>
+                    {vi ? 'Tạo nhiệm vụ' : 'Create Mission'}
+                  </Text>
+                </Pressable>
+              )}
 
               {!!readError && (
                 <Text accessibilityRole="alert" style={styles.error}>
@@ -1223,9 +1278,8 @@ function HouseWorkspace({
           renderItem={({ item: m }) => {
             const st = formatStatusBadge(m.status, vi);
             return (
-              <TouchableOpacity
-                activeOpacity={0.85}
-                style={styles.card}
+              <Pressable
+                style={({ pressed }) => [styles.card, pressed && styles.pressedGreySurface]}
                 onPress={() => setMissionId(m.id)}
               >
                 <View style={styles.row}>
@@ -1237,7 +1291,7 @@ function HouseWorkspace({
                   </View>
                 </View>
                 <Text style={styles.stepSub}>{formatDateTime(m.createdAt, vi)}</Text>
-              </TouchableOpacity>
+              </Pressable>
             );
           }}
         />
@@ -1281,6 +1335,31 @@ function HouseWorkspace({
       >
         {renderTabs()}
 
+        {mode === 'patrol' && (
+          <View style={styles.patrolIntroBanner}>
+            <View style={{ flex: 1 }}>
+              <Text style={styles.patrolIntroTitle}>
+                {vi ? 'Chọn kịch bản để Robot đi tuần tra' : 'Choose a routine to patrol your home'}
+              </Text>
+              <Text style={styles.patrolIntroSub}>
+                {vi
+                  ? 'Chạm vào một kịch bản để xem lộ trình, hoặc tạo nhanh chuyến tuần tra.'
+                  : 'Tap a routine to preview its path, or create a patrol trip right away.'}
+              </Text>
+            </View>
+            <TouchableOpacity
+              style={styles.patrolQuickCreateBtn}
+              activeOpacity={0.85}
+              onPress={() => openCreateMissionModal()}
+            >
+              <Plus size={15} color="#FFFFFF" />
+              <Text style={styles.patrolQuickCreateText}>
+                {vi ? 'Tạo mới' : 'Create'}
+              </Text>
+            </TouchableOpacity>
+          </View>
+        )}
+
         {!!readError && (
           <Text accessibilityRole="alert" style={styles.error}>
             {readError}
@@ -1292,17 +1371,16 @@ function HouseWorkspace({
           <Text style={styles.message}>{c.noWorkflows}</Text>
         )}
         {workflows?.content.map((w) => (
-          <TouchableOpacity
+          <Pressable
             key={w.workflowId}
-            activeOpacity={0.85}
             onPress={() => setSelectedWorkflowId(w.workflowId)}
-            style={styles.listRowCard}
+            style={({ pressed }) => [styles.listRowCard, pressed && styles.pressedGreySurface]}
           >
             <Text style={styles.cardTitle} numberOfLines={1}>
               {w.name}
             </Text>
             <ChevronRight size={18} color="#94A3B8" />
-          </TouchableOpacity>
+          </Pressable>
         ))}
 
         {workflows && workflows.totalPages > 1 && (
@@ -1326,8 +1404,30 @@ function HouseWorkspace({
 }
 
 const styles = StyleSheet.create({
-  container: { flex: 1, backgroundColor: '#F8FAFC' },
+  container: { flex: 1, backgroundColor: '#F4F6F9' },
   content: { padding: 16, gap: 10, paddingBottom: 35 },
+  patrolIntroBanner: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 10,
+    backgroundColor: '#FFFFFF',
+    borderRadius: 16,
+    padding: 14,
+    borderWidth: 1,
+    borderColor: '#E6EBF2',
+  },
+  patrolIntroTitle: { fontSize: 13.5, fontWeight: '800', color: '#0F172A' },
+  patrolIntroSub: { fontSize: 11.5, fontWeight: '500', color: '#64748B', marginTop: 2, lineHeight: 16 },
+  patrolQuickCreateBtn: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 5,
+    backgroundColor: '#2563EB',
+    paddingHorizontal: 12,
+    paddingVertical: 9,
+    borderRadius: 12,
+  },
+  patrolQuickCreateText: { fontSize: 12, fontWeight: '800', color: '#FFFFFF' },
   emptyWrap: { flex: 1, alignItems: 'center', justifyContent: 'center', padding: 24 },
   heading: { fontSize: 13, fontWeight: '800', color: '#1E293B', marginTop: 2 },
   cardTitle: { fontSize: 14, fontWeight: '800', color: '#0F172A', flex: 1 },
@@ -1415,6 +1515,13 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     justifyContent: 'center',
     gap: 6,
+  },
+  newMissionBtnPressed: {
+    backgroundColor: '#1D4ED8',
+  },
+  pressedGreySurface: {
+    backgroundColor: '#E2E8F0',
+    borderColor: '#CBD5E1',
   },
   newMissionBtnText: { color: '#FFFFFF', fontSize: 13, fontWeight: '900' },
   detailHeader: {

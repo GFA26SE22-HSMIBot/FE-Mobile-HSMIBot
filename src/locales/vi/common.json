@@ -2,25 +2,25 @@
   "appName": "HSMIBot Mobile",
   "appSubtitle": "HỆ THỐNG ROBOT QUẢN GIA THÔNG MINH",
   "tabs": {
-    "overview": "Tổng quan",
+    "overview": "Trang chủ",
     "stream": "Camera",
-    "workflow": "Nhiệm vụ",
-    "alerts": "Cảnh báo",
+    "workflow": "Tuần tra",
+    "alerts": "Nhật ký",
     "settings": "Cài đặt"
   },
   "status": {
-    "online": "ONLINE • 24ms",
-    "offline": "OFFLINE",
+    "online": "Đang sẵn sàng",
+    "offline": "Ngoại tuyến",
     "patrolling": "Đang tuần tra",
-    "idle": "Nghỉ ngơi",
+    "idle": "Đang nghỉ ngơi",
     "charging": "Đang sạc",
     "activeStatus": "Đang hoạt động"
   },
   "roles": {
-    "admin": "GIA CHỦ (HOMEOWNER)",
-    "adminShort": "Gia Chủ (Admin)",
-    "member": "THÀNH VIÊN (MEMBER)",
-    "memberShort": "Thành Viên (Member)"
+    "admin": "GIA CHỦ",
+    "adminShort": "Gia chủ",
+    "member": "THÀNH VIÊN GIA ĐÌNH",
+    "memberShort": "Thành viên"
   },
   "buttons": {
     "confirm": "Xác nhận",
@@ -47,8 +47,6 @@
     "error": "Lỗi",
     "info": "Thông báo",
     "warning": "Cảnh báo",
-    "awayModeOn": "Đã bật Chế độ Vắng Nhà.",
-    "awayModeOff": "Đã tắt Chế độ Vắng Nhà.",
     "profileUpdated": "Đã cập nhật thông tin cá nhân.",
     "passwordChanged": "Đổi mật khẩu thành công. Vui lòng đăng nhập lại.",
     "googleLinked": "Liên kết tài khoản Google thành công.",
@@ -58,9 +56,9 @@
     "inviteSent": "Đã gửi lời mời tham gia nhà qua email.",
     "languageChangedVi": "Đã chuyển sang Tiếng Việt.",
     "languageChangedEn": "Switched to English.",
-    "missionCreated": "Đã tạo nhiệm vụ mới.",
-    "missionStarted": "Đã gửi lệnh bắt đầu nhiệm vụ.",
-    "missionCanceled": "Đã gửi yêu cầu hủy nhiệm vụ.",
+    "missionCreated": "Đã lên lịch chuyến tuần tra mới.",
+    "missionStarted": "Robot đã bắt đầu tuần tra.",
+    "missionCanceled": "Đã gửi yêu cầu dừng tuần tra.",
     "alertMarkedRead": "Đã đánh dấu cảnh báo là đã đọc.",
     "alertMarkedUnread": "Đã đánh dấu cảnh báo là chưa đọc.",
     "streamStarted": "Đã kết nối camera trực tiếp.",

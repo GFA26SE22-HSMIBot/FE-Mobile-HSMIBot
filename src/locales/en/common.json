@@ -2,24 +2,24 @@
   "appName": "HSMIBot Mobile",
   "appSubtitle": "SMART BUTLER & SECURITY ROBOT SYSTEM",
   "tabs": {
-    "overview": "Overview",
-    "stream": "Stream",
-    "workflow": "Workflow",
-    "alerts": "Alerts",
+    "overview": "Home",
+    "stream": "Camera",
+    "workflow": "Patrol",
+    "alerts": "Logs",
     "settings": "Settings"
   },
   "status": {
-    "online": "ONLINE • 24ms",
-    "offline": "OFFLINE",
+    "online": "Ready",
+    "offline": "Offline",
     "patrolling": "Patrolling",
-    "idle": "Idle",
+    "idle": "Resting",
     "charging": "Charging",
-    "activeStatus": "Active Now"
+    "activeStatus": "Active"
   },
   "roles": {
-    "admin": "HOMEOWNER (ADMIN)",
-    "adminShort": "Homeowner (Admin)",
-    "member": "MEMBER (FAMILY)",
+    "admin": "HOMEOWNER",
+    "adminShort": "Homeowner",
+    "member": "FAMILY MEMBER",
     "memberShort": "Family Member"
   },
   "buttons": {
@@ -47,8 +47,6 @@
     "error": "Error",
     "info": "Notice",
     "warning": "Warning",
-    "awayModeOn": "Away Mode enabled.",
-    "awayModeOff": "Away Mode disabled.",
     "profileUpdated": "Personal profile updated.",
     "passwordChanged": "Password updated. Please sign in again.",
     "googleLinked": "Google account linked successfully.",
@@ -58,9 +56,9 @@
     "inviteSent": "House invitation sent via email.",
     "languageChangedVi": "Đã chuyển sang Tiếng Việt.",
     "languageChangedEn": "Switched to English.",
-    "missionCreated": "Mission created and queued.",
-    "missionStarted": "Mission start command sent.",
-    "missionCanceled": "Mission cancellation requested.",
+    "missionCreated": "Patrol trip scheduled.",
+    "missionStarted": "Robot started patrolling.",
+    "missionCanceled": "Stop request sent.",
     "alertMarkedRead": "Alert marked as read.",
     "alertMarkedUnread": "Alert marked as unread.",
     "streamStarted": "Live camera stream connected.",

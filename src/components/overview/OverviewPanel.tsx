@@ -1,27 +1,26 @@
-import React, { useCallback, useEffect, useRef, useState } from 'react';
+import React, { useCallback, useEffect, useState } from 'react';
 import {
   ActivityIndicator,
-  Animated,
   AppState,
-  Easing,
+  Pressable,
   RefreshControl,
   ScrollView,
   StyleSheet,
   Text,
-  TouchableOpacity,
   View,
 } from 'react-native';
 import {
   Activity,
-  BatteryCharging,
   Bot,
+  ChevronDown,
   ChevronRight,
+  ClipboardList,
   Droplets,
   Flame,
-  Navigation,
-  Play,
-  Radio,
+  MessageSquareText,
+  Route,
   ShieldAlert,
+  ShieldCheck,
   Thermometer,
   Video,
   Wind,
@@ -33,40 +32,73 @@ import { OverviewSkeleton } from '../common/Skeleton';
 import { runtimeApi } from '../../services/runtimeApi';
 import { EnvironmentReading, Mission, Robot, RobotStatus } from '../../services/runtimeClient';
 import { formatTimeOnly } from '../../utils/dateTime';
+import { cardShadow, colors, radius } from '../../theme/tokens';
 
 export type OverviewTargetTab = 'stream' | 'workflow' | 'alerts';
 
 interface OverviewPanelProps {
+  userName: string;
   house: HouseDetail | null;
   houses: HouseDetail[];
   houseLoading?: boolean;
   historyAccess: AccessState;
   onSelectHouse: (house: HouseDetail) => void;
+  onOpenHousePicker?: () => void;
   onNavigateTab: (tab: OverviewTargetTab) => void;
+  onOpenAssistant: () => void;
+  onOpenSensors: () => void;
+  onOpenInvitations?: () => void;
+  pendingInvitesCount?: number;
   onUnreadCountChange?: (count: number) => void;
   lang: 'vi' | 'en';
 }
 
-function deriveBatteryPct(status: RobotStatus | null): number | null {
-  if (!status?.online) return null;
-  if (typeof status.batteryLevel === 'number' && Number.isFinite(status.batteryLevel)) {
-    return Math.max(0, Math.min(100, Math.round(status.batteryLevel)));
+function getGreeting(vi: boolean): string {
+  const hour = new Date().getHours();
+  if (hour < 12) return vi ? 'Chào buổi sáng' : 'Good morning';
+  if (hour < 18) return vi ? 'Chào buổi chiều' : 'Good afternoon';
+  return vi ? 'Chào buổi tối' : 'Good evening';
+}
+
+function friendlyMissionStatus(status: string, vi: boolean): string {
+  switch ((status || '').toUpperCase()) {
+    case 'RUNNING':
+      return vi ? 'Đang tuần tra' : 'Patrolling';
+    case 'QUEUED':
+      return vi ? 'Đang chờ khởi hành' : 'Queued';
+    case 'SUCCEEDED':
+    case 'COMPLETED':
+      return vi ? 'Hoàn thành' : 'Completed';
+    case 'FAILED':
+      return vi ? 'Chưa hoàn tất' : 'Incomplete';
+    case 'CANCELED':
+    case 'CANCELLED':
+      return vi ? 'Đã dừng' : 'Stopped';
+    case 'CANCEL_REQUESTED':
+      return vi ? 'Đang dừng...' : 'Stopping...';
+    default:
+      return vi ? 'Đang cập nhật' : 'Updating';
   }
-  return null;
 }
 
 export const OverviewPanel: React.FC<OverviewPanelProps> = ({
+  userName,
   house,
   houses,
   houseLoading = false,
   historyAccess,
-  onSelectHouse,
+  onOpenHousePicker,
   onNavigateTab,
+  onOpenAssistant,
+  onOpenSensors,
+  onOpenInvitations,
+  pendingInvitesCount = 0,
   onUnreadCountChange,
   lang,
 }) => {
   const vi = lang === 'vi';
   const houseId = house?.house.houseId ?? null;
+  const firstName = (userName || '').trim().split(/\s+/).slice(-1)[0] || (vi ? 'bạn' : 'there');
 
   const [robots, setRobots] = useState<Robot[]>([]);
   const [statuses, setStatuses] = useState<RobotStatus[]>([]);
@@ -76,31 +108,6 @@ export const OverviewPanel: React.FC<OverviewPanelProps> = ({
   const [loading, setLoading] = useState<boolean>(true);
   const [refreshing, setRefreshing] = useState<boolean>(false);
   const [foreground, setForeground] = useState<boolean>(AppState.currentState !== 'background');
-
-  // Subtle radar pulse animation for live robot telemetry
-  const pulseScale = useRef(new Animated.Value(1)).current;
-  const pulseOpacity = useRef(new Animated.Value(0.65)).current;
-
-  useEffect(() => {
-    const loop = Animated.loop(
-      Animated.parallel([
-        Animated.timing(pulseScale, {
-          toValue: 1.75,
-          duration: 1800,
-          easing: Easing.out(Easing.ease),
-          useNativeDriver: true,
-        }),
-        Animated.timing(pulseOpacity, {
-          toValue: 0,
-          duration: 1800,
-          easing: Easing.out(Easing.ease),
-          useNativeDriver: true,
-        }),
-      ])
-    );
-    loop.start();
-    return () => loop.stop();
-  }, [pulseOpacity, pulseScale]);
 
   useEffect(() => {
     const sub = AppState.addEventListener('change', (state) => setForeground(state === 'active'));
@@ -149,7 +156,7 @@ export const OverviewPanel: React.FC<OverviewPanelProps> = ({
         }
       }
     },
-    [houseId, historyAccess, onUnreadCountChange]
+    [houseId, historyAccess, onUnreadCountChange],
   );
 
   useEffect(() => {
@@ -167,60 +174,130 @@ export const OverviewPanel: React.FC<OverviewPanelProps> = ({
   }, [loadData, foreground]);
 
   const primaryStatus = statuses.find((s) => s.online) ?? statuses[0] ?? null;
-  const primaryRobot =
-    robots.find((r) => r.robotId === primaryStatus?.robotId) ?? robots[0] ?? null;
-  const isOnline = Boolean(primaryStatus?.online);
-  const batteryPct = deriveBatteryPct(primaryStatus);
   const envRaw = primaryStatus?.environment;
   const env = envRaw ? (envRaw.readings ?? envRaw) : null;
+
+  const formatSmokeDisplay = (reading?: EnvironmentReading | null) => {
+    if (!reading || reading.value === null || reading.value === undefined) {
+      return vi ? 'Đang chờ' : 'Waiting';
+    }
+    if (reading.value >= 600) return vi ? 'Cảnh báo khói' : 'Alert';
+    if (reading.value >= 350) return vi ? 'Cần chú ý' : 'Elevated';
+    return vi ? 'An toàn' : 'Safe';
+  };
+
+  const formatAirDisplay = (reading?: EnvironmentReading | null) => {
+    if (!reading || reading.value === null || reading.value === undefined) {
+      return vi ? 'Đang chờ' : 'Waiting';
+    }
+    if (reading.value >= 600) return vi ? 'Không khí kém' : 'Poor';
+    if (reading.value >= 380) return vi ? 'Trung bình' : 'Moderate';
+    return vi ? 'Trong lành' : 'Fresh';
+  };
 
   const sensorCards: Array<{
     key: string;
     label: string;
-    unit: string;
-    reading?: EnvironmentReading | null;
+    valueText: string;
+    status?: string;
     icon: React.ReactNode;
     accentBg: string;
   }> = [
     {
       key: 'temp',
-      label: vi ? 'Nhiệt độ' : 'Temperature',
-      unit: '°C',
-      reading: env?.temperatureC,
+      label: vi ? 'Nhiệt độ phòng' : 'Temperature',
+      valueText:
+        env?.temperatureC?.value !== null && env?.temperatureC?.value !== undefined
+          ? `${env.temperatureC.value}°C`
+          : '-- °C',
+      status: env?.temperatureC?.status,
       icon: <Thermometer size={18} color="#D97706" />,
       accentBg: '#FEF3C7',
     },
     {
-      key: 'smoke',
-      label: vi ? 'Khói' : 'Smoke',
-      unit: 'ADC',
-      reading: env?.mq2RawAdc,
-      icon: <Flame size={18} color="#E11D48" />,
-      accentBg: '#FFE4E6',
-    },
-    {
       key: 'humidity',
-      label: vi ? 'Độ ẩm' : 'Humidity',
-      unit: '%',
-      reading: env?.humidityPct,
+      label: vi ? 'Độ ẩm không khí' : 'Humidity',
+      valueText:
+        env?.humidityPct?.value !== null && env?.humidityPct?.value !== undefined
+          ? `${env.humidityPct.value}%`
+          : '-- %',
+      status: env?.humidityPct?.status,
       icon: <Droplets size={18} color="#0284C7" />,
       accentBg: '#E0F2FE',
     },
     {
+      key: 'smoke',
+      label: vi ? 'Khói & Khí cháy' : 'Smoke & Gas',
+      valueText: formatSmokeDisplay(env?.mq2RawAdc),
+      status: env?.mq2RawAdc?.status,
+      icon: <Flame size={18} color="#E11D48" />,
+      accentBg: '#FFE4E6',
+    },
+    {
       key: 'air',
-      label: vi ? 'Không khí' : 'Air quality',
-      unit: 'ADC',
-      reading: env?.mq135RawAdc,
+      label: vi ? 'Chất lượng khí' : 'Air Quality',
+      valueText: formatAirDisplay(env?.mq135RawAdc),
+      status: env?.mq135RawAdc?.status,
       icon: <Wind size={18} color="#0D9488" />,
       accentBg: '#CCFBF1',
     },
   ];
 
   const statusBadge = (status?: string) => {
-    if (status === 'LIVE') return { text: 'LIVE', bg: '#DCFCE7', fg: '#15803D' };
-    if (status === 'STALE') return { text: vi ? 'CŨ' : 'STALE', bg: '#FEF3C7', fg: '#B45309' };
-    return { text: vi ? 'CHỜ' : 'N/A', bg: '#F1F5F9', fg: '#64748B' };
+    if (status === 'LIVE') return { text: vi ? 'Ổn định' : 'Live', bg: colors.successSoft, fg: colors.successDark };
+    if (status === 'STALE') return { text: vi ? 'Chưa mới' : 'Older', bg: colors.warningSoft, fg: colors.warningDark };
+    return { text: vi ? 'Đang chờ' : 'Waiting', bg: colors.surfaceMuted, fg: colors.textMuted };
   };
+
+  const quickActions: Array<{
+    key: string;
+    title: string;
+    sub: string;
+    icon: React.ReactNode;
+    iconBg: string;
+    onPress: () => void;
+  }> = [
+    {
+      key: 'camera',
+      title: vi ? 'Mở Camera' : 'Open Camera',
+      sub: vi ? 'Xem & điều khiển' : 'Watch & steer',
+      icon: <Video size={20} color={colors.white} />,
+      iconBg: colors.primary,
+      onPress: () => onNavigateTab('stream'),
+    },
+    {
+      key: 'assistant',
+      title: vi ? 'Trợ lý Robot' : 'Robot Assistant',
+      sub: vi ? 'Ra lệnh nhanh' : 'Quick commands',
+      icon: <MessageSquareText size={20} color="#0284C7" />,
+      iconBg: '#E0F2FE',
+      onPress: onOpenAssistant,
+    },
+    {
+      key: 'patrol',
+      title: vi ? 'Tuần tra' : 'Patrol',
+      sub: vi ? 'Chọn & chạy' : 'Run routines',
+      icon: <Route size={20} color="#7C3AED" />,
+      iconBg: '#F3E8FF',
+      onPress: () => onNavigateTab('workflow'),
+    },
+    {
+      key: 'logs',
+      title: vi ? 'Nhật ký' : 'Logs',
+      sub: vi ? 'Cảnh báo & sự cố' : 'Incidents & alerts',
+      icon: <ClipboardList size={20} color="#D97706" />,
+      iconBg: '#FEF3C7',
+      onPress: () => onNavigateTab('alerts'),
+    },
+    {
+      key: 'sensors',
+      title: vi ? 'Cảm biến' : 'Sensors',
+      sub: vi ? '4 chỉ số an toàn' : 'Safety levels',
+      icon: <ShieldCheck size={20} color="#059669" />,
+      iconBg: '#DCFCE7',
+      onPress: onOpenSensors,
+    },
+  ];
 
   return (
     <ScrollView
@@ -228,241 +305,219 @@ export const OverviewPanel: React.FC<OverviewPanelProps> = ({
       contentContainerStyle={styles.content}
       showsVerticalScrollIndicator={false}
       refreshControl={
-        <RefreshControl refreshing={refreshing} onRefresh={() => void loadData(true)} tintColor="#2563EB" />
+        <RefreshControl refreshing={refreshing} onRefresh={() => void loadData(true)} tintColor={colors.primary} />
       }
     >
       {(houseLoading || loading) && robots.length === 0 && statuses.length === 0 ? (
         <OverviewSkeleton />
       ) : (
         <>
-      {!houseId ? (
-        <View style={styles.emptyCard}>
-          <Bot size={36} color="#94A3B8" />
-          <Text style={styles.emptyTitle}>{vi ? 'Chưa có ngôi nhà nào' : 'No House Selected'}</Text>
-          <Text style={styles.emptySub}>
-            {vi
-              ? 'Tài khoản hiện chưa tham gia ngôi nhà nào. Vui lòng tạo hoặc chấp nhận lời mời trên Web.'
-              : 'This account is not linked to a house yet.'}
-          </Text>
-        </View>
-      ) : (
-        <>
-          {/* 1. Robot Status Hero Card with Animated Radar Pulse */}
-          <View style={styles.heroCard}>
-            <View style={styles.heroHeader}>
-              <View style={styles.heroLeft}>
-                <View style={styles.radarWrap}>
-                  {isOnline && (
-                    <Animated.View
-                      style={[
-                        styles.radarRing,
-                        { transform: [{ scale: pulseScale }], opacity: pulseOpacity },
-                      ]}
-                    />
-                  )}
-                  <View style={[styles.robotIconBox, isOnline ? styles.robotIconOnline : styles.robotIconOffline]}>
-                    <Bot size={22} color="#FFFFFF" />
-                  </View>
-                </View>
-                <View>
-                  <Text style={styles.heroTitle}>{primaryRobot?.robotName || 'HSMIBot'}</Text>
-                  <Text style={styles.heroSub}>
-                    {isOnline
-                      ? vi
-                        ? 'Đang kết nối trực tuyến'
-                        : 'Connected online'
-                      : vi
-                      ? 'Robot đang ngoại tuyến'
-                      : 'Robot offline'}
-                  </Text>
-                </View>
-              </View>
-
-              <View style={[styles.livePill, isOnline ? styles.livePillOn : styles.livePillOff]}>
-                <View style={[styles.liveDot, { backgroundColor: isOnline ? '#16A34A' : '#94A3B8' }]} />
-                <Text style={[styles.livePillText, { color: isOnline ? '#15803D' : '#64748B' }]}>
-                  {isOnline ? 'ONLINE' : 'OFFLINE'}
-                </Text>
-              </View>
+          {/* Personalized Greeting + House Selector */}
+          <View style={styles.greetingRow}>
+            <View style={{ flex: 1 }}>
+              <Text style={styles.greetingText}>
+                {getGreeting(vi)}, {firstName}
+              </Text>
+              <Text style={styles.greetingSub}>
+                {house
+                  ? house.house.houseName
+                  : vi
+                  ? 'Chưa tham gia ngôi nhà nào'
+                  : 'No home connected yet'}
+              </Text>
             </View>
-
-            {/* Telemetry Row */}
-            <View style={styles.telemetryGrid}>
-              <View style={styles.telemetryBox}>
-                <View style={styles.telemetryLabelRow}>
-                  <BatteryCharging size={13} color="#2563EB" />
-                  <Text style={styles.telemetryLabel}>{vi ? 'Pin' : 'Battery'}</Text>
-                </View>
-                <Text style={styles.telemetryValue}>
-                  {batteryPct !== null ? `${batteryPct}%` : '—'}
-                </Text>
-                <Text style={styles.telemetryHint}>
-                  {primaryStatus?.online && typeof primaryStatus.batteryVoltage === 'number'
-                    ? `${primaryStatus.batteryVoltage.toFixed(1)}V`
-                    : 'N/A'}
-                </Text>
-              </View>
-
-              <View style={styles.telemetryBox}>
-                <View style={styles.telemetryLabelRow}>
-                  <Navigation size={13} color="#2563EB" />
-                  <Text style={styles.telemetryLabel}>{vi ? 'Tọa độ' : 'Pose'}</Text>
-                </View>
-                <Text style={styles.telemetryValue}>
-                  {primaryStatus?.pose
-                    ? `${primaryStatus.pose.x.toFixed(1)}, ${primaryStatus.pose.y.toFixed(1)}`
-                    : '—'}
-                </Text>
-                <Text style={styles.telemetryHint}>
-                  {primaryStatus?.navigation?.armed
-                    ? vi
-                      ? 'Đang di chuyển'
-                      : 'Active'
-                    : vi
-                    ? 'Đang chờ'
-                    : 'Standby'}
-                </Text>
-              </View>
-
-              <View style={styles.telemetryBox}>
-                <View style={styles.telemetryLabelRow}>
-                  <Radio size={13} color="#2563EB" />
-                  <Text style={styles.telemetryLabel}>{vi ? 'Cập nhật' : 'Updated'}</Text>
-                </View>
-                <Text style={styles.telemetryValue}>
-                  {formatTimeOnly(primaryStatus?.lastSeenAt, vi)}
-                </Text>
-                <Text style={styles.telemetryHint}>{isOnline ? (vi ? 'Trực tiếp' : 'Live') : (vi ? 'Đã lưu' : 'Saved')}</Text>
-              </View>
-            </View>
-
-            {/* Quick Action Buttons */}
-            <View style={styles.heroActions}>
-              <TouchableOpacity
-                style={styles.heroPrimaryBtn}
-                activeOpacity={0.85}
-                onPress={() => onNavigateTab('stream')}
+            {houses.length > 1 && onOpenHousePicker && (
+              <Pressable
+                onPress={onOpenHousePicker}
+                style={({ pressed }) => [styles.houseSwitchBtn, pressed && styles.houseSwitchBtnPressed]}
               >
-                <Video size={15} color="#1E3A8A" />
-                <Text style={styles.heroPrimaryText}>{vi ? 'Xem Stream' : 'Live Stream'}</Text>
-              </TouchableOpacity>
-              <TouchableOpacity
-                style={styles.heroSecondaryBtn}
-                activeOpacity={0.85}
+                <Text style={styles.houseSwitchText}>{vi ? 'Đổi nhà' : 'Switch'}</Text>
+                <ChevronDown size={14} color={colors.primaryDark} />
+              </Pressable>
+            )}
+          </View>
+
+          {!houseId ? (
+            <View style={styles.emptyCard}>
+              <View style={styles.emptyIconWrap}>
+                <Bot size={30} color={colors.primary} />
+              </View>
+              <Text style={styles.emptyTitle}>
+                {vi ? 'Bạn chưa kết nối với ngôi nhà nào' : 'No Home Linked Yet'}
+              </Text>
+              <Text style={styles.emptySub}>
+                {vi
+                  ? 'Khi Gia chủ gửi lời mời qua email, bạn có thể chấp nhận để bắt đầu theo dõi ngôi nhà tại đây.'
+                  : 'Once a homeowner invites you, accept the invitation to start monitoring your home.'}
+              </Text>
+              {onOpenInvitations && (
+                <Pressable
+                  onPress={onOpenInvitations}
+                  style={({ pressed }) => [styles.emptyInviteBtn, pressed && styles.emptyInviteBtnPressed]}
+                >
+                  <Text style={styles.emptyInviteText}>
+                    {pendingInvitesCount > 0
+                      ? vi
+                        ? `Xem ${pendingInvitesCount} lời mời đang chờ`
+                        : `View ${pendingInvitesCount} pending invitations`
+                      : vi
+                      ? 'Kiểm tra lời mời vào nhà'
+                      : 'Check home invitations'}
+                  </Text>
+                </Pressable>
+              )}
+            </View>
+          ) : (
+            <>
+              {/* 4 Environment Sensor Cards FIRST */}
+              <View style={styles.sectionHeader}>
+                <Text style={styles.sectionTitle}>
+                  {vi ? 'An toàn không gian sống' : 'Home Environment'}
+                </Text>
+                <Pressable
+                  onPress={onOpenSensors}
+                  style={({ pressed }) => [styles.sectionLinkBtn, pressed && styles.sectionLinkBtnPressed]}
+                >
+                  <Text style={styles.sectionLinkText}>{vi ? 'Xem ngưỡng' : 'Thresholds'}</Text>
+                  <ChevronRight size={14} color={colors.primary} />
+                </Pressable>
+              </View>
+
+              <View style={styles.sensorGrid}>
+                {sensorCards.map((card) => {
+                  const badge = statusBadge(card.status);
+                  return (
+                    <Pressable
+                      key={card.key}
+                      onPress={onOpenSensors}
+                      style={({ pressed }) => [styles.sensorCard, pressed && styles.cardPressed]}
+                    >
+                      <View style={styles.sensorTop}>
+                        <View style={[styles.sensorIconBox, { backgroundColor: card.accentBg }]}>
+                          {card.icon}
+                        </View>
+                        <View style={[styles.sensorBadge, { backgroundColor: badge.bg }]}>
+                          <Text style={[styles.sensorBadgeText, { color: badge.fg }]}>{badge.text}</Text>
+                        </View>
+                      </View>
+                      <Text style={styles.sensorVal} numberOfLines={1}>{card.valueText}</Text>
+                      <Text style={styles.sensorLabel}>{card.label}</Text>
+                    </Pressable>
+                  );
+                })}
+              </View>
+
+              {/* Quick Actions Strip with Mở Camera + Assistant + Patrol + Logs + Sensors */}
+              <View style={styles.sectionHeader}>
+                <Text style={styles.sectionTitle}>
+                  {vi ? 'Thao tác nhanh' : 'Quick Actions'}
+                </Text>
+              </View>
+              <ScrollView
+                horizontal
+                showsHorizontalScrollIndicator={false}
+                contentContainerStyle={styles.quickActionsRow}
+              >
+                {quickActions.map((act) => (
+                  <Pressable
+                    key={act.key}
+                    onPress={act.onPress}
+                    style={({ pressed }) => [
+                      styles.quickCard,
+                      act.key === 'camera' && styles.quickCardHighlight,
+                      pressed && styles.cardPressed,
+                    ]}
+                  >
+                    <View style={[styles.quickIconBox, { backgroundColor: act.iconBg }]}>
+                      {act.icon}
+                    </View>
+                    <Text style={styles.quickTitle} numberOfLines={1}>
+                      {act.title}
+                    </Text>
+                    <Text style={styles.quickSub} numberOfLines={1}>
+                      {act.sub}
+                    </Text>
+                  </Pressable>
+                ))}
+              </ScrollView>
+
+              {/* Recent Activity & Alerts */}
+              <View style={styles.sectionHeader}>
+                <Text style={styles.sectionTitle}>
+                  {vi ? 'Hoạt động & Cảnh báo gần đây' : 'Recent Activity & Alerts'}
+                </Text>
+                {loading && <ActivityIndicator size="small" color={colors.primary} />}
+              </View>
+
+              <Pressable
+                style={({ pressed }) => [styles.summaryCard, pressed && styles.cardPressed]}
                 onPress={() => onNavigateTab('workflow')}
               >
-                <Play size={15} color="#FFFFFF" />
-                <Text style={styles.heroSecondaryText}>{vi ? 'Chạy Workflow' : 'Run Workflow'}</Text>
-              </TouchableOpacity>
-            </View>
-          </View>
-
-          {/* 2. Live Environment Sensors Grid */}
-          <View style={styles.sectionHeader}>
-            <Text style={styles.sectionTitle}>
-              {vi ? 'CẢM BIẾN MÔI TRƯỜNG' : 'ENVIRONMENT SENSORS'}
-            </Text>
-            {loading && <ActivityIndicator size="small" color="#2563EB" />}
-          </View>
-
-          <View style={styles.sensorGrid}>
-            {sensorCards.map((card) => {
-              const badge = statusBadge(card.reading?.status);
-              const valStr =
-                card.reading?.value !== null && card.reading?.value !== undefined
-                  ? `${card.reading.value} ${card.unit}`
-                  : `-- ${card.unit}`;
-              return (
-                <View key={card.key} style={styles.sensorCard}>
-                  <View style={styles.sensorTop}>
-                    <View style={[styles.sensorIconBox, { backgroundColor: card.accentBg }]}>
-                      {card.icon}
-                    </View>
-                    <View style={[styles.sensorBadge, { backgroundColor: badge.bg }]}>
-                      <Text style={[styles.sensorBadgeText, { color: badge.fg }]}>{badge.text}</Text>
-                    </View>
-                  </View>
-                  <Text style={styles.sensorVal}>{valStr}</Text>
-                  <Text style={styles.sensorLabel}>{card.label}</Text>
+                <View style={[styles.summaryIconBox, { backgroundColor: colors.primarySoft }]}>
+                  <Activity size={20} color={colors.primary} />
                 </View>
-              );
-            })}
-          </View>
+                <View style={styles.summaryBody}>
+                  <Text style={styles.summaryTitle}>
+                    {historyAccess !== 'allowed'
+                      ? vi ? 'Lịch sử tuần tra' : 'Patrol history'
+                      : latestMission
+                      ? latestMission.name
+                      : vi ? 'Chưa có chuyến tuần tra nào' : 'No patrol trips yet'}
+                  </Text>
+                  <Text style={styles.summarySub}>
+                    {historyAccess !== 'allowed'
+                      ? featureAccessMessage('missionHistory', historyAccess, vi)
+                      : latestMission
+                      ? `${friendlyMissionStatus(latestMission.status, vi)} · ${formatTimeOnly(
+                          latestMission.createdAt,
+                          vi,
+                        )}`
+                      : vi
+                      ? 'Nhấn để chọn kịch bản tuần tra cho Robot'
+                      : 'Tap to start a home patrol'}
+                  </Text>
+                </View>
+                <ChevronRight size={18} color={colors.textLight} />
+              </Pressable>
 
-          {/* 3. Latest Mission & Alerts Shortcut Cards */}
-          <Text style={styles.sectionTitle}>
-            {vi ? 'HOẠT ĐỘNG & CẢNH BÁO' : 'ACTIVITY & ALERTS'}
-          </Text>
-
-          <TouchableOpacity
-            style={styles.summaryCard}
-            activeOpacity={0.85}
-            onPress={() => onNavigateTab('workflow')}
-          >
-            <View style={[styles.summaryIconBox, { backgroundColor: '#EFF6FF' }]}>
-              <Activity size={20} color="#2563EB" />
-            </View>
-            <View style={styles.summaryBody}>
-              <Text style={styles.summaryTitle}>
-                {historyAccess !== 'allowed'
-                  ? (vi ? 'Lịch sử nhiệm vụ' : 'Mission history')
-                  : latestMission ? latestMission.name : vi ? 'Chưa có nhiệm vụ nào' : 'No missions yet'}
-              </Text>
-              <Text style={styles.summarySub}>
-                {historyAccess !== 'allowed'
-                  ? featureAccessMessage('missionHistory', historyAccess, vi)
-                  : latestMission
-                  ? `${vi ? 'Trạng thái' : 'Status'}: ${latestMission.status} · ${formatTimeOnly(
-                      latestMission.createdAt,
-                      vi
-                    )}`
-                  : vi
-                  ? 'Nhấn để chọn Workflow và khởi chạy Robot'
-                  : 'Tap to choose and run a Workflow'}
-              </Text>
-            </View>
-            <ChevronRight size={18} color="#94A3B8" />
-          </TouchableOpacity>
-
-          <TouchableOpacity
-            style={[styles.summaryCard, historyAccess === 'allowed' && unreadTotal > 0 && styles.summaryCardAlert]}
-            activeOpacity={0.85}
-            onPress={() => onNavigateTab('alerts')}
-          >
-            <View
-              style={[
-                styles.summaryIconBox,
-                { backgroundColor: unreadTotal > 0 ? '#FEE2E2' : '#F1F5F9' },
-              ]}
-            >
-              <ShieldAlert size={20} color={unreadTotal > 0 ? '#DC2626' : '#64748B'} />
-            </View>
-            <View style={styles.summaryBody}>
-              <Text style={styles.summaryTitle}>
-                {historyAccess !== 'allowed'
-                  ? (vi ? 'Nhật ký sự cố' : 'Incident history')
-                  : unreadTotal > 0
-                  ? vi
-                    ? `${unreadTotal} cảnh báo chưa đọc`
-                    : `${unreadTotal} unread alerts`
-                  : vi
-                  ? 'Không có cảnh báo mới'
-                  : 'No unread alerts'}
-              </Text>
-              <Text style={styles.summarySub} numberOfLines={historyAccess === 'allowed' ? 1 : undefined}>
-                {historyAccess !== 'allowed'
-                  ? featureAccessMessage('alertHistory', historyAccess, vi)
-                  : unreadAlerts[0]
-                  ? unreadAlerts[0].title
-                  : vi
-                  ? 'Hệ thống an ninh & cháy nổ đang bình thường'
-                  : 'Security & fire monitoring is normal'}
-              </Text>
-            </View>
-            <ChevronRight size={18} color="#94A3B8" />
-          </TouchableOpacity>
-        </>
-      )}
+              <Pressable
+                style={({ pressed }) => [
+                  styles.summaryCard,
+                  historyAccess === 'allowed' && unreadTotal > 0 && styles.summaryCardAlert,
+                  pressed && styles.cardPressed,
+                ]}
+                onPress={() => onNavigateTab('alerts')}
+              >
+                <View
+                  style={[
+                    styles.summaryIconBox,
+                    { backgroundColor: unreadTotal > 0 ? colors.dangerSoft : colors.surfaceMuted },
+                  ]}
+                >
+                  <ShieldAlert size={20} color={unreadTotal > 0 ? colors.danger : colors.textMuted} />
+                </View>
+                <View style={styles.summaryBody}>
+                  <Text style={styles.summaryTitle}>
+                    {historyAccess !== 'allowed'
+                      ? vi ? 'Nhật ký cảnh báo' : 'Alert logs'
+                      : unreadTotal > 0
+                      ? vi ? `${unreadTotal} cảnh báo chưa xem` : `${unreadTotal} unread alerts`
+                      : vi ? 'Ngôi nhà đang an toàn' : 'Everything looks safe'}
+                  </Text>
+                  <Text style={styles.summarySub} numberOfLines={historyAccess === 'allowed' ? 1 : undefined}>
+                    {historyAccess !== 'allowed'
+                      ? featureAccessMessage('alertHistory', historyAccess, vi)
+                      : unreadAlerts[0]
+                      ? unreadAlerts[0].title
+                      : vi
+                      ? 'Chưa ghi nhận cảnh báo khói cháy hay người lạ'
+                      : 'No smoke, fire, or stranger alerts'}
+                  </Text>
+                </View>
+                <ChevronRight size={18} color={colors.textLight} />
+              </Pressable>
+            </>
+          )}
         </>
       )}
     </ScrollView>
@@ -470,152 +525,142 @@ export const OverviewPanel: React.FC<OverviewPanelProps> = ({
 };
 
 const styles = StyleSheet.create({
-  container: { flex: 1, backgroundColor: '#F8FAFC' },
-  content: { padding: 16, paddingBottom: 28, gap: 12 },
-  houseRow: { gap: 8, paddingBottom: 4 },
-  houseChip: {
-    paddingHorizontal: 14,
-    paddingVertical: 8,
-    borderRadius: 999,
-    backgroundColor: '#FFFFFF',
-    borderWidth: 1,
-    borderColor: '#E2E8F0',
-  },
-  houseChipActive: { backgroundColor: '#EFF6FF', borderColor: '#3B82F6' },
-  houseChipText: { fontSize: 12, fontWeight: '700', color: '#475569' },
-  houseChipTextActive: { color: '#1D4ED8' },
-  emptyCard: {
-    backgroundColor: '#FFFFFF',
-    borderRadius: 24,
-    padding: 32,
-    alignItems: 'center',
-    borderWidth: 1,
-    borderColor: '#E2E8F0',
-    marginTop: 12,
-  },
-  emptyTitle: { fontSize: 15, fontWeight: '900', color: '#0F172A', marginTop: 12 },
-  emptySub: { fontSize: 12, color: '#64748B', textAlign: 'center', marginTop: 6, lineHeight: 18 },
-  heroCard: {
-    backgroundColor: '#FFFFFF',
-    borderRadius: 24,
-    padding: 18,
-    borderWidth: 1,
-    borderColor: '#DBEAFE',
-    shadowColor: '#2563EB',
-    shadowOffset: { width: 0, height: 6 },
-    shadowOpacity: 0.08,
-    shadowRadius: 16,
-    elevation: 4,
-    gap: 16,
-  },
-  heroHeader: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between' },
-  heroLeft: { flexDirection: 'row', alignItems: 'center', gap: 12 },
-  radarWrap: { width: 46, height: 46, alignItems: 'center', justifyContent: 'center' },
-  radarRing: {
-    position: 'absolute',
-    width: 44,
-    height: 44,
-    borderRadius: 22,
-    backgroundColor: '#60A5FA',
-  },
-  robotIconBox: {
-    width: 44,
-    height: 44,
-    borderRadius: 16,
-    alignItems: 'center',
-    justifyContent: 'center',
-  },
-  robotIconOnline: { backgroundColor: '#2563EB' },
-  robotIconOffline: { backgroundColor: '#94A3B8' },
-  heroTitle: { fontSize: 17, fontWeight: '900', color: '#0F172A' },
-  heroSub: { fontSize: 11, color: '#64748B', fontWeight: '600', marginTop: 2 },
-  livePill: {
+  container: { flex: 1, backgroundColor: colors.bg },
+  content: { padding: 16, paddingBottom: 28, gap: 14 },
+  greetingRow: {
     flexDirection: 'row',
     alignItems: 'center',
-    gap: 6,
-    paddingHorizontal: 10,
-    paddingVertical: 5,
-    borderRadius: 999,
-  },
-  livePillOn: { backgroundColor: '#DCFCE7' },
-  livePillOff: { backgroundColor: '#F1F5F9' },
-  liveDot: { width: 7, height: 7, borderRadius: 4 },
-  livePillText: { fontSize: 10, fontWeight: '900', letterSpacing: 0.6 },
-  telemetryGrid: { flexDirection: 'row', gap: 8 },
-  telemetryBox: {
-    flex: 1,
-    backgroundColor: '#F8FAFC',
-    borderRadius: 16,
-    padding: 10,
-    borderWidth: 1,
-    borderColor: '#E2E8F0',
-  },
-  telemetryLabelRow: { flexDirection: 'row', alignItems: 'center', gap: 5 },
-  telemetryLabel: { fontSize: 10, fontWeight: '700', color: '#64748B' },
-  telemetryValue: { fontSize: 15, fontWeight: '900', color: '#0F172A', marginTop: 6 },
-  telemetryHint: { fontSize: 10, color: '#64748B', fontWeight: '600', marginTop: 2 },
-  heroActions: { flexDirection: 'row', gap: 10 },
-  heroPrimaryBtn: {
-    flex: 1,
-    backgroundColor: '#EFF6FF',
-    borderWidth: 1,
-    borderColor: '#BFDBFE',
-    borderRadius: 14,
-    paddingVertical: 11,
-    flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'center',
-    gap: 6,
-  },
-  heroPrimaryText: { fontSize: 13, fontWeight: '900', color: '#1D4ED8' },
-  heroSecondaryBtn: {
-    flex: 1,
-    backgroundColor: '#2563EB',
-    borderRadius: 14,
-    paddingVertical: 11,
-    flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'center',
-    gap: 6,
-  },
-  heroSecondaryText: { fontSize: 13, fontWeight: '900', color: '#FFFFFF' },
-  sectionHeader: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', marginTop: 4 },
-  sectionTitle: {
-    fontSize: 11,
-    fontWeight: '900',
-    color: '#64748B',
-    letterSpacing: 0.8,
-    marginTop: 4,
+    justifyContent: 'space-between',
+    gap: 12,
     paddingHorizontal: 2,
   },
+  greetingText: { fontSize: 20, fontWeight: '800', color: colors.text, letterSpacing: -0.3 },
+  greetingSub: { fontSize: 13, fontWeight: '600', color: colors.textMuted, marginTop: 2 },
+  houseSwitchBtn: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 4,
+    paddingHorizontal: 12,
+    paddingVertical: 7,
+    borderRadius: radius.pill,
+    backgroundColor: colors.primarySoft,
+    borderWidth: 1,
+    borderColor: colors.primaryBorder,
+  },
+  houseSwitchBtnPressed: {
+    backgroundColor: '#CBD5E1',
+    borderColor: '#94A3B8',
+  },
+  houseSwitchText: { fontSize: 12, fontWeight: '700', color: colors.primaryDark },
+  emptyCard: {
+    backgroundColor: colors.surface,
+    borderRadius: radius.xl,
+    padding: 28,
+    alignItems: 'center',
+    borderWidth: 1,
+    borderColor: colors.border,
+    marginTop: 6,
+    ...cardShadow,
+  },
+  emptyIconWrap: {
+    width: 60,
+    height: 60,
+    borderRadius: 20,
+    backgroundColor: colors.primarySoft,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  emptyTitle: { fontSize: 16, fontWeight: '800', color: colors.text, marginTop: 14, textAlign: 'center' },
+  emptySub: { fontSize: 13, color: colors.textMuted, textAlign: 'center', marginTop: 6, lineHeight: 19 },
+  emptyInviteBtn: {
+    marginTop: 16,
+    backgroundColor: colors.primary,
+    paddingHorizontal: 18,
+    paddingVertical: 11,
+    borderRadius: radius.md,
+  },
+  emptyInviteBtnPressed: {
+    backgroundColor: colors.primaryDark,
+  },
+  emptyInviteText: { fontSize: 13, fontWeight: '700', color: colors.white },
+  sectionHeader: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', marginTop: 2 },
+  sectionTitle: {
+    fontSize: 14,
+    fontWeight: '800',
+    color: colors.text,
+    paddingHorizontal: 2,
+  },
+  sectionLinkBtn: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 2,
+    paddingHorizontal: 8,
+    paddingVertical: 4,
+    borderRadius: 8,
+  },
+  sectionLinkBtnPressed: {
+    backgroundColor: '#E2E8F0',
+  },
+  sectionLinkText: { fontSize: 12.5, fontWeight: '700', color: colors.primary },
+  quickActionsRow: { gap: 10, paddingVertical: 2 },
+  quickCard: {
+    width: 120,
+    backgroundColor: colors.surface,
+    borderRadius: radius.lg,
+    padding: 12,
+    borderWidth: 1,
+    borderColor: colors.border,
+    gap: 6,
+    ...cardShadow,
+  },
+  quickCardHighlight: {
+    borderColor: colors.primaryBorder,
+    backgroundColor: '#F8FBFF',
+  },
+  cardPressed: {
+    backgroundColor: '#E2E8F0',
+    borderColor: '#CBD5E1',
+  },
+  quickIconBox: {
+    width: 38,
+    height: 38,
+    borderRadius: 12,
+    alignItems: 'center',
+    justifyContent: 'center',
+    marginBottom: 2,
+  },
+  quickTitle: { fontSize: 13, fontWeight: '800', color: colors.text },
+  quickSub: { fontSize: 11, fontWeight: '500', color: colors.textMuted },
   sensorGrid: { flexDirection: 'row', flexWrap: 'wrap', gap: 10 },
   sensorCard: {
     width: '48%',
-    backgroundColor: '#FFFFFF',
-    borderRadius: 18,
-    padding: 13,
+    backgroundColor: colors.surface,
+    borderRadius: radius.lg,
+    padding: 14,
     borderWidth: 1,
-    borderColor: '#E2E8F0',
+    borderColor: colors.border,
+    ...cardShadow,
   },
   sensorTop: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', marginBottom: 10 },
   sensorIconBox: { width: 34, height: 34, borderRadius: 11, alignItems: 'center', justifyContent: 'center' },
-  sensorBadge: { paddingHorizontal: 8, paddingVertical: 3, borderRadius: 999 },
-  sensorBadgeText: { fontSize: 9, fontWeight: '900' },
-  sensorVal: { fontSize: 16, fontWeight: '900', color: '#0F172A' },
-  sensorLabel: { fontSize: 11, fontWeight: '700', color: '#64748B', marginTop: 2 },
+  sensorBadge: { paddingHorizontal: 8, paddingVertical: 3, borderRadius: radius.pill },
+  sensorBadgeText: { fontSize: 10, fontWeight: '700' },
+  sensorVal: { fontSize: 16, fontWeight: '800', color: colors.text },
+  sensorLabel: { fontSize: 11.5, fontWeight: '600', color: colors.textMuted, marginTop: 2 },
   summaryCard: {
     flexDirection: 'row',
     alignItems: 'center',
     gap: 12,
-    backgroundColor: '#FFFFFF',
-    borderRadius: 18,
+    backgroundColor: colors.surface,
+    borderRadius: radius.lg,
     padding: 14,
     borderWidth: 1,
-    borderColor: '#E2E8F0',
+    borderColor: colors.border,
+    ...cardShadow,
   },
-  summaryCardAlert: { borderColor: '#FCA5A5', backgroundColor: '#FEF2F2' },
+  summaryCardAlert: { borderColor: colors.dangerBorder, backgroundColor: '#FFF9F9' },
   summaryIconBox: { width: 42, height: 42, borderRadius: 14, alignItems: 'center', justifyContent: 'center' },
   summaryBody: { flex: 1 },
-  summaryTitle: { fontSize: 13, fontWeight: '900', color: '#0F172A' },
-  summarySub: { fontSize: 11, color: '#64748B', fontWeight: '600', marginTop: 2 },
+  summaryTitle: { fontSize: 13.5, fontWeight: '800', color: colors.text },
+  summarySub: { fontSize: 12, color: colors.textMuted, fontWeight: '500', marginTop: 2 },
 });

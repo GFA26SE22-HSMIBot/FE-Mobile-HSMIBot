@@ -6,6 +6,7 @@ import {
   Image,
   Modal,
   Platform,
+  Pressable,
   RefreshControl,
   ScrollView,
   StyleSheet,
@@ -15,9 +16,9 @@ import {
   View,
 } from 'react-native';
 import {
+  ChevronRight,
   Maximize2,
   Minimize2,
-  Navigation,
   Play,
   ShieldAlert,
   Square,
@@ -36,6 +37,9 @@ import { toast } from '../common/ToastHost';
 import { MjpegCanvasPlayer } from './MjpegCanvasPlayer';
 import { isHousePolicyDenied, type AccessState } from '../../services/houseAccess';
 import { HouseAccessNotice } from '../common/HouseAccessNotice';
+import { CompactTeleopPad } from '../control/CompactTeleopPad';
+import { ZoomableImageModal } from '../common/ZoomableImageModal';
+import { cardShadow, colors, radius } from '../../theme/tokens';
 
 interface StreamPanelProps {
   house: HouseDetail | null;
@@ -58,7 +62,13 @@ function findSequence(buf: Uint8Array, seq: number[], start = 0): number {
 }
 
 export const StreamPanel: React.FC<StreamPanelProps> = ({
-  house, lang, onOpenStrangerAlert, liveAccess, historyAccess, mediaAccess, onRetryAccess,
+  house,
+  lang,
+  onOpenStrangerAlert,
+  liveAccess,
+  historyAccess,
+  mediaAccess,
+  onRetryAccess,
 }) => {
   const vi = lang === 'vi';
   const { t } = useAppTranslation('camera');
@@ -74,11 +84,11 @@ export const StreamPanel: React.FC<StreamPanelProps> = ({
   const [nativeStreamConfig, setNativeStreamConfig] = useState<{ url: string; token: string } | null>(null);
   const [webFrameUri, setWebFrameUri] = useState<string | null>(null);
   const [streamError, setStreamError] = useState<string>('');
-  const [fps, setFps] = useState<number>(0);
   const [zoom, setZoom] = useState<number>(1);
   const [fullscreen, setFullscreen] = useState<boolean>(false);
   const [faceEvents, setFaceEvents] = useState<LiveRecognitionEvent[] | 'unavailable' | null>(null);
   const [evidenceUris, setEvidenceUris] = useState<Record<number, string>>({});
+  const [previewPhoto, setPreviewPhoto] = useState<{ uri: string; title: string } | null>(null);
   const [initialLoading, setInitialLoading] = useState<boolean>(true);
   const [refreshing, setRefreshing] = useState<boolean>(false);
   const [foreground, setForeground] = useState<boolean>(AppState.currentState !== 'background');
@@ -97,7 +107,7 @@ export const StreamPanel: React.FC<StreamPanelProps> = ({
       Animated.sequence([
         Animated.timing(livePulse, { toValue: 0.3, duration: 750, useNativeDriver: true }),
         Animated.timing(livePulse, { toValue: 1, duration: 750, useNativeDriver: true }),
-      ])
+      ]),
     );
     loop.start();
     return () => loop.stop();
@@ -120,7 +130,6 @@ export const StreamPanel: React.FC<StreamPanelProps> = ({
     setNativeStreamConfig(null);
     setWebFrameUri(null);
     connectedToastRef.current = false;
-    setFps(0);
   }, []);
 
   useEffect(() => {
@@ -150,45 +159,50 @@ export const StreamPanel: React.FC<StreamPanelProps> = ({
       const loadedEvidence = loadedEvidenceRef.current;
       if (pull) setRefreshing(true);
       await Promise.allSettled([
-        canViewLive && Promise.allSettled([
-          runtimeApi.robots(houseId, signal),
-          runtimeApi.robotStatuses(houseId, signal),
-        ]).then(([robotsRes, statusesRes]) => {
-          if (signal.aborted) return;
-          const robots = robotsRes.status === 'fulfilled' ? robotsRes.value : [];
-          const statuses = statusesRes.status === 'fulfilled' ? statusesRes.value : [];
-          const primaryStatus = statuses.find((status) => status.online) ?? statuses[0] ?? null;
-          setRobotStatus(primaryStatus);
-          setRobotId(primaryStatus?.robotId ?? robots[0]?.robotId ?? null);
-          setInitialLoading(false);
-        }),
-        canReadHistory && robotApi.listLiveRecognitionEvents(houseId, 5, signal).then((events) => {
-          if (signal.aborted) return;
-          setFaceEvents(events);
-          if (!canViewEvidence) return;
-          for (const event of events) {
-            if (!event.hasEvidence || loadedEvidence.has(event.eventId)) continue;
-            loadedEvidence.add(event.eventId);
-            void robotApi
-              .fetchLiveRecognitionEvidenceDataUri(houseId, event.eventId, signal)
-              .then((uri) => {
-                if (uri && !signal.aborted) {
-                  setEvidenceUris((prev) => ({ ...prev, [event.eventId]: uri }));
-                } else if (!uri) {
-                  loadedEvidence.delete(event.eventId);
-                }
-              })
-              .catch(() => loadedEvidence.delete(event.eventId));
-          }
-        }).catch((err) => {
-          if (signal.aborted) return;
-          if (isHousePolicyDenied(err)) {
-            setFaceEvents(null);
-            onRetryAccess();
-            return;
-          }
-          setFaceEvents((previous) => previous ?? 'unavailable');
-        }),
+        canViewLive &&
+          Promise.allSettled([
+            runtimeApi.robots(houseId, signal),
+            runtimeApi.robotStatuses(houseId, signal),
+          ]).then(([robotsRes, statusesRes]) => {
+            if (signal.aborted) return;
+            const robots = robotsRes.status === 'fulfilled' ? robotsRes.value : [];
+            const statuses = statusesRes.status === 'fulfilled' ? statusesRes.value : [];
+            const primaryStatus = statuses.find((status) => status.online) ?? statuses[0] ?? null;
+            setRobotStatus(primaryStatus);
+            setRobotId(primaryStatus?.robotId ?? robots[0]?.robotId ?? null);
+            setInitialLoading(false);
+          }),
+        canReadHistory &&
+          robotApi
+            .listLiveRecognitionEvents(houseId, 5, signal)
+            .then((events) => {
+              if (signal.aborted) return;
+              setFaceEvents(events.slice(0, 5));
+              if (!canViewEvidence) return;
+              for (const event of events.slice(0, 5)) {
+                if (!event.hasEvidence || loadedEvidence.has(event.eventId)) continue;
+                loadedEvidence.add(event.eventId);
+                void robotApi
+                  .fetchLiveRecognitionEvidenceDataUri(houseId, event.eventId, signal)
+                  .then((uri) => {
+                    if (uri && !signal.aborted) {
+                      setEvidenceUris((prev) => ({ ...prev, [event.eventId]: uri }));
+                    } else if (!uri) {
+                      loadedEvidence.delete(event.eventId);
+                    }
+                  })
+                  .catch(() => loadedEvidence.delete(event.eventId));
+              }
+            })
+            .catch((err) => {
+              if (signal.aborted) return;
+              if (isHousePolicyDenied(err)) {
+                setFaceEvents(null);
+                onRetryAccess();
+                return;
+              }
+              setFaceEvents((previous) => previous ?? 'unavailable');
+            }),
       ]);
       if (!signal.aborted) setRefreshing(false);
     },
@@ -213,7 +227,7 @@ export const StreamPanel: React.FC<StreamPanelProps> = ({
   const startStream = async () => {
     if (!canViewLive) return;
     if (!robotId) {
-      setStreamError(vi ? 'Chưa có Robot được gán cho nhà này.' : 'No Robot assigned to this house.');
+      setStreamError(vi ? 'Ngôi nhà chưa được kết nối Robot.' : 'No Robot assigned to this house.');
       return;
     }
     stopStream();
@@ -235,7 +249,7 @@ export const StreamPanel: React.FC<StreamPanelProps> = ({
       if (!isReady) {
         throw new Error(
           camStatus.message ||
-            (vi ? 'Camera Robot đang tắt hoặc chưa sẵn sàng.' : 'Robot camera is currently offline.')
+            (vi ? 'Camera trên Robot hiện chưa sẵn sàng.' : 'Robot camera is currently offline.'),
         );
       }
 
@@ -249,18 +263,16 @@ export const StreamPanel: React.FC<StreamPanelProps> = ({
 
       const res = await robotApi.openCameraStream(robotId, controller.signal);
       if (!res.ok || !res.body) {
-        throw new Error(vi ? `Không mở được luồng camera (HTTP ${res.status})` : `Stream failed (HTTP ${res.status})`);
+        throw new Error(vi ? 'Chưa mở được camera lúc này.' : `Stream failed (HTTP ${res.status})`);
       }
 
       const reader = res.body.getReader();
       toast.success(
-        vi ? 'Đã kết nối camera trực tiếp.' : 'Live camera stream connected.',
-        vi ? 'Stream' : 'Stream'
+        vi ? 'Đã bật camera trực tiếp.' : 'Live camera connected.',
+        vi ? 'Camera' : 'Camera',
       );
 
       let buffer = new Uint8Array(0);
-      let frameCount = 0;
-      let windowStart = Date.now();
 
       while (!controller.signal.aborted) {
         const { done, value } = await reader.read();
@@ -294,42 +306,30 @@ export const StreamPanel: React.FC<StreamPanelProps> = ({
           objectUrlRef.current = nextUrl;
           setWebFrameUri(nextUrl);
           setConnecting(false);
-
-          frameCount += 1;
-          const now = Date.now();
-          if (now - windowStart >= 1000) {
-            setFps(Math.round((frameCount * 1000) / (now - windowStart)));
-            frameCount = 0;
-            windowStart = now;
-          }
         }
       }
     } catch (err: any) {
       if (!controller.signal.aborted) {
         const denied = isHousePolicyDenied(err);
-        const msg = denied ? t('permissions.live.denied') :
-          err?.message || (vi ? 'Mất kết nối luồng camera.' : 'Camera stream disconnected.');
+        const msg = denied
+          ? t('permissions.live.denied')
+          : err?.message || (vi ? 'Mất kết nối camera trực tiếp.' : 'Camera stream disconnected.');
         setStreamError(msg);
         setStreaming(false);
         setConnecting(false);
-        toast.error(msg, vi ? 'Lỗi Stream' : 'Stream Error');
+        toast.error(msg, vi ? 'Camera' : 'Camera');
         if (denied) onRetryAccess();
       }
     }
   };
-
-  const yawDeg =
-    robotStatus?.pose && typeof robotStatus.pose.yaw === 'number'
-      ? Math.round((((robotStatus.pose.yaw * 180) / Math.PI) % 360 + 360) % 360)
-      : null;
 
   const handleNativeLive = useCallback(() => {
     setConnecting(false);
     if (!connectedToastRef.current) {
       connectedToastRef.current = true;
       toast.success(
-        vi ? 'Đã kết nối camera trực tiếp.' : 'Live camera stream connected.',
-        vi ? 'Stream' : 'Stream'
+        vi ? 'Đã kết nối camera trực tiếp.' : 'Live camera connected.',
+        vi ? 'Camera' : 'Camera',
       );
     }
   }, [vi]);
@@ -342,10 +342,10 @@ export const StreamPanel: React.FC<StreamPanelProps> = ({
       setStreaming(false);
       setConnecting(false);
       setNativeStreamConfig(null);
-      toast.error(displayMsg, vi ? 'Lỗi Stream' : 'Stream Error');
+      toast.error(displayMsg, vi ? 'Camera' : 'Camera');
       if (denied) onRetryAccess();
     },
-    [onRetryAccess, t, vi]
+    [onRetryAccess, t, vi],
   );
 
   const renderVideoSurface = (isFs: boolean) => {
@@ -359,7 +359,7 @@ export const StreamPanel: React.FC<StreamPanelProps> = ({
             accessToken={nativeStreamConfig.token}
             zoom={zoom}
             onLive={handleNativeLive}
-            onFps={setFps}
+            onFps={() => {}}
             onError={handleNativeError}
           />
         ) : null}
@@ -375,25 +375,21 @@ export const StreamPanel: React.FC<StreamPanelProps> = ({
         {showStandby ? (
           <View style={[styles.standbyOverlay, { zIndex: 5 }]}>
             <View style={styles.standbyIconBox}>
-              <Video size={28} color="#60A5FA" />
+              {connecting ? (
+                <ActivityIndicator color="#60A5FA" />
+              ) : (
+                <Video size={26} color="#60A5FA" />
+              )}
             </View>
             <Text style={styles.standbyTitle}>
               {connecting
-                ? vi
-                  ? 'Đang kết nối luồng MJPEG...'
-                  : 'Connecting MJPEG stream...'
-                : vi
-                ? 'Camera trực tiếp đang chờ'
-                : 'Live Camera Standby'}
+                ? vi ? 'Đang mở camera...' : 'Connecting camera...'
+                : vi ? 'Camera đang chờ' : 'Camera on standby'}
             </Text>
             <Text style={styles.standbySub}>
               {robotStatus?.online
-                ? vi
-                  ? 'Nhấn "Bật Stream" để xem trực tiếp từ Robot'
-                  : 'Tap "Start Stream" to watch live robot feed'
-                : vi
-                ? 'Robot hiện đang ngoại tuyến'
-                : 'Robot is currently offline'}
+                ? vi ? 'Nhấn "Mở camera" để quan sát ngôi nhà trực tiếp' : 'Tap "Open Camera" to watch live'
+                : vi ? 'Robot hiện đang ngoại tuyến' : 'Robot is currently offline'}
             </Text>
           </View>
         ) : null}
@@ -416,8 +412,10 @@ export const StreamPanel: React.FC<StreamPanelProps> = ({
           />
           <Text style={styles.hudText}>
             {streaming && !connecting
-              ? `LIVE • ${fps > 0 ? `${fps} FPS` : 'MJPEG'}`
-              : 'STANDBY'}
+              ? vi ? 'Trực tiếp' : 'Live'
+              : connecting
+              ? vi ? 'Đang kết nối' : 'Connecting'
+              : vi ? 'Đang chờ' : 'Standby'}
           </Text>
         </View>
 
@@ -432,11 +430,12 @@ export const StreamPanel: React.FC<StreamPanelProps> = ({
 
       <View style={styles.hudBottom}>
         <View style={styles.poseRow}>
-          <Navigation size={12} color="#60A5FA" />
           <Text style={styles.poseText}>
-            X: {robotStatus?.pose ? robotStatus.pose.x.toFixed(2) : '—'} m · Y:{' '}
-            {robotStatus?.pose ? robotStatus.pose.y.toFixed(2) : '—'} m ·{' '}
-            {yawDeg !== null ? `${yawDeg}°` : '—°'}
+            {robotStatus?.online
+              ? robotStatus.navigation?.armed
+                ? vi ? 'Robot đang di chuyển' : 'Robot moving'
+                : vi ? 'Robot đang sẵn sàng' : 'Robot ready'
+              : vi ? 'Robot ngoại tuyến' : 'Robot offline'}
           </Text>
         </View>
 
@@ -459,234 +458,256 @@ export const StreamPanel: React.FC<StreamPanelProps> = ({
 
   return (
     <>
-    <ScrollView
-      style={styles.container}
-      contentContainerStyle={styles.content}
-      showsVerticalScrollIndicator={false}
-      refreshControl={(canViewLive || canReadHistory) ? (
-        <RefreshControl refreshing={refreshing} onRefresh={() => void loadMetadata(true)} tintColor="#2563EB" />
-      ) : undefined}
-    >
-      {accessPendingOrError ? (
-        <HouseAccessNotice state={liveAccess} vi={vi} onRetry={onRetryAccess} />
-      ) : (
-        <>
-          {liveAccess !== 'allowed' ? (
-            <HouseAccessNotice
-              state={liveAccess}
-              vi={vi}
-              message={t(`permissions.live.${liveAccess}`)}
-              onRetry={onRetryAccess}
-            />
-          ) : initialLoading && !robotStatus ? (
-            <StreamSkeleton />
-          ) : (
-            <>
-              <View style={styles.viewport}>
-                {renderVideoSurface(false)}
-                {renderViewportHud(false)}
-              </View>
-
-              <View style={styles.controlRow}>
-                {!streaming ? (
-                  <TouchableOpacity
-                    style={[styles.primaryBtn, !robotId && styles.btnDisabled]}
-                    disabled={!robotId}
-                    activeOpacity={0.85}
-                    onPress={() => void startStream()}
-                  >
-                    <Play size={16} color="#FFFFFF" />
-                    <Text style={styles.primaryBtnText}>{vi ? 'Kích hoạt Stream Camera' : 'Start Camera Stream'}</Text>
-                  </TouchableOpacity>
-                ) : (
-                  <TouchableOpacity
-                    style={styles.stopBtn}
-                    activeOpacity={0.85}
-                    onPress={() => {
-                      stopStream();
-                      toast.info(vi ? 'Đã dừng phát camera trực tiếp.' : 'Live camera stream stopped.', 'Stream');
-                    }}
-                  >
-                    <Square size={15} color="#FFFFFF" />
-                    <Text style={styles.primaryBtnText}>{vi ? 'Dừng Stream' : 'Stop Stream'}</Text>
-                  </TouchableOpacity>
-                )}
-              </View>
-
-              {!!streamError && (
-                <View style={styles.errorBox}>
-                  <Text style={styles.errorText}>{streamError}</Text>
+      <ScrollView
+        style={styles.container}
+        contentContainerStyle={styles.content}
+        showsVerticalScrollIndicator={false}
+        refreshControl={
+          canViewLive || canReadHistory ? (
+            <RefreshControl refreshing={refreshing} onRefresh={() => void loadMetadata(true)} tintColor={colors.primary} />
+          ) : undefined
+        }
+      >
+        {accessPendingOrError ? (
+          <HouseAccessNotice state={liveAccess} vi={vi} onRetry={onRetryAccess} />
+        ) : (
+          <>
+            {liveAccess !== 'allowed' ? (
+              <HouseAccessNotice
+                state={liveAccess}
+                vi={vi}
+                message={t(`permissions.live.${liveAccess}`)}
+                onRetry={onRetryAccess}
+              />
+            ) : initialLoading && !robotStatus ? (
+              <StreamSkeleton />
+            ) : (
+              <>
+                <View style={styles.viewport}>
+                  {renderVideoSurface(false)}
+                  {renderViewportHud(false)}
                 </View>
-              )}
-            </>
-          )}
 
-          <View style={styles.sectionHeader}>
-            <Text style={styles.sectionTitle}>
-              {vi ? 'NHẬN DIỆN KHUÔN MẶT (MỚI NHẤT)' : 'LIVE FACE RECOGNITION'}
-            </Text>
-          </View>
-
-          {historyAccess !== 'allowed' ? (
-            <HouseAccessNotice
-              state={historyAccess}
-              vi={vi}
-              message={t(`permissions.history.${historyAccess}`)}
-              onRetry={onRetryAccess}
-            />
-          ) : faceEvents === null ? (
-        <View style={styles.emptyCard}>
-          <ActivityIndicator color="#2563EB" />
-          <Text style={styles.emptyText}>{t('recognitionLoading')}</Text>
-        </View>
-      ) : faceEvents === 'unavailable' ? (
-        <View style={styles.emptyCard}>
-          <Text style={styles.emptyText}>{t('recognitionUnavailable')}</Text>
-        </View>
-      ) : faceEvents.length === 0 ? (
-        <View style={styles.emptyCard}>
-          <UserCheck size={24} color="#94A3B8" />
-          <Text style={styles.emptyText}>
-            {vi ? 'Chưa có sự kiện nhận diện khuôn mặt nào.' : 'No live face recognition events yet.'}
-          </Text>
-        </View>
-      ) : (
-        faceEvents.map((ev) => {
-          const isUnknown = ev.status === 'UNKNOWN';
-          const isKnown = ev.status === 'KNOWN' || ev.status === 'VISITOR';
-          const pillBg = isUnknown ? '#FEE2E2' : isKnown ? '#DCFCE7' : '#FEF3C7';
-          const pillFg = isUnknown ? '#B91C1C' : isKnown ? '#15803D' : '#B45309';
-          const statusLabel =
-            ev.status === 'UNKNOWN'
-              ? vi
-                ? 'Người lạ'
-                : 'Stranger'
-              : ev.status === 'KNOWN'
-              ? vi
-                ? 'Người nhà'
-                : 'Family'
-              : ev.status === 'VISITOR'
-              ? vi
-                ? 'Khách'
-                : 'Visitor'
-              : vi
-              ? 'Chưa rõ'
-              : 'Unverified';
-          return (
-            <TouchableOpacity
-              key={ev.eventId}
-              activeOpacity={isUnknown ? 0.78 : 1}
-              disabled={!isUnknown}
-              onPress={() => {
-                if (isUnknown) onOpenStrangerAlert?.(ev);
-              }}
-              style={styles.eventCard}
-            >
-              <View style={styles.eventRow}>
-                <View style={[styles.eventIcon, { backgroundColor: pillBg }]}>
-                  {isUnknown ? <ShieldAlert size={16} color={pillFg} /> : <UserCheck size={16} color={pillFg} />}
+                <View style={styles.controlRow}>
+                  {!streaming ? (
+                    <Pressable
+                      style={({ pressed }) => [
+                        styles.primaryBtn,
+                        pressed && !(!robotId || connecting) && styles.primaryBtnPressed,
+                        (!robotId || connecting) && styles.btnDisabled,
+                      ]}
+                      disabled={!robotId || connecting}
+                      onPress={() => void startStream()}
+                    >
+                      {connecting ? (
+                        <ActivityIndicator size="small" color={colors.white} />
+                      ) : (
+                        <Play size={16} color={colors.white} />
+                      )}
+                      <Text style={styles.primaryBtnText}>
+                        {connecting ? (vi ? 'Đang kết nối...' : 'Connecting...') : vi ? 'Mở camera' : 'Open Camera'}
+                      </Text>
+                    </Pressable>
+                  ) : (
+                    <Pressable
+                      style={({ pressed }) => [styles.stopBtn, pressed && styles.stopBtnPressed]}
+                      onPress={() => {
+                        stopStream();
+                        toast.info(vi ? 'Đã tắt camera trực tiếp.' : 'Live camera closed.', vi ? 'Camera' : 'Camera');
+                      }}
+                    >
+                      <Square size={15} color={colors.white} />
+                      <Text style={styles.primaryBtnText}>{vi ? 'Tắt camera' : 'Close Camera'}</Text>
+                    </Pressable>
+                  )}
                 </View>
-                <View style={{ flex: 1 }}>
-                  <View style={styles.eventTop}>
-                    <Text style={styles.eventName}>
-                      {ev.displayName || (isUnknown ? (vi ? 'Người lạ' : 'Unknown') : statusLabel)}
-                    </Text>
-                    <View style={[styles.statusPill, { backgroundColor: pillBg }]}>
-                      <Text style={[styles.statusPillText, { color: pillFg }]}>{statusLabel}</Text>
-                    </View>
+
+                {!!streamError && (
+                  <View style={styles.errorBox}>
+                    <Text style={styles.errorText}>{streamError}</Text>
                   </View>
-                  <Text style={styles.eventMeta}>
-                    {formatDateTime(ev.capturedAt, vi)}
-                  </Text>
-                </View>
-              </View>
-              {canViewEvidence && evidenceUris[ev.eventId] ? (
-                <Image
-                  source={{ uri: evidenceUris[ev.eventId] }}
-                  style={styles.eventEvidenceImg}
-                  resizeMode="cover"
-                />
-              ) : null}
-            </TouchableOpacity>
-          );
-        })
-      )}
-        </>
-      )}
-    </ScrollView>
+                )}
 
-    <Modal
-      visible={canViewLive && fullscreen}
-      transparent={false}
-      statusBarTranslucent
-      supportedOrientations={['portrait', 'landscape']}
-      animationType="fade"
-      onRequestClose={() => setFullscreen(false)}
-    >
-      <View style={styles.fullscreenBackdrop}>
-        <View
-          style={
-            isPortrait
-              ? {
-                  width: winH,
-                  height: winW,
-                  transform: [{ rotate: '90deg' }],
-                  backgroundColor: '#020617',
-                  justifyContent: 'center',
-                  alignItems: 'center',
-                }
-              : {
-                  width: winW,
-                  height: winH,
-                  backgroundColor: '#020617',
-                  justifyContent: 'center',
-                  alignItems: 'center',
-                }
-          }
-        >
-          {renderVideoSurface(true)}
-          {renderViewportHud(true)}
+                {/* Compact Teleop right below Camera */}
+                <CompactTeleopPad
+                  houseId={houseId}
+                  robotId={robotId}
+                  robotOnline={Boolean(robotStatus?.online)}
+                  robotBusy={Boolean(robotStatus?.navigation?.armed)}
+                  lang={lang}
+                />
+              </>
+            )}
+
+            <View style={styles.sectionHeader}>
+              <Text style={styles.sectionTitle}>
+                {vi ? 'Sự kiện gần đây' : 'Recent Events'}
+              </Text>
+            </View>
+
+            {historyAccess !== 'allowed' ? (
+              <HouseAccessNotice
+                state={historyAccess}
+                vi={vi}
+                message={t(`permissions.history.${historyAccess}`)}
+                onRetry={onRetryAccess}
+              />
+            ) : faceEvents === null ? (
+              <View style={styles.emptyCard}>
+                <ActivityIndicator color={colors.primary} />
+                <Text style={styles.emptyText}>{t('recognitionLoading')}</Text>
+              </View>
+            ) : faceEvents === 'unavailable' ? (
+              <View style={styles.emptyCard}>
+                <Text style={styles.emptyText}>{t('recognitionUnavailable')}</Text>
+              </View>
+            ) : faceEvents.length === 0 ? (
+              <View style={styles.emptyCard}>
+                <UserCheck size={24} color={colors.textLight} />
+                <Text style={styles.emptyText}>
+                  {vi ? 'Chưa ghi nhận sự kiện nhận diện nào gần đây.' : 'No recent recognition events yet.'}
+                </Text>
+              </View>
+            ) : (
+              faceEvents.map((ev) => {
+                const isUnknown = ev.status === 'UNKNOWN';
+                const isKnown = ev.status === 'KNOWN' || ev.status === 'VISITOR';
+                const pillBg = isUnknown ? colors.dangerSoft : isKnown ? colors.successSoft : colors.warningSoft;
+                const pillFg = isUnknown ? colors.dangerDark : isKnown ? colors.successDark : colors.warningDark;
+                const statusLabel =
+                  ev.status === 'UNKNOWN'
+                    ? vi ? 'Người lạ' : 'Stranger'
+                    : ev.status === 'KNOWN'
+                    ? vi ? 'Người nhà' : 'Family'
+                    : ev.status === 'VISITOR'
+                    ? vi ? 'Khách quen' : 'Visitor'
+                    : vi ? 'Chưa rõ' : 'Unverified';
+                const photoUri = canViewEvidence ? evidenceUris[ev.eventId] : undefined;
+                const displayTitle = ev.displayName || (isUnknown ? (vi ? 'Người lạ' : 'Unknown') : statusLabel);
+
+                return (
+                  <View key={ev.eventId} style={styles.eventCard}>
+                    <Pressable
+                      onPress={() => onOpenStrangerAlert?.(ev)}
+                      style={({ pressed }) => [
+                        styles.eventRow,
+                        pressed && styles.eventRowPressed,
+                      ]}
+                      accessibilityRole="button"
+                      accessibilityLabel={displayTitle}
+                    >
+                      <View style={[styles.eventIcon, { backgroundColor: pillBg }]}>
+                        {isUnknown ? <ShieldAlert size={16} color={pillFg} /> : <UserCheck size={16} color={pillFg} />}
+                      </View>
+                      <View style={{ flex: 1 }}>
+                        <View style={styles.eventTop}>
+                          <Text style={styles.eventName}>
+                            {displayTitle}
+                          </Text>
+                          <View style={[styles.statusPill, { backgroundColor: pillBg }]}>
+                            <Text style={[styles.statusPillText, { color: pillFg }]}>{statusLabel}</Text>
+                          </View>
+                        </View>
+                        <Text style={styles.eventMeta}>
+                          {formatDateTime(ev.capturedAt, vi)}
+                        </Text>
+                      </View>
+                      <ChevronRight size={16} color={colors.textLight} />
+                    </Pressable>
+                    {photoUri ? (
+                      <Pressable
+                        onPress={() => setPreviewPhoto({ uri: photoUri, title: displayTitle })}
+                        style={({ pressed }) => [pressed && styles.photoThumbPressed]}
+                      >
+                        <Image
+                          source={{ uri: photoUri }}
+                          style={styles.eventEvidenceImg}
+                          resizeMode="cover"
+                        />
+                      </Pressable>
+                    ) : null}
+                  </View>
+                );
+              })
+            )}
+          </>
+        )}
+      </ScrollView>
+
+      {/* Fullscreen video */}
+      <Modal
+        visible={canViewLive && fullscreen}
+        transparent={false}
+        statusBarTranslucent
+        supportedOrientations={['portrait', 'landscape']}
+        animationType="fade"
+        onRequestClose={() => setFullscreen(false)}
+      >
+        <View style={styles.fullscreenBackdrop}>
+          <View
+            style={
+              isPortrait
+                ? {
+                    width: winH,
+                    height: winW,
+                    transform: [{ rotate: '90deg' }],
+                    backgroundColor: '#020617',
+                    justifyContent: 'center',
+                    alignItems: 'center',
+                  }
+                : {
+                    width: winW,
+                    height: winH,
+                    backgroundColor: '#020617',
+                    justifyContent: 'center',
+                    alignItems: 'center',
+                  }
+            }
+          >
+            {renderVideoSurface(true)}
+            {renderViewportHud(true)}
+          </View>
         </View>
-      </View>
-    </Modal>
+      </Modal>
+
+      {/* 2-Finger Pinch-to-Zoom Photo Lightbox Modal */}
+      <ZoomableImageModal
+        visible={Boolean(previewPhoto)}
+        uri={previewPhoto?.uri ?? null}
+        title={previewPhoto?.title}
+        lang={lang}
+        onClose={() => setPreviewPhoto(null)}
+      />
     </>
   );
 };
 
 const styles = StyleSheet.create({
-  container: { flex: 1, backgroundColor: '#F8FAFC' },
+  container: { flex: 1, backgroundColor: colors.bg },
   content: { padding: 16, paddingBottom: 28, gap: 12 },
   viewport: {
     aspectRatio: 16 / 9,
-    borderRadius: 22,
+    borderRadius: radius.lg,
     backgroundColor: '#020617',
     overflow: 'hidden',
-    borderWidth: 1.5,
+    borderWidth: 1,
     borderColor: '#1E293B',
     justifyContent: 'center',
     alignItems: 'center',
+    ...cardShadow,
   },
   streamImage: { width: '100%', height: '100%' },
-  streamImageLayer: {
-    position: 'absolute',
-    top: 0,
-    left: 0,
-    right: 0,
-    bottom: 0,
-    width: '100%',
-    height: '100%',
-  },
-  standbyOverlay: { alignItems: 'center', paddingHorizontal: 20, paddingBottom: 24, gap: 6 },
+  standbyOverlay: { alignItems: 'center', paddingHorizontal: 20, paddingBottom: 18, gap: 6 },
   standbyIconBox: {
-    width: 54,
-    height: 54,
+    width: 52,
+    height: 52,
     borderRadius: 18,
     backgroundColor: 'rgba(37, 99, 235, 0.16)',
     alignItems: 'center',
     justifyContent: 'center',
   },
-  standbyTitle: { color: '#F8FAFC', fontSize: 14, fontWeight: '900', textAlign: 'center' },
-  standbySub: { color: '#94A3B8', fontSize: 11, fontWeight: '600', textAlign: 'center' },
+  standbyTitle: { color: '#F8FAFC', fontSize: 14, fontWeight: '800', textAlign: 'center' },
+  standbySub: { color: '#94A3B8', fontSize: 11.5, fontWeight: '500', textAlign: 'center' },
   hudTop: {
     position: 'absolute',
     top: 10,
@@ -704,10 +725,10 @@ const styles = StyleSheet.create({
     backgroundColor: 'rgba(15, 23, 42, 0.8)',
     paddingHorizontal: 10,
     paddingVertical: 5,
-    borderRadius: 999,
+    borderRadius: radius.pill,
   },
   hudDot: { width: 7, height: 7, borderRadius: 4 },
-  hudText: { color: '#FFFFFF', fontSize: 10, fontWeight: '800' },
+  hudText: { color: '#FFFFFF', fontSize: 11, fontWeight: '700' },
   zoomBtn: {
     flexDirection: 'row',
     alignItems: 'center',
@@ -715,7 +736,7 @@ const styles = StyleSheet.create({
     backgroundColor: 'rgba(15, 23, 42, 0.8)',
     paddingHorizontal: 10,
     paddingVertical: 5,
-    borderRadius: 999,
+    borderRadius: radius.pill,
   },
   hudBottom: {
     position: 'absolute',
@@ -744,100 +765,119 @@ const styles = StyleSheet.create({
   poseRow: {
     flexDirection: 'row',
     alignItems: 'center',
-    gap: 6,
     backgroundColor: 'rgba(15, 23, 42, 0.78)',
     paddingHorizontal: 10,
     paddingVertical: 5,
     borderRadius: 10,
   },
-  poseText: { color: '#E2E8F0', fontSize: 10, fontWeight: '700' },
+  poseText: { color: '#E2E8F0', fontSize: 11, fontWeight: '600' },
   controlRow: { flexDirection: 'row', gap: 10 },
   primaryBtn: {
     flex: 1,
-    backgroundColor: '#2563EB',
-    borderRadius: 14,
+    backgroundColor: colors.primary,
+    borderRadius: radius.md,
     paddingVertical: 12,
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'center',
     gap: 8,
+  },
+  primaryBtnPressed: {
+    backgroundColor: colors.primaryDark,
   },
   stopBtn: {
     flex: 1,
-    backgroundColor: '#DC2626',
-    borderRadius: 14,
+    backgroundColor: colors.danger,
+    borderRadius: radius.md,
     paddingVertical: 12,
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'center',
     gap: 8,
   },
-  btnDisabled: { opacity: 0.45 },
-  primaryBtnText: { color: '#FFFFFF', fontSize: 13, fontWeight: '900' },
-  refreshBtn: {
-    width: 46,
-    borderRadius: 14,
-    backgroundColor: '#FFFFFF',
-    borderWidth: 1,
-    borderColor: '#E2E8F0',
-    alignItems: 'center',
-    justifyContent: 'center',
+  stopBtnPressed: {
+    backgroundColor: '#B91C1C',
   },
+  btnDisabled: { opacity: 0.55 },
+  primaryBtnText: { color: '#FFFFFF', fontSize: 13.5, fontWeight: '800' },
   errorBox: {
-    backgroundColor: '#FEF2F2',
+    backgroundColor: colors.dangerSoft,
     borderWidth: 1,
-    borderColor: '#FECACA',
-    borderRadius: 12,
+    borderColor: colors.dangerBorder,
+    borderRadius: radius.sm,
     padding: 10,
   },
-  errorText: { color: '#B91C1C', fontSize: 12, fontWeight: '700' },
+  errorText: { color: colors.dangerDark, fontSize: 12, fontWeight: '600' },
   sectionHeader: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', marginTop: 4 },
-  sectionTitle: { fontSize: 11, fontWeight: '900', color: '#64748B', letterSpacing: 0.8 },
-  faceFilterPill: {
-    paddingHorizontal: 10,
-    paddingVertical: 4,
-    borderRadius: 999,
-    backgroundColor: '#FFFFFF',
-    borderWidth: 1,
-    borderColor: '#E2E8F0',
-  },
-  faceFilterPillActive: { backgroundColor: '#2563EB', borderColor: '#2563EB' },
-  faceFilterText: { fontSize: 11, fontWeight: '700', color: '#475569' },
-  faceFilterTextActive: { color: '#FFFFFF' },
+  sectionTitle: { fontSize: 14, fontWeight: '800', color: colors.text },
   emptyCard: {
-    backgroundColor: '#FFFFFF',
-    borderRadius: 16,
+    backgroundColor: colors.surface,
+    borderRadius: radius.md,
     padding: 20,
     alignItems: 'center',
     borderWidth: 1,
-    borderColor: '#E2E8F0',
+    borderColor: colors.border,
     gap: 6,
+    ...cardShadow,
   },
-  emptyText: { color: '#64748B', fontSize: 12, fontWeight: '600' },
+  emptyText: { color: colors.textMuted, fontSize: 12.5, fontWeight: '600' },
   eventCard: {
     flexDirection: 'column',
     gap: 10,
-    backgroundColor: '#FFFFFF',
-    borderRadius: 16,
+    backgroundColor: colors.surface,
+    borderRadius: radius.md,
     padding: 12,
     borderWidth: 1,
-    borderColor: '#E2E8F0',
+    borderColor: colors.border,
+    ...cardShadow,
   },
   eventRow: {
     flexDirection: 'row',
     alignItems: 'center',
     gap: 12,
+    padding: 6,
+    margin: -6,
+    borderRadius: 12,
+  },
+  eventRowPressed: {
+    backgroundColor: '#E2E8F0',
+  },
+  photoThumbPressed: {
+    opacity: 0.78,
   },
   eventEvidenceImg: {
     width: '100%',
-    height: 180,
+    height: 170,
     borderRadius: 12,
     backgroundColor: '#0F172A',
   },
   eventIcon: { width: 36, height: 36, borderRadius: 12, alignItems: 'center', justifyContent: 'center' },
   eventTop: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: 8 },
-  eventName: { fontSize: 13, fontWeight: '800', color: '#0F172A', flex: 1 },
-  statusPill: { paddingHorizontal: 8, paddingVertical: 2, borderRadius: 999 },
-  statusPillText: { fontSize: 10, fontWeight: '900' },
-  eventMeta: { fontSize: 11, color: '#64748B', marginTop: 2 },
+  eventName: { fontSize: 13.5, fontWeight: '800', color: colors.text, flex: 1 },
+  statusPill: { paddingHorizontal: 8, paddingVertical: 3, borderRadius: radius.pill },
+  statusPillText: { fontSize: 10.5, fontWeight: '700' },
+  eventMeta: { fontSize: 11.5, color: colors.textMuted, marginTop: 2 },
+  photoOverlay: {
+    flex: 1,
+    backgroundColor: 'rgba(2, 6, 23, 0.94)',
+    justifyContent: 'center',
+    alignItems: 'center',
+    padding: 16,
+  },
+  photoCloseBtn: {
+    position: 'absolute',
+    top: 44,
+    right: 20,
+    width: 40,
+    height: 40,
+    borderRadius: 20,
+    backgroundColor: 'rgba(255,255,255,0.16)',
+    alignItems: 'center',
+    justifyContent: 'center',
+    zIndex: 10,
+  },
+  photoFullImg: {
+    width: '100%',
+    height: '78%',
+  },
 });

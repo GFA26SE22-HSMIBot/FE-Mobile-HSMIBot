@@ -1,6 +1,18 @@
 import { authApi } from './authApi';
+import { getApiBaseUrl } from './apiConfig';
 import { authStorage } from './authStorage';
 import { BackendAccount } from '../types';
+
+export function resolveMobileAvatarUrl(avatarUrl?: string | null): string | null {
+  if (!avatarUrl) return null;
+  const trimmed = avatarUrl.trim();
+  if (!trimmed) return null;
+  if (trimmed.startsWith('/api/')) {
+    const base = getApiBaseUrl().replace(/\/+$/, '');
+    return `${base}${trimmed}`;
+  }
+  return trimmed;
+}
 
 export interface UpdateProfileRequest {
   fullName?: string;
@@ -68,7 +80,85 @@ export const accountApi = {
     if (current) {
       current.name = updated.fullName;
       current.phone = updated.phone || '';
-      if (updated.avatarUrl) current.avatar = updated.avatarUrl;
+      const resolved = resolveMobileAvatarUrl(updated.avatarUrl);
+      if (resolved) current.avatar = resolved;
+      await authStorage.setUser(current);
+    }
+
+    return updated;
+  },
+
+  /**
+   * Tải ảnh đại diện trực tiếp từ điện thoại lên Backend
+   * Method: POST /api/accounts/me/avatar
+   */
+  async uploadAvatar(asset: { uri: string; name?: string; type?: string }): Promise<BackendAccount> {
+    const formData = new FormData();
+    const filename = asset.name || 'avatar.jpg';
+    const mimeType = asset.type || (/\.png$/i.test(filename) ? 'image/png' : 'image/jpeg');
+    formData.append('file', {
+      uri: asset.uri,
+      name: filename,
+      type: mimeType,
+    } as unknown as Blob);
+
+    const res = await authApi.authFetch('/api/accounts/me/avatar', {
+      method: 'POST',
+      body: formData,
+    });
+
+    const resJson = await res.json().catch(() => null);
+    if (!res.ok) {
+      let errorMsg = resJson?.message;
+      if (res.status === 413 || resJson?.code === 'FILE_TOO_LARGE') {
+        errorMsg = 'Ảnh quá lớn. Vui lòng chọn ảnh tối đa 5 MB.';
+      } else if (res.status === 415 || resJson?.code === 'UNSUPPORTED_IMAGE_TYPE') {
+        errorMsg = 'Chỉ hỗ trợ ảnh JPG hoặc PNG.';
+      }
+      throw new Error(errorMsg || 'Không thể tải ảnh đại diện lên.');
+    }
+
+    const updated = resJson.data as BackendAccount;
+    await authStorage.setBackendAccount(updated);
+
+    const current = await authStorage.getUser();
+    if (current) {
+      const resolved = resolveMobileAvatarUrl(updated.avatarUrl);
+      if (resolved) current.avatar = resolved;
+      await authStorage.setUser(current);
+    }
+
+    return updated;
+  },
+
+  /**
+   * Tải ảnh đại diện dạng Data URL / Base64 từ bộ chọn ảnh điện thoại
+   * Method: POST /api/accounts/me/avatar (application/json)
+   */
+  async uploadAvatarBase64(dataUrl: string): Promise<BackendAccount> {
+    const res = await authApi.authFetch('/api/accounts/me/avatar', {
+      method: 'POST',
+      body: JSON.stringify({ dataUrl }),
+    });
+
+    const resJson = await res.json().catch(() => null);
+    if (!res.ok) {
+      let errorMsg = resJson?.message;
+      if (res.status === 413 || resJson?.code === 'FILE_TOO_LARGE') {
+        errorMsg = 'Ảnh quá lớn. Vui lòng chọn ảnh tối đa 5 MB.';
+      } else if (res.status === 415 || resJson?.code === 'UNSUPPORTED_IMAGE_TYPE') {
+        errorMsg = 'Chỉ hỗ trợ ảnh JPG hoặc PNG.';
+      }
+      throw new Error(errorMsg || 'Không thể tải ảnh đại diện lên.');
+    }
+
+    const updated = resJson.data as BackendAccount;
+    await authStorage.setBackendAccount(updated);
+
+    const current = await authStorage.getUser();
+    if (current) {
+      const resolved = resolveMobileAvatarUrl(updated.avatarUrl);
+      if (resolved) current.avatar = resolved;
       await authStorage.setUser(current);
     }
 
