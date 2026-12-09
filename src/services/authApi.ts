@@ -26,6 +26,16 @@ export interface AuthSessionResult {
 const DEFAULT_AVATAR =
   'https://images.unsplash.com/photo-1535713875002-d1d0cf377fde?w=150&auto=format&fit=crop&q=80';
 
+const resolveAvatar = (avatarUrl?: string | null): string => {
+  if (!avatarUrl) return DEFAULT_AVATAR;
+  const trimmed = avatarUrl.trim();
+  if (!trimmed) return DEFAULT_AVATAR;
+  if (trimmed.startsWith('/api/')) {
+    return `${getApiBaseUrl().replace(/\/+$/, '')}${trimmed}`;
+  }
+  return trimmed;
+};
+
 /**
  * Chuẩn hóa account trả về từ Backend thành model mà các màn hình mobile dùng.
  * Một số BE version có thể trả thêm role/member fields ngoài account contract;
@@ -43,7 +53,7 @@ export function accountToMobileUser(account: BackendAccount): MobileUserProfile 
     name: account.fullName || account.email,
     email: account.email,
     role,
-    avatar: account.avatarUrl || DEFAULT_AVATAR,
+    avatar: resolveAvatar(account.avatarUrl),
     phone: account.phone || '',
     robotId: String(raw.robotId ?? 'HSMI-BOT-9042-X'),
     robotName: String(raw.robotName ?? 'HSMIBot Alpha Sentry'),

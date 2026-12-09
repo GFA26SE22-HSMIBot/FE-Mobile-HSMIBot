@@ -12,6 +12,7 @@ import {
   View, 
   ScrollView, 
   TouchableOpacity, 
+  Pressable,
   Image, 
   Keyboard,
   StatusBar, 
@@ -33,6 +34,10 @@ import {
   MapPin, 
   ShieldAlert, 
   Settings, 
+  Activity,
+  Camera,
+  ClipboardList,
+  Route,
   BatteryMedium, 
   Flame, 
   AlertTriangle,
@@ -95,6 +100,10 @@ import { AlertsPanel } from './src/components/alerts/AlertsPanel';
 import { OverviewPanel } from './src/components/overview/OverviewPanel';
 import { StreamPanel } from './src/components/stream/StreamPanel';
 import { MissionWorkspace } from './src/components/missions/MissionWorkspace';
+import { RobotAssistantScreen } from './src/components/assistant/RobotAssistantScreen';
+import { SensorSafetyScreen } from './src/components/settings/SensorSafetyScreen';
+import { AvatarPickerModal } from './src/components/profile/AvatarPickerModal';
+import { colors } from './src/theme/tokens';
 import { ToastProvider, toast } from './src/components/common/ToastHost';
 import { runtimeApi } from './src/services/runtimeApi';
 import { alertApi, AlertItem } from './src/services/alertApi';
@@ -192,6 +201,7 @@ function MobileApp() {
   const [unreadAlertsCount, setUnreadAlertsCount] = useState<number>(0);
   const [robotConnected, setRobotConnected] = useState<boolean>(false);
   const [inDetailScreen, setInDetailScreen] = useState<boolean>(false);
+  const [subScreen, setSubScreen] = useState<'none' | 'assistant' | 'sensors'>('none');
   const [markAllAlertSignal, setMarkAllAlertSignal] = useState<number>(0);
   const [focusAlert, setFocusAlert] = useState<AlertItem | null>(null);
   const [incomingBannerAlert, setIncomingBannerAlert] = useState<AlertItem | null>(null);
@@ -205,6 +215,7 @@ function MobileApp() {
   const tabSlide = useRef(new Animated.Value(0)).current;
 
   const selectTab = (nextTab: MobileTab) => {
+    setSubScreen('none');
     if (nextTab === activeTab) return;
     setInDetailScreen(false);
     tabFade.setValue(0.35);
@@ -234,6 +245,7 @@ function MobileApp() {
   const [myHouses, setMyHouses] = useState<HouseDetail[]>([]);
   const [selectedHouse, setSelectedHouse] = useState<HouseDetail | null>(null);
   const [showHousePicker, setShowHousePicker] = useState(false);
+  const [leaveHouseTarget, setLeaveHouseTarget] = useState<HouseDetail | null>(null);
   const displayedHouseId = selectedHouse?.house.houseId ?? null;
   const updateUnreadCount = useCallback((count: number) => {
     if (selectedHouseIdRef.current === displayedHouseId) setUnreadAlertsCount(count);
@@ -250,8 +262,12 @@ function MobileApp() {
   const [showMembersModal, setShowMembersModal] = useState(false);
   const [renameMemberTarget, setRenameMemberTarget] = useState<MemberView | null>(null);
   const [renameMemberName, setRenameMemberName] = useState('');
+  const [isRenamingMember, setIsRenamingMember] = useState(false);
   const [showInviteMemberModal, setShowInviteMemberModal] = useState(false);
   const [inviteMemberEmail, setInviteMemberEmail] = useState('');
+  const [isInvitingMember, setIsInvitingMember] = useState(false);
+  const [removingMemberId, setRemovingMemberId] = useState<number | null>(null);
+  const [leavingHouse, setLeavingHouse] = useState(false);
   const [showInvitationsModal, setShowInvitationsModal] = useState(false);
   const [receivedInvitations, setReceivedInvitations] = useState<HouseInvitationView[]>([]);
   const [sentInvitations, setSentInvitations] = useState<HouseInvitationView[]>([]);
@@ -269,6 +285,7 @@ function MobileApp() {
   });
 
   // Modals in Settings
+  const [showAvatarModal, setShowAvatarModal] = useState<boolean>(false);
   const [showEditProfileModal, setShowEditProfileModal] = useState<boolean>(false);
   const [editFullName, setEditFullName] = useState<string>('');
   const [editPhone, setEditPhone] = useState<string>('');
@@ -350,6 +367,7 @@ function MobileApp() {
       setIncomingBannerAlert(null);
       setUnreadAlertsCount(0);
       setRobotConnected(false);
+      setSubScreen('none');
     }
     setSelectedHouse(house);
   };
@@ -1012,7 +1030,8 @@ function MobileApp() {
   };
 
   const handleRenameMember = async () => {
-    if (!selectedHouse || !renameMemberTarget || !renameMemberName.trim()) return;
+    if (!selectedHouse || !renameMemberTarget || !renameMemberName.trim() || isRenamingMember) return;
+    setIsRenamingMember(true);
     try {
       await houseApi.renameHouseMember(selectedHouse.house.houseId, renameMemberTarget.houseMemberId, renameMemberName);
       setRenameMemberTarget(null);
@@ -1024,11 +1043,13 @@ function MobileApp() {
         error?.message || (isVI ? 'Đổi tên thành viên thất bại.' : 'Failed to rename member.'),
         t('common.toast.error')
       );
+    } finally {
+      setIsRenamingMember(false);
     }
   };
 
   const handleRemoveMember = (member: MemberView) => {
-    if (!selectedHouse) return;
+    if (!selectedHouse || removingMemberId !== null) return;
     Alert.alert(
       isVI ? 'Xóa thành viên' : 'Remove Member',
       isVI ? `Bạn có chắc muốn xóa ${member.displayName} khỏi nhà?` : `Remove ${member.displayName} from this house?`,
@@ -1038,6 +1059,7 @@ function MobileApp() {
           text: t('common.buttons.delete'),
           style: 'destructive',
           onPress: async () => {
+            setRemovingMemberId(member.houseMemberId);
             try {
               await houseApi.removeHouseMember(selectedHouse.house.houseId, member.houseMemberId);
               await loadHouseContext();
@@ -1047,6 +1069,8 @@ function MobileApp() {
                 error?.message || (isVI ? 'Xóa thành viên thất bại.' : 'Failed to remove member.'),
                 t('common.toast.error')
               );
+            } finally {
+              setRemovingMemberId(null);
             }
           },
         },
@@ -1055,34 +1079,33 @@ function MobileApp() {
   };
 
   const handleLeaveHouse = () => {
-    if (!selectedHouse) return;
-    Alert.alert(
-      isVI ? 'Rời nhà' : 'Leave House',
-      isVI ? 'Bạn có chắc muốn rời khỏi nhà này?' : 'Are you sure you want to leave this house?',
-      [
-        { text: t('common.buttons.cancel'), style: 'cancel' },
-        {
-          text: isVI ? 'Rời nhà' : 'Leave',
-          style: 'destructive',
-          onPress: async () => {
-            try {
-              await houseApi.leaveHouse(selectedHouse.house.houseId);
-              await loadHouseContext();
-              toast.info(t('common.toast.leftHouse'), t('common.toast.info'));
-            } catch (error: any) {
-              toast.error(
-                error?.message || (isVI ? 'Thao tác thất bại.' : 'Failed to leave house.'),
-                t('common.toast.error')
-              );
-            }
-          },
-        },
-      ]
-    );
+    if (!selectedHouse || leavingHouse) return;
+    setShowMembersModal(false);
+    setLeaveHouseTarget(selectedHouse);
+  };
+
+  const confirmLeaveHouse = async () => {
+    if (!leaveHouseTarget || leavingHouse) return;
+    const targetHouseId = leaveHouseTarget.house.houseId;
+    setLeavingHouse(true);
+    try {
+      await houseApi.leaveHouse(targetHouseId);
+      setLeaveHouseTarget(null);
+      await loadHouseContext();
+      toast.info(t('common.toast.leftHouse'), t('common.toast.info'));
+    } catch (error: any) {
+      toast.error(
+        error?.message || (isVI ? 'Thao tác thất bại.' : 'Failed to leave house.'),
+        t('common.toast.error')
+      );
+    } finally {
+      setLeavingHouse(false);
+    }
   };
 
   const handleInviteMember = async () => {
-    if (!selectedHouse || !inviteMemberEmail.trim()) return;
+    if (!selectedHouse || !inviteMemberEmail.trim() || isInvitingMember) return;
+    setIsInvitingMember(true);
     try {
       await houseApi.inviteMember(selectedHouse.house.houseId, { email: inviteMemberEmail });
       setInviteMemberEmail('');
@@ -1094,6 +1117,8 @@ function MobileApp() {
         error?.message || (isVI ? 'Gửi lời mời thất bại.' : 'Failed to send invitation.'),
         t('common.toast.error')
       );
+    } finally {
+      setIsInvitingMember(false);
     }
   };
 
@@ -1264,12 +1289,18 @@ function MobileApp() {
         return (
           <OverviewPanel
             key={displayedHouseId}
+            userName={userName}
             house={selectedHouse}
             houses={myHouses}
             houseLoading={isHouseLoading}
             historyAccess={historyAccess}
             onSelectHouse={(house) => void loadHouseContext({ preferredHouse: house })}
+            onOpenHousePicker={() => setShowHousePicker(true)}
             onNavigateTab={(target) => selectTab(target)}
+            onOpenAssistant={() => setSubScreen('assistant')}
+            onOpenSensors={() => setSubScreen('sensors')}
+            onOpenInvitations={openInvitations}
+            pendingInvitesCount={receivedInvitations.length}
             onUnreadCountChange={updateUnreadCount}
             lang={isVI ? 'vi' : 'en'}
           />
@@ -1294,16 +1325,16 @@ function MobileApp() {
               try {
                 const res = await alertApi.listAlerts({
                   houseId: hid,
-                  type: 'UNKNOWN_PERSON',
+                  ...(ev.status === 'UNKNOWN' ? { type: 'UNKNOWN_PERSON' } : {}),
                   page: 0,
-                  size: 20,
+                  size: 30,
                   sort: 'createdAt,desc',
                 });
                 const list = res.content;
                 const targetDate = parseBackendDate(ev.capturedAt);
                 const targetMs = targetDate ? targetDate.getTime() : NaN;
-                let chosen = list[0] ?? null;
-                if (chosen && !Number.isNaN(targetMs)) {
+                let chosen: AlertItem | null = ev.status === 'UNKNOWN' ? list[0] ?? null : null;
+                if (list.length > 0 && !Number.isNaN(targetMs)) {
                   let bestDiff = Infinity;
                   for (const a of list) {
                     const aDate = parseBackendDate(a.createdAt);
@@ -1314,12 +1345,27 @@ function MobileApp() {
                       chosen = a;
                     }
                   }
+                  // For non-stranger recognition events, require close timestamp match (<= 5 min)
+                  if (ev.status !== 'UNKNOWN' && bestDiff > 5 * 60 * 1000) {
+                    chosen = null;
+                  }
                 }
-                if (chosen && selectedHouseIdRef.current === hid) setFocusAlert(chosen);
+                if (chosen && selectedHouseIdRef.current === hid) {
+                  setFocusAlert(chosen);
+                } else if (selectedHouseIdRef.current === hid && ev.status !== 'UNKNOWN') {
+                  toast.info(
+                    isVI
+                      ? 'Sự kiện nhận diện này không phát sinh cảnh báo sự cố.'
+                      : 'This recognition event did not generate an incident alert.',
+                    isVI ? 'Nhật ký' : 'Logs',
+                  );
+                }
               } catch {
                 // Still navigate to alerts tab if lookup fails
               }
-              if (selectedHouseIdRef.current === hid) selectTab('alerts');
+              if (selectedHouseIdRef.current === hid) {
+                selectTab('alerts');
+              }
             }}
           />
         );
@@ -1332,7 +1378,8 @@ function MobileApp() {
             houses={myHouses}
             onSelectHouse={(house) => void loadHouseContext({ preferredHouse: house })}
             lang={isVI ? 'vi' : 'en'}
-            initialTab="workflows"
+            mode="combined"
+            initialTab="missions"
             historyAccess={historyAccess}
             mediaAccess={mediaAccess}
             onRetryAccess={retryAccess}
@@ -1365,16 +1412,25 @@ function MobileApp() {
           />
         );
 
-      case 'settings':
+      case 'settings': {
         return (
           <ScrollView contentContainerStyle={styles.scrollContainer} showsVerticalScrollIndicator={false}>
-            {/* 1. User Profile Header & Role Mode Card */}
+            {/* 1. User Profile Header Card (Tappable avatar badge to upload photo) */}
             <View style={styles.profileCard}>
               <View style={styles.profileHeader}>
-                <Image 
-                  source={{ uri: userAvatar }}
-                  style={styles.profileAvatar} 
-                />
+                <Pressable
+                  onPress={() => setShowAvatarModal(true)}
+                  style={({ pressed }) => [styles.avatarTapWrap, pressed && { opacity: 0.78 }]}
+                  accessibilityLabel={isVI ? 'Đổi ảnh đại diện' : 'Change avatar'}
+                >
+                  <Image
+                    source={{ uri: userAvatar }}
+                    style={styles.profileAvatar}
+                  />
+                  <View style={styles.avatarCameraBadge}>
+                    <Camera size={12} color="#FFFFFF" />
+                  </View>
+                </Pressable>
                 <View style={styles.profileInfo}>
                   <View style={styles.nameRow}>
                     <Text style={styles.profileName}>
@@ -1394,11 +1450,11 @@ function MobileApp() {
                       {!selectedHouse
                         ? isHouseLoading
                           ? isVI
-                            ? 'Đang tải vai trò...'
-                            : 'Loading role...'
+                            ? 'Đang tải...'
+                            : 'Loading...'
                           : isVI
                           ? 'Chưa tham gia nhà'
-                          : 'No house joined'
+                          : 'No home joined'
                         : role === 'admin'
                         ? t('common.roles.adminShort')
                         : t('common.roles.memberShort')}
@@ -1408,31 +1464,74 @@ function MobileApp() {
               </View>
             </View>
 
-            {/* 2. Admin & System Management Section */}
+            {/* 2. Home & Family Management Section */}
             <View style={styles.sectionHeaderRow}>
               <Text style={styles.settingsSectionTitle}>{t('settings.adminSectionTitle')}</Text>
-              <View style={[styles.permissionTag, role === 'admin' ? styles.permissionTagAdmin : styles.permissionTagMember]}>
-                <Text style={[styles.permissionTagText, role === 'admin' ? styles.permissionTagTextAdmin : styles.permissionTagTextMember]}>
-                  {role === 'admin' ? t('settings.fullPermission') : t('settings.limitedPermission')}
-                </Text>
-              </View>
             </View>
 
             <View style={styles.settingsGroup}>
-              {myHouses.length > 1 && (
-                <TouchableOpacity style={styles.settingsItem} onPress={() => setShowHousePicker(true)}>
-                  <View style={[styles.settingsIconBox, { backgroundColor: '#EFF6FF' }]}>
-                    <Home size={18} color="#2563EB" />
+              {!selectedHouse && !isHouseLoading && (
+                <View style={styles.noHouseNoticeBox}>
+                  <Text style={styles.noHouseNoticeTitle}>
+                    {isVI ? 'Bạn chưa kết nối với ngôi nhà nào' : 'Not connected to any home'}
+                  </Text>
+                  <Text style={styles.noHouseNoticeSub}>
+                    {isVI
+                      ? 'Hãy kiểm tra mục Lời mời vào nhà để chấp nhận lời mời từ Gia chủ.'
+                      : 'Check House Invitations below to join a home.'}
+                  </Text>
+                </View>
+              )}
+
+              <Pressable
+                style={({ pressed }) => [styles.settingsItem, pressed && styles.settingsItemPressed]}
+                onPress={() => setShowHousePicker(true)}
+              >
+                <View style={[styles.settingsIconBox, { backgroundColor: '#EFF6FF' }]}>
+                  <Home size={18} color="#2563EB" />
+                </View>
+                <View style={styles.settingsItemContent}>
+                  <Text style={styles.settingsItemTitle}>{isVI ? 'Ngôi nhà của tôi' : 'My Homes'}</Text>
+                  <Text style={styles.settingsItemSub}>
+                    {myHouses.length === 0
+                      ? isVI
+                        ? 'Chưa tham gia ngôi nhà nào'
+                        : 'No homes joined yet'
+                      : `${selectedHouse?.house.houseName ?? myHouses[0].house.houseName} · ${myHouses.length} ${
+                          isVI ? 'nhà' : myHouses.length === 1 ? 'home' : 'homes'
+                        }`}
+                  </Text>
+                </View>
+                <ChevronRight size={18} color="#94A3B8" />
+              </Pressable>
+
+              {selectedHouse && (
+                <Pressable
+                  style={({ pressed }) => [styles.settingsItem, pressed && styles.settingsItemPressed]}
+                  onPress={() => setSubScreen('sensors')}
+                >
+                  <View style={[styles.settingsIconBox, { backgroundColor: '#ECFDF5' }]}>
+                    <Activity size={18} color="#059669" />
                   </View>
                   <View style={styles.settingsItemContent}>
-                    <Text style={styles.settingsItemTitle}>{isVI ? 'Nhà đang xem' : 'Current house'}</Text>
-                    <Text style={styles.settingsItemSub}>{selectedHouse?.house.houseName}</Text>
+                    <Text style={styles.settingsItemTitle}>
+                      {isVI ? 'Cảm biến & Ngưỡng an toàn' : 'Sensors & Safety Thresholds'}
+                    </Text>
+                    <Text style={styles.settingsItemSub}>
+                      {isVI
+                        ? 'Xem 4 chỉ số cảm biến, cảnh báo và ngưỡng đang áp dụng'
+                        : 'View 4 live sensors, recent alerts & thresholds'}
+                    </Text>
                   </View>
                   <ChevronRight size={18} color="#94A3B8" />
-                </TouchableOpacity>
+                </Pressable>
               )}
+
               {role === 'admin' && selectedHouse && (
-                <TouchableOpacity style={styles.settingsItem} onPress={() => setShowMembersModal(true)}>
+                <Pressable
+                  style={({ pressed }) => [styles.settingsItem, pressed && styles.settingsItemPressed]}
+                  onPress={() => setShowMembersModal(true)}
+                >
                   <View style={[styles.settingsIconBox, { backgroundColor: '#F3E8FF' }]}>
                     <Users size={18} color="#9333EA" />
                   </View>
@@ -1443,12 +1542,12 @@ function MobileApp() {
                     </Text>
                   </View>
                   <ChevronRight size={18} color="#94A3B8" />
-                </TouchableOpacity>
+                </Pressable>
               )}
 
               {/* House Invitations */}
-              <TouchableOpacity
-                style={styles.settingsItem}
+              <Pressable
+                style={({ pressed }) => [styles.settingsItem, pressed && styles.settingsItemPressed]}
                 onPress={openInvitations}
               >
                 <View style={[styles.settingsIconBox, { backgroundColor: '#EFF6FF' }]}>
@@ -1480,28 +1579,15 @@ function MobileApp() {
                   </View>
                 )}
                 <ChevronRight size={18} color="#94A3B8" />
-              </TouchableOpacity>
-
-              {role === 'member' && selectedHouse && (
-                <TouchableOpacity style={styles.settingsItem} onPress={handleLeaveHouse}>
-                  <View style={[styles.settingsIconBox, { backgroundColor: '#FEF2F2' }]}>
-                    <LogOut size={18} color="#DC2626" />
-                  </View>
-                  <View style={styles.settingsItemContent}>
-                    <Text style={styles.settingsItemTitle}>{t('common.houseMembers.leave')}</Text>
-                    <Text style={styles.settingsItemSub}>{selectedHouse.house.houseName}</Text>
-                  </View>
-                  <ChevronRight size={18} color="#94A3B8" />
-                </TouchableOpacity>
-              )}
+              </Pressable>
             </View>
 
             {/* 3. Personal Account & Security Section */}
             <Text style={styles.settingsSectionTitle}>{t('settings.personalSectionTitle')}</Text>
             <View style={styles.settingsGroup}>
               {/* Edit Personal Info */}
-              <TouchableOpacity 
-                style={styles.settingsItem}
+              <Pressable 
+                style={({ pressed }) => [styles.settingsItem, pressed && styles.settingsItemPressed]}
                 onPress={() => {
                   setEditFullName(userName);
                   setEditPhone(userPhone);
@@ -1517,11 +1603,11 @@ function MobileApp() {
                   <Text style={styles.settingsItemSub}>{userEmail || t('settings.personalInfoSub')}</Text>
                 </View>
                 <ChevronRight size={18} color="#94A3B8" />
-              </TouchableOpacity>
+              </Pressable>
 
               {/* Change Password */}
-              <TouchableOpacity 
-                style={styles.settingsItem}
+              <Pressable 
+                style={({ pressed }) => [styles.settingsItem, pressed && styles.settingsItemPressed]}
                 onPress={() => {
                   setCurrentPwd('');
                   setNewPwd('');
@@ -1537,11 +1623,11 @@ function MobileApp() {
                   <Text style={styles.settingsItemSub}>{t('settings.changePasswordSub')}</Text>
                 </View>
                 <ChevronRight size={18} color="#94A3B8" />
-              </TouchableOpacity>
+              </Pressable>
 
               {/* Link Google Account */}
-              <TouchableOpacity 
-                style={styles.settingsItem}
+              <Pressable 
+                style={({ pressed }) => [styles.settingsItem, pressed && styles.settingsItemPressed]}
                 onPress={() => setShowLinkGoogleModal(true)}
               >
                 <View style={[styles.settingsIconBox, { backgroundColor: '#F8FAFC' }]}>
@@ -1554,15 +1640,15 @@ function MobileApp() {
                   </Text>
                 </View>
                 <ChevronRight size={18} color="#94A3B8" />
-              </TouchableOpacity>
+              </Pressable>
             </View>
 
             {/* 4. Application Preferences Section */}
             <Text style={styles.settingsSectionTitle}>{t('settings.appPreferencesSectionTitle')}</Text>
             <View style={styles.settingsGroup}>
               {/* Language Selection */}
-              <TouchableOpacity 
-                style={styles.settingsItem}
+              <Pressable 
+                style={({ pressed }) => [styles.settingsItem, pressed && styles.settingsItemPressed]}
                 onPress={() => setShowLangModal(true)}
               >
                 <View style={[styles.settingsIconBox, { backgroundColor: '#ECFDF5' }]}>
@@ -1579,7 +1665,7 @@ function MobileApp() {
                     {isVI ? '🇻🇳 VI' : '🇺🇸 EN'}
                   </Text>
                 </View>
-              </TouchableOpacity>
+              </Pressable>
 
             </View>
 
@@ -1594,6 +1680,7 @@ function MobileApp() {
             </TouchableOpacity>
           </ScrollView>
         );
+      }
     }
   };
 
@@ -2126,10 +2213,28 @@ function MobileApp() {
           </View>
 
           <View style={styles.inputGroup}>
-            <Text style={styles.inputLabel}>Đường dẫn ảnh đại diện (Avatar URL)</Text>
+            <Text style={styles.inputLabel}>
+              {isVI ? 'Ảnh đại diện' : 'Profile photo'}
+            </Text>
+            <Pressable
+              disabled={isSavingProfile}
+              onPress={() => {
+                setShowEditProfileModal(false);
+                setShowAvatarModal(true);
+              }}
+              style={({ pressed }) => [
+                styles.pickAvatarInlineBtn,
+                pressed && { backgroundColor: '#DBEAFE', borderColor: '#93C5FD' },
+              ]}
+            >
+              <Camera size={16} color="#2563EB" />
+              <Text style={styles.pickAvatarInlineText}>
+                {isVI ? 'Chọn ảnh từ điện thoại' : 'Choose photo from phone'}
+              </Text>
+            </Pressable>
             <TextInput 
-              style={styles.modalInput}
-              placeholder="https://..."
+              style={[styles.modalInput, { marginTop: 8 }]}
+              placeholder="Hoặc dán đường dẫn ảnh (https://...)"
               placeholderTextColor="#94A3B8"
               value={editAvatarUrl}
               onChangeText={setEditAvatarUrl}
@@ -2145,9 +2250,12 @@ function MobileApp() {
             activeOpacity={0.85}
           >
             {isSavingProfile ? (
-              <ActivityIndicator size="small" color="#FFFFFF" />
+              <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8 }}>
+                <ActivityIndicator size="small" color="#FFFFFF" />
+                <Text style={styles.modalPrimaryBtnText}>{isVI ? 'Đang lưu...' : 'Saving...'}</Text>
+              </View>
             ) : (
-              <Text style={styles.modalPrimaryBtnText}>Lưu thay đổi</Text>
+              <Text style={styles.modalPrimaryBtnText}>{isVI ? 'Lưu thay đổi' : 'Save Changes'}</Text>
             )}
           </TouchableOpacity>
         </TouchableOpacity>
@@ -2612,6 +2720,23 @@ function MobileApp() {
     <SafeAreaView style={styles.container}>
       <StatusBar barStyle="dark-content" />
 
+      {subScreen === 'assistant' ? (
+        <RobotAssistantScreen
+          house={selectedHouse}
+          robotConnected={robotConnected}
+          lang={isVI ? 'vi' : 'en'}
+          onBack={() => setSubScreen('none')}
+        />
+      ) : subScreen === 'sensors' ? (
+        <SensorSafetyScreen
+          house={selectedHouse}
+          historyAccess={historyAccess}
+          robotConnected={robotConnected}
+          lang={isVI ? 'vi' : 'en'}
+          onBack={() => setSubScreen('none')}
+        />
+      ) : (
+        <>
       {/* YouTube / Facebook-style Live Incoming Robot Alert Banner */}
       {historyAccess === 'allowed' && incomingBannerAlert && (
         <Animated.View
@@ -2654,29 +2779,27 @@ function MobileApp() {
         <View style={styles.topRoleBar}>
           <View style={styles.headerTitleGroup}>
             <View style={styles.headerLogoIconBox}>
-              {activeTab === 'overview' && <Bot size={20} color="#2563EB" />}
-              {activeTab === 'stream' && <Video size={20} color="#2563EB" />}
-              {activeTab === 'workflow' && <Sliders size={20} color="#2563EB" />}
-              {activeTab === 'alerts' && <ShieldAlert size={20} color="#2563EB" />}
-              {activeTab === 'settings' && <Settings size={20} color="#2563EB" />}
+              {activeTab === 'overview' && <Bot size={19} color="#2563EB" />}
+              {activeTab === 'stream' && <Video size={19} color="#2563EB" />}
+              {activeTab === 'workflow' && <Route size={19} color="#2563EB" />}
+              {activeTab === 'alerts' && <ClipboardList size={19} color="#2563EB" />}
+              {activeTab === 'settings' && <Settings size={19} color="#2563EB" />}
             </View>
             <Text style={styles.topLogo}>
               {activeTab === 'overview'
-                ? isVI
-                  ? 'Tổng quan'
-                  : 'Overview'
+                ? 'HSMIBot'
                 : activeTab === 'stream'
                 ? isVI
-                  ? 'Xem trực tiếp'
-                  : 'Live Stream'
+                  ? 'Camera & Lái'
+                  : 'Camera & Drive'
                 : activeTab === 'workflow'
                 ? isVI
-                  ? 'Quy trình & Nhiệm vụ'
-                  : 'Workflow & Missions'
+                  ? 'Tuần tra'
+                  : 'Patrol'
                 : activeTab === 'alerts'
                 ? isVI
-                  ? 'Cảnh báo'
-                  : 'Alerts'
+                  ? 'Nhật ký'
+                  : 'Logs'
                 : isVI
                 ? 'Cài đặt'
                 : 'Settings'}
@@ -2685,24 +2808,26 @@ function MobileApp() {
 
           <View style={styles.headerRightGroup}>
             {activeTab === 'alerts' && historyAccess === 'allowed' && (
-              <TouchableOpacity
+              <Pressable
                 accessibilityLabel={isVI ? 'Đánh dấu tất cả đã đọc' : 'Mark all as read'}
-                style={styles.headerMarkAllBtn}
-                activeOpacity={0.8}
+                style={({ pressed }) => [
+                  styles.headerMarkAllBtn,
+                  pressed && { backgroundColor: '#CBD5E1' },
+                ]}
                 onPress={() => setMarkAllAlertSignal((n) => n + 1)}
               >
                 <CheckCheck size={16} color="#1D4ED8" />
-              </TouchableOpacity>
+              </Pressable>
             )}
             <View
               accessibilityLabel={
                 robotConnected
                   ? isVI
-                    ? 'Robot đã kết nối'
-                    : 'Robot connected'
+                    ? 'Robot đang sẵn sàng'
+                    : 'Robot ready'
                   : isVI
-                  ? 'Robot chưa kết nối'
-                  : 'Robot disconnected'
+                  ? 'Robot ngoại tuyến'
+                  : 'Robot offline'
               }
               style={[
                 styles.robotConnBadge,
@@ -2720,7 +2845,7 @@ function MobileApp() {
                   { color: robotConnected ? '#15803D' : '#B91C1C' },
                 ]}
               >
-                {robotConnected ? (isVI ? 'Online' : 'Online') : isVI ? 'Offline' : 'Offline'}
+                {robotConnected ? (isVI ? 'Sẵn sàng' : 'Ready') : isVI ? 'Ngoại tuyến' : 'Offline'}
               </Text>
             </View>
           </View>
@@ -2732,97 +2857,337 @@ function MobileApp() {
         {renderContent()}
       </Animated.View>
 
-      {/* Bottom 5 Navigation Tabs: Tổng quan -> Stream -> Workflow -> Alert -> Cài đặt */}
+      {/* Bottom 5 Navigation Tabs: Trang chủ -> Camera -> Tuần tra -> Nhật ký -> Cài đặt */}
       <View style={styles.bottomNav}>
-        <TouchableOpacity style={styles.navItem} onPress={() => selectTab('overview')}>
-          <Home size={22} color={activeTab === 'overview' ? '#2563EB' : '#94A3B8'} />
-          <Text style={[styles.navText, activeTab === 'overview' && styles.navTextActive]}>
-            {t('common.tabs.overview')}
-          </Text>
-        </TouchableOpacity>
-
-        <TouchableOpacity style={styles.navItem} onPress={() => selectTab('stream')}>
-          <Video size={22} color={activeTab === 'stream' ? '#2563EB' : '#94A3B8'} />
-          <Text style={[styles.navText, activeTab === 'stream' && styles.navTextActive]}>
-            {t('common.tabs.stream')}
-          </Text>
-        </TouchableOpacity>
-
-        <TouchableOpacity style={styles.navItem} onPress={() => selectTab('workflow')}>
-          <Sliders size={22} color={activeTab === 'workflow' ? '#2563EB' : '#94A3B8'} />
-          <Text style={[styles.navText, activeTab === 'workflow' && styles.navTextActive]}>
-            {t('common.tabs.workflow')}
-          </Text>
-        </TouchableOpacity>
-
-        <TouchableOpacity style={styles.navItem} onPress={() => selectTab('alerts')}>
-          <View style={{ position: 'relative' }}>
-            <ShieldAlert size={22} color={activeTab === 'alerts' ? '#2563EB' : '#94A3B8'} />
-            {historyAccess === 'allowed' && unreadAlertsCount > 0 && (
-              <View style={styles.navBadge}>
-                <Text style={styles.navBadgeText}>{unreadAlertsCount > 99 ? '99+' : unreadAlertsCount}</Text>
+        <Pressable style={styles.navItem} onPress={() => selectTab('overview')}>
+          {({ pressed }) => (
+            <>
+              <View style={[styles.navIconPill, activeTab === 'overview' && styles.navIconPillActive, pressed && styles.navIconPillPressed]}>
+                <Home size={20} color={activeTab === 'overview' ? '#2563EB' : '#64748B'} />
               </View>
-            )}
-          </View>
-          <Text style={[styles.navText, activeTab === 'alerts' && styles.navTextActive]}>
-            {t('common.tabs.alerts')}
-          </Text>
-        </TouchableOpacity>
+              <Text style={[styles.navText, activeTab === 'overview' && styles.navTextActive]}>
+                {t('common.tabs.overview')}
+              </Text>
+            </>
+          )}
+        </Pressable>
 
-        <TouchableOpacity style={styles.navItem} onPress={() => selectTab('settings')}>
-          <View style={{ position: 'relative' }}>
-            <Settings size={22} color={activeTab === 'settings' ? '#2563EB' : '#94A3B8'} />
-            {receivedInvitations.length > 0 && (
-              <View style={styles.navBadge}>
-                <Text style={styles.navBadgeText}>
-                  {receivedInvitations.length > 99 ? '99+' : receivedInvitations.length}
-                </Text>
+        <Pressable style={styles.navItem} onPress={() => selectTab('stream')}>
+          {({ pressed }) => (
+            <>
+              <View style={[styles.navIconPill, activeTab === 'stream' && styles.navIconPillActive, pressed && styles.navIconPillPressed]}>
+                <Video size={20} color={activeTab === 'stream' ? '#2563EB' : '#64748B'} />
               </View>
-            )}
-          </View>
-          <Text style={[styles.navText, activeTab === 'settings' && styles.navTextActive]}>
-            {t('common.tabs.settings')}
-          </Text>
-        </TouchableOpacity>
+              <Text style={[styles.navText, activeTab === 'stream' && styles.navTextActive]}>
+                {t('common.tabs.stream')}
+              </Text>
+            </>
+          )}
+        </Pressable>
+
+        <Pressable style={styles.navItem} onPress={() => selectTab('workflow')}>
+          {({ pressed }) => (
+            <>
+              <View style={[styles.navIconPill, activeTab === 'workflow' && styles.navIconPillActive, pressed && styles.navIconPillPressed]}>
+                <Route size={20} color={activeTab === 'workflow' ? '#2563EB' : '#64748B'} />
+              </View>
+              <Text style={[styles.navText, activeTab === 'workflow' && styles.navTextActive]}>
+                {t('common.tabs.workflow')}
+              </Text>
+            </>
+          )}
+        </Pressable>
+
+        <Pressable style={styles.navItem} onPress={() => selectTab('alerts')}>
+          {({ pressed }) => (
+            <>
+              <View style={[styles.navIconPill, activeTab === 'alerts' && styles.navIconPillActive, pressed && styles.navIconPillPressed]}>
+                <ClipboardList size={20} color={activeTab === 'alerts' ? '#2563EB' : '#64748B'} />
+                {historyAccess === 'allowed' && unreadAlertsCount > 0 && (
+                  <View style={styles.navBadge}>
+                    <Text style={styles.navBadgeText}>{unreadAlertsCount > 99 ? '99+' : unreadAlertsCount}</Text>
+                  </View>
+                )}
+              </View>
+              <Text style={[styles.navText, activeTab === 'alerts' && styles.navTextActive]}>
+                {t('common.tabs.alerts')}
+              </Text>
+            </>
+          )}
+        </Pressable>
+
+        <Pressable style={styles.navItem} onPress={() => selectTab('settings')}>
+          {({ pressed }) => (
+            <>
+              <View style={[styles.navIconPill, activeTab === 'settings' && styles.navIconPillActive, pressed && styles.navIconPillPressed]}>
+                <Settings size={20} color={activeTab === 'settings' ? '#2563EB' : '#64748B'} />
+                {receivedInvitations.length > 0 && (
+                  <View style={styles.navBadge}>
+                    <Text style={styles.navBadgeText}>
+                      {receivedInvitations.length > 99 ? '99+' : receivedInvitations.length}
+                    </Text>
+                  </View>
+                )}
+              </View>
+              <Text style={[styles.navText, activeTab === 'settings' && styles.navTextActive]}>
+                {t('common.tabs.settings')}
+              </Text>
+            </>
+          )}
+        </Pressable>
       </View>
+        </>
+      )}
 
       {renderLanguageModal()}
       {renderEditProfileModal()}
       {renderChangePasswordModal()}
       {renderLinkGoogleModal()}
+      <AvatarPickerModal
+        visible={showAvatarModal}
+        currentAvatar={userAvatar}
+        lang={isVI ? 'vi' : 'en'}
+        onClose={() => setShowAvatarModal(false)}
+        onUpdated={(updatedAccount) => applyAccount(updatedAccount)}
+      />
       <Modal
         visible={showHousePicker}
         transparent
         animationType="fade"
-        onRequestClose={() => setShowHousePicker(false)}
+        onRequestClose={() => {
+          if (leavingHouse) return;
+          if (leaveHouseTarget) {
+            setLeaveHouseTarget(null);
+            return;
+          }
+          setShowHousePicker(false);
+        }}
       >
         <View style={styles.modalOverlay}>
-          <View style={styles.actionModalCard}>
-            <Text style={styles.modalTitle}>{isVI ? 'Chọn nhà' : 'Select a house'}</Text>
-            <ScrollView style={{ maxHeight: 320 }}>
-              {myHouses.map((house) => (
-                <TouchableOpacity
-                  key={house.house.houseId}
-                  style={styles.settingsItem}
-                  onPress={() => {
-                    setShowHousePicker(false);
-                    void loadHouseContext({ preferredHouse: house });
-                  }}
+          {leaveHouseTarget ? (
+            <View style={styles.actionModalCard}>
+              <View style={styles.leaveConfirmHeader}>
+                <View style={styles.leaveConfirmIconBadge}>
+                  <LogOut size={20} color="#DC2626" />
+                </View>
+                <View style={{ flex: 1 }}>
+                  <Text style={styles.modalTitle}>
+                    {isVI ? 'Xác nhận rời nhà' : 'Confirm Leave Home'}
+                  </Text>
+                  <Text style={styles.leaveConfirmSub}>
+                    {isVI
+                      ? `Bạn có chắc chắn muốn rời khỏi "${leaveHouseTarget.house.houseName}"? Bạn sẽ không còn xem camera hay nhận cảnh báo từ ngôi nhà này.`
+                      : `Are you sure you want to leave "${leaveHouseTarget.house.houseName}"? You will lose camera and alert access for this home.`}
+                  </Text>
+                </View>
+              </View>
+
+              <View style={styles.leaveConfirmFooter}>
+                <Pressable
+                  disabled={leavingHouse}
+                  onPress={() => setLeaveHouseTarget(null)}
+                  style={({ pressed }) => [
+                    styles.leaveCancelBtn,
+                    pressed && !leavingHouse && { backgroundColor: '#CBD5E1' },
+                    leavingHouse && { opacity: 0.6 },
+                  ]}
                 >
-                  <View style={styles.settingsItemContent}>
-                    <Text style={styles.settingsItemTitle}>{house.house.houseName}</Text>
-                    <Text style={styles.settingsItemSub}>
-                      {t(house.membership.role === 'OWNER' ? 'common.houseMembers.owner' : 'common.houseMembers.member')}
-                    </Text>
+                  <Text style={styles.leaveCancelBtnText}>{isVI ? 'Hủy' : 'Cancel'}</Text>
+                </Pressable>
+                <Pressable
+                  disabled={leavingHouse}
+                  onPress={() => void confirmLeaveHouse()}
+                  style={({ pressed }) => [
+                    styles.leaveConfirmBtn,
+                    pressed && !leavingHouse && { backgroundColor: '#B91C1C' },
+                    leavingHouse && { opacity: 0.7 },
+                  ]}
+                >
+                  {leavingHouse ? (
+                    <ActivityIndicator size="small" color="#FFFFFF" />
+                  ) : (
+                    <LogOut size={15} color="#FFFFFF" />
+                  )}
+                  <Text style={styles.leaveConfirmBtnText}>
+                    {leavingHouse
+                      ? isVI
+                        ? 'Đang rời...'
+                        : 'Leaving...'
+                      : isVI
+                      ? 'Xác nhận'
+                      : 'Confirm'}
+                  </Text>
+                </Pressable>
+              </View>
+            </View>
+          ) : (
+            <View style={styles.actionModalCard}>
+              <View style={styles.modalHeader}>
+                <View style={styles.modalHeaderTitleGroup}>
+                  <View style={[styles.langModalIconBox, { backgroundColor: '#EFF6FF' }]}>
+                    <Home size={18} color="#2563EB" />
                   </View>
-                  {house.house.houseId === selectedHouse?.house.houseId && <Check size={18} color="#2563EB" />}
-                </TouchableOpacity>
-              ))}
-            </ScrollView>
-            <TouchableOpacity style={styles.modalPrimaryBtn} onPress={() => setShowHousePicker(false)}>
-              <Text style={styles.modalPrimaryBtnText}>{t('common.buttons.close')}</Text>
-            </TouchableOpacity>
-          </View>
+                  <Text style={styles.modalTitle}>
+                    {isVI ? 'Ngôi nhà của tôi' : 'My Homes'}
+                  </Text>
+                </View>
+                <Pressable
+                  style={({ pressed }) => [
+                    styles.modalCloseBtn,
+                    pressed && { backgroundColor: '#CBD5E1' },
+                  ]}
+                  onPress={() => setShowHousePicker(false)}
+                >
+                  <X size={18} color="#64748B" />
+                </Pressable>
+              </View>
+
+              {myHouses.length === 0 ? (
+                <View style={styles.emptyHousesModalBox}>
+                  <Text style={styles.emptyHousesModalText}>
+                    {isVI
+                      ? 'Bạn chưa tham gia ngôi nhà nào. Hãy kiểm tra mục Lời mời vào nhà.'
+                      : 'No homes joined yet. Check House Invitations to join.'}
+                  </Text>
+                </View>
+              ) : (
+                <ScrollView style={{ maxHeight: 340 }} contentContainerStyle={{ gap: 8 }}>
+                  {myHouses.map((house) => {
+                    const isSelected = house.house.houseId === selectedHouse?.house.houseId;
+                    const canLeave = house.membership.role !== 'OWNER';
+                    return (
+                      <View
+                        key={house.house.houseId}
+                        style={[
+                          styles.houseModalRow,
+                          isSelected && styles.houseModalRowActive,
+                        ]}
+                      >
+                        <Pressable
+                          style={({ pressed }) => [
+                            styles.houseModalSelectArea,
+                            pressed && { backgroundColor: '#E2E8F0' },
+                          ]}
+                          onPress={() => {
+                            setShowHousePicker(false);
+                            void loadHouseContext({ preferredHouse: house });
+                          }}
+                        >
+                          <View style={{ flex: 1 }}>
+                            <Text style={styles.settingsItemTitle} numberOfLines={1}>
+                              {house.house.houseName}
+                            </Text>
+                            <Text style={styles.settingsItemSub}>
+                              {t(
+                                house.membership.role === 'OWNER'
+                                  ? 'common.houseMembers.owner'
+                                  : 'common.houseMembers.member',
+                              )}
+                            </Text>
+                          </View>
+                          {isSelected && <Check size={17} color="#2563EB" />}
+                        </Pressable>
+
+                        {canLeave && (
+                          <Pressable
+                            onPress={() => setLeaveHouseTarget(house)}
+                            disabled={leavingHouse}
+                            accessibilityLabel={isVI ? `Rời nhà ${house.house.houseName}` : `Leave ${house.house.houseName}`}
+                            style={({ pressed }) => [
+                              styles.leaveHouseIconBtn,
+                              pressed && { backgroundColor: '#FECACA', borderColor: '#F87171' },
+                            ]}
+                          >
+                            <LogOut size={16} color="#DC2626" />
+                          </Pressable>
+                        )}
+                      </View>
+                    );
+                  })}
+                </ScrollView>
+              )}
+
+              <Pressable
+                style={({ pressed }) => [
+                  styles.modalPrimaryBtn,
+                  pressed && { backgroundColor: '#1D4ED8' },
+                ]}
+                onPress={() => setShowHousePicker(false)}
+              >
+                <Text style={styles.modalPrimaryBtnText}>{t('common.buttons.close')}</Text>
+              </Pressable>
+            </View>
+          )}
+        </View>
+      </Modal>
+
+      {/* Standalone Leave House Modal when opened outside My Homes modal */}
+      <Modal
+        visible={Boolean(leaveHouseTarget) && !showHousePicker}
+        transparent
+        animationType="fade"
+        onRequestClose={() => {
+          if (!leavingHouse) setLeaveHouseTarget(null);
+        }}
+      >
+        <View style={styles.modalOverlay}>
+          {leaveHouseTarget && (
+            <View style={styles.actionModalCard}>
+              <View style={styles.leaveConfirmHeader}>
+                <View style={styles.leaveConfirmIconBadge}>
+                  <LogOut size={20} color="#DC2626" />
+                </View>
+                <View style={{ flex: 1 }}>
+                  <Text style={styles.modalTitle}>
+                    {isVI ? 'Xác nhận rời nhà' : 'Confirm Leave Home'}
+                  </Text>
+                  <Text style={styles.leaveConfirmSub}>
+                    {isVI
+                      ? `Bạn có chắc chắn muốn rời khỏi "${leaveHouseTarget.house.houseName}"? Bạn sẽ không còn xem camera hay nhận cảnh báo từ ngôi nhà này.`
+                      : `Are you sure you want to leave "${leaveHouseTarget.house.houseName}"? You will lose camera and alert access for this home.`}
+                  </Text>
+                </View>
+              </View>
+
+              <View style={styles.leaveConfirmFooter}>
+                <Pressable
+                  disabled={leavingHouse}
+                  onPress={() => setLeaveHouseTarget(null)}
+                  style={({ pressed }) => [
+                    styles.leaveCancelBtn,
+                    pressed && !leavingHouse && { backgroundColor: '#CBD5E1' },
+                    leavingHouse && { opacity: 0.6 },
+                  ]}
+                >
+                  <Text style={styles.leaveCancelBtnText}>{isVI ? 'Hủy' : 'Cancel'}</Text>
+                </Pressable>
+                <Pressable
+                  disabled={leavingHouse}
+                  onPress={() => void confirmLeaveHouse()}
+                  style={({ pressed }) => [
+                    styles.leaveConfirmBtn,
+                    pressed && !leavingHouse && { backgroundColor: '#B91C1C' },
+                    leavingHouse && { opacity: 0.7 },
+                  ]}
+                >
+                  {leavingHouse ? (
+                    <ActivityIndicator size="small" color="#FFFFFF" />
+                  ) : (
+                    <LogOut size={15} color="#FFFFFF" />
+                  )}
+                  <Text style={styles.leaveConfirmBtnText}>
+                    {leavingHouse
+                      ? isVI
+                        ? 'Đang rời...'
+                        : 'Leaving...'
+                      : isVI
+                      ? 'Xác nhận'
+                      : 'Confirm'}
+                  </Text>
+                </Pressable>
+              </View>
+            </View>
+          )}
         </View>
       </Modal>
       <HouseMembersModal
@@ -2831,6 +3196,8 @@ function MobileApp() {
         members={houseMembers}
         loading={isHouseLoading}
         canManage={selectedHouse?.membership.role === 'OWNER'}
+        removingMemberId={removingMemberId}
+        leaving={leavingHouse}
         onClose={() => setShowMembersModal(false)}
         onRefresh={loadHouseContext}
         onRename={(member) => {
@@ -2865,7 +3232,7 @@ function MobileApp() {
         visible={Boolean(renameMemberTarget)}
         transparent
         animationType="fade"
-        onRequestClose={() => setRenameMemberTarget(null)}
+        onRequestClose={() => { if (!isRenamingMember) setRenameMemberTarget(null); }}
       >
         <View style={styles.modalOverlay}>
           <View style={styles.actionModalCard}>
@@ -2875,22 +3242,58 @@ function MobileApp() {
               onChangeText={setRenameMemberName}
               placeholder={isVI ? 'Tên hiển thị' : 'Display name'}
               style={styles.modalInput}
+              editable={!isRenamingMember}
               autoFocus
             />
-            <TouchableOpacity style={styles.modalPrimaryBtn} onPress={handleRenameMember}>
-              <Text style={styles.modalPrimaryBtnText}>{t('common.buttons.save')}</Text>
+            <TouchableOpacity
+              style={[styles.modalPrimaryBtn, isRenamingMember && { opacity: 0.7 }]}
+              disabled={isRenamingMember}
+              onPress={() => void handleRenameMember()}
+            >
+              {isRenamingMember ? (
+                <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8 }}>
+                  <ActivityIndicator size="small" color="#FFFFFF" />
+                  <Text style={styles.modalPrimaryBtnText}>{isVI ? 'Đang lưu...' : 'Saving...'}</Text>
+                </View>
+              ) : (
+                <Text style={styles.modalPrimaryBtnText}>{t('common.buttons.save')}</Text>
+              )}
             </TouchableOpacity>
           </View>
         </View>
       </Modal>
-      <Modal visible={showInviteMemberModal} transparent animationType="fade" onRequestClose={() => setShowInviteMemberModal(false)}>
+      <Modal
+        visible={showInviteMemberModal}
+        transparent
+        animationType="fade"
+        onRequestClose={() => { if (!isInvitingMember) setShowInviteMemberModal(false); }}
+      >
         <View style={styles.modalOverlay}>
           <View style={styles.actionModalCard}>
             <Text style={styles.modalTitle}>{isVI ? 'Mời thành viên' : 'Invite Member'}</Text>
             <Text style={styles.modalDesc}>{isVI ? 'Nhập email để gửi lời mời tham gia nhà.' : 'Enter an email to send a house invitation.'}</Text>
-            <TextInput value={inviteMemberEmail} onChangeText={setInviteMemberEmail} placeholder="member@example.com" keyboardType="email-address" autoCapitalize="none" style={styles.modalInput} />
-            <TouchableOpacity style={styles.modalPrimaryBtn} onPress={handleInviteMember}>
-              <Text style={styles.modalPrimaryBtnText}>{isVI ? 'Gửi lời mời' : 'Send Invitation'}</Text>
+            <TextInput
+              value={inviteMemberEmail}
+              onChangeText={setInviteMemberEmail}
+              placeholder="member@example.com"
+              keyboardType="email-address"
+              autoCapitalize="none"
+              editable={!isInvitingMember}
+              style={styles.modalInput}
+            />
+            <TouchableOpacity
+              style={[styles.modalPrimaryBtn, isInvitingMember && { opacity: 0.7 }]}
+              disabled={isInvitingMember}
+              onPress={() => void handleInviteMember()}
+            >
+              {isInvitingMember ? (
+                <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8 }}>
+                  <ActivityIndicator size="small" color="#FFFFFF" />
+                  <Text style={styles.modalPrimaryBtnText}>{isVI ? 'Đang gửi...' : 'Sending...'}</Text>
+                </View>
+              ) : (
+                <Text style={styles.modalPrimaryBtnText}>{isVI ? 'Gửi lời mời' : 'Send Invitation'}</Text>
+              )}
             </TouchableOpacity>
           </View>
         </View>
@@ -2902,7 +3305,7 @@ function MobileApp() {
 const styles = StyleSheet.create({
   container: {
     flex: 1,
-    backgroundColor: '#F8FAFC',
+    backgroundColor: colors.bg,
   },
   topRoleBar: {
     flexDirection: 'row',
@@ -3264,12 +3667,163 @@ const styles = StyleSheet.create({
     alignItems: 'center',
   },
   profileAvatar: {
-    width: 52,
-    height: 52,
-    borderRadius: 26,
+    width: 54,
+    height: 54,
+    borderRadius: 27,
     borderWidth: 2,
     borderColor: '#2563EB',
+  },
+  avatarTapWrap: {
+    position: 'relative',
     marginRight: 12,
+  },
+  avatarCameraBadge: {
+    position: 'absolute',
+    right: -2,
+    bottom: -2,
+    width: 22,
+    height: 22,
+    borderRadius: 11,
+    backgroundColor: '#2563EB',
+    borderWidth: 2,
+    borderColor: '#FFFFFF',
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  noHouseNoticeBox: {
+    padding: 14,
+    backgroundColor: '#F8FAFC',
+    borderBottomWidth: 1,
+    borderBottomColor: '#F1F5F9',
+    gap: 4,
+  },
+  noHouseNoticeTitle: {
+    fontSize: 13,
+    fontWeight: '800',
+    color: '#0F172A',
+  },
+  noHouseNoticeSub: {
+    fontSize: 12,
+    color: '#64748B',
+    lineHeight: 17,
+  },
+  pickAvatarInlineBtn: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'center',
+    gap: 8,
+    paddingVertical: 10,
+    borderRadius: 12,
+    backgroundColor: '#EFF6FF',
+    borderWidth: 1,
+    borderColor: '#BFDBFE',
+  },
+  pickAvatarInlineText: {
+    fontSize: 13,
+    fontWeight: '700',
+    color: '#1D4ED8',
+  },
+  houseModalRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 8,
+    borderRadius: 14,
+    borderWidth: 1,
+    borderColor: '#E2E8F0',
+    backgroundColor: '#F8FAFC',
+    paddingRight: 8,
+    overflow: 'hidden',
+  },
+  houseModalRowActive: {
+    borderColor: '#93C5FD',
+    backgroundColor: '#EFF6FF',
+  },
+  houseModalSelectArea: {
+    flex: 1,
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 10,
+    paddingVertical: 12,
+    paddingHorizontal: 14,
+  },
+  leaveHouseIconBtn: {
+    width: 36,
+    height: 36,
+    borderRadius: 11,
+    backgroundColor: '#FEF2F2',
+    borderWidth: 1,
+    borderColor: '#FECACA',
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  emptyHousesModalBox: {
+    backgroundColor: '#F8FAFC',
+    borderWidth: 1,
+    borderColor: '#E2E8F0',
+    borderRadius: 14,
+    padding: 16,
+  },
+  emptyHousesModalText: {
+    fontSize: 13,
+    color: '#64748B',
+    textAlign: 'center',
+    lineHeight: 19,
+  },
+  leaveConfirmHeader: {
+    flexDirection: 'row',
+    alignItems: 'flex-start',
+    gap: 12,
+  },
+  leaveConfirmIconBadge: {
+    width: 42,
+    height: 42,
+    borderRadius: 14,
+    backgroundColor: '#FEF2F2',
+    borderWidth: 1,
+    borderColor: '#FECACA',
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  leaveConfirmSub: {
+    fontSize: 13,
+    color: '#475569',
+    lineHeight: 19,
+    marginTop: 4,
+  },
+  leaveConfirmFooter: {
+    flexDirection: 'row',
+    gap: 10,
+    marginTop: 4,
+  },
+  leaveCancelBtn: {
+    flex: 1,
+    backgroundColor: '#F1F5F9',
+    borderWidth: 1,
+    borderColor: '#E2E8F0',
+    borderRadius: 14,
+    paddingVertical: 12,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  leaveCancelBtnText: {
+    fontSize: 14,
+    fontWeight: '700',
+    color: '#475569',
+  },
+  leaveConfirmBtn: {
+    flex: 1,
+    backgroundColor: '#DC2626',
+    borderRadius: 14,
+    paddingVertical: 12,
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'center',
+    gap: 6,
+  },
+  leaveConfirmBtnText: {
+    fontSize: 14,
+    fontWeight: '800',
+    color: '#FFFFFF',
   },
   profileInfo: {
     flex: 1,
@@ -3416,6 +3970,9 @@ const styles = StyleSheet.create({
     padding: 14,
     borderBottomWidth: 1,
     borderBottomColor: '#F1F5F9',
+  },
+  settingsItemPressed: {
+    backgroundColor: '#E2E8F0',
   },
   settingsIconBox: {
     width: 36,
@@ -3565,24 +4122,39 @@ const styles = StyleSheet.create({
     flexDirection: 'row',
     backgroundColor: '#FFFFFF',
     borderTopWidth: 1,
-    borderTopColor: '#E2E8F0',
-    height: 60,
+    borderTopColor: '#E6EBF2',
+    height: 64,
+    paddingTop: 4,
+    paddingBottom: 4,
     alignItems: 'center',
     justifyContent: 'space-around',
   },
   navItem: {
+    flex: 1,
     alignItems: 'center',
     justifyContent: 'center',
   },
+  navIconPill: {
+    position: 'relative',
+    paddingHorizontal: 12,
+    paddingVertical: 4,
+    borderRadius: 999,
+  },
+  navIconPillActive: {
+    backgroundColor: '#EFF6FF',
+  },
+  navIconPillPressed: {
+    backgroundColor: '#E2E8F0',
+  },
   navText: {
-    fontSize: 10,
-    fontWeight: '700',
-    color: '#94A3B8',
+    fontSize: 10.5,
+    fontWeight: '600',
+    color: '#64748B',
     marginTop: 2,
   },
   navTextActive: {
     color: '#2563EB',
-    fontWeight: '900',
+    fontWeight: '800',
   },
   navBadge: {
     position: 'absolute',

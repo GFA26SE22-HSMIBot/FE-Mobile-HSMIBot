@@ -16,7 +16,12 @@ export async function nativeAuthFetch(path: string, init: RequestInit = {}, depe
   const headers = new Headers(init.headers);
   headers.delete('Origin'); headers.delete('Cookie');
   headers.set('X-Client-Type', 'mobile');
-  if (!headers.has('Content-Type')) headers.set('Content-Type', 'application/json');
+  const isFormData = typeof FormData !== 'undefined' && init.body instanceof FormData;
+  if (isFormData) {
+    headers.delete('Content-Type');
+  } else if (!headers.has('Content-Type')) {
+    headers.set('Content-Type', 'application/json');
+  }
   const token = await dependencies.getAccessToken();
   if (token) headers.set('Authorization', `Bearer ${token}`); else headers.delete('Authorization');
   checkAbort();

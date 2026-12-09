@@ -6,6 +6,7 @@ import {
   FlatList,
   Image,
   Modal,
+  Pressable,
   RefreshControl,
   ScrollView,
   StyleSheet,
@@ -32,6 +33,7 @@ import { featureAccessMessage, isHousePolicyDenied, type AccessState } from '../
 import { formatDateTime } from '../../utils/dateTime';
 import { AlertsListSkeleton } from '../common/Skeleton';
 import { HouseAccessNotice } from '../common/HouseAccessNotice';
+import { ZoomableImageModal } from '../common/ZoomableImageModal';
 import { toast } from '../common/ToastHost';
 
 interface AlertsPanelProps {
@@ -92,6 +94,7 @@ export const AlertsPanel: React.FC<AlertsPanelProps> = ({
   const [mediaPreviews, setMediaPreviews] = useState<Record<number, string>>({});
   const [listThumbnails, setListThumbnails] = useState<Record<number, string>>({});
   const [mediaLoading, setMediaLoading] = useState(false);
+  const [previewPhoto, setPreviewPhoto] = useState<{ uri: string; title: string } | null>(null);
 
   const loadedThumbRef = useRef<Set<number>>(new Set());
   const criticalPulse = useRef(new Animated.Value(1)).current;
@@ -488,14 +491,13 @@ export const AlertsPanel: React.FC<AlertsPanelProps> = ({
         ]}
       >
         <View style={styles.detailHeader}>
-          <TouchableOpacity
+          <Pressable
             onPress={() => setSelected(null)}
-            style={styles.backBtn}
-            activeOpacity={0.8}
+            style={({ pressed }) => [styles.backBtn, pressed && styles.pressedGreyChip]}
           >
             <ArrowLeft size={18} color="#0F172A" />
             <Text style={styles.backBtnText}>{vi ? 'Quay lại' : 'Back'}</Text>
-          </TouchableOpacity>
+          </Pressable>
 
           <View style={[styles.detailSevPill, { backgroundColor: meta.bg }]}>
             <Text style={[styles.detailSevText, { color: meta.fg }]}>{meta.label}</Text>
@@ -561,11 +563,21 @@ export const AlertsPanel: React.FC<AlertsPanelProps> = ({
                 {mediaList.map((m) =>
                   mediaPreviews[m.id] ? (
                     <View key={m.id} style={styles.mediaCard}>
-                      <Image
-                        source={{ uri: mediaPreviews[m.id] }}
-                        style={styles.evidenceImg}
-                        resizeMode="cover"
-                      />
+                      <Pressable
+                        onPress={() =>
+                          setPreviewPhoto({
+                            uri: mediaPreviews[m.id],
+                            title: selected.title,
+                          })
+                        }
+                        style={({ pressed }) => [pressed && { opacity: 0.8 }]}
+                      >
+                        <Image
+                          source={{ uri: mediaPreviews[m.id] }}
+                          style={styles.evidenceImg}
+                          resizeMode="cover"
+                        />
+                      </Pressable>
                       {!!m.fileName && <Text style={styles.mediaCaption}>{m.fileName}</Text>}
                     </View>
                   ) : null
@@ -584,6 +596,14 @@ export const AlertsPanel: React.FC<AlertsPanelProps> = ({
             )}
           </View>
         </ScrollView>
+
+        <ZoomableImageModal
+          visible={Boolean(previewPhoto)}
+          uri={previewPhoto?.uri ?? null}
+          title={previewPhoto?.title}
+          lang={lang}
+          onClose={() => setPreviewPhoto(null)}
+        />
       </Animated.View>
     );
   }
@@ -655,10 +675,13 @@ export const AlertsPanel: React.FC<AlertsPanelProps> = ({
             const isCriticalUnread = item.severity?.toUpperCase() === 'CRITICAL' && !item.readAt;
             const thumbUri = mediaAccess === 'allowed' ? listThumbnails[item.id] : undefined;
             return (
-              <TouchableOpacity
-                activeOpacity={0.85}
+              <Pressable
                 onPress={() => void openDetail(item)}
-                style={[styles.item, !item.readAt && styles.unread]}
+                style={({ pressed }) => [
+                  styles.item,
+                  !item.readAt && styles.unread,
+                  pressed && styles.itemPressed,
+                ]}
               >
                 <View style={styles.itemRow}>
                   <Animated.View
@@ -688,7 +711,7 @@ export const AlertsPanel: React.FC<AlertsPanelProps> = ({
                 {thumbUri ? (
                   <Image source={{ uri: thumbUri }} style={styles.listThumbImg} resizeMode="cover" />
                 ) : null}
-              </TouchableOpacity>
+              </Pressable>
             );
           }}
         />
@@ -1101,4 +1124,12 @@ const styles = StyleSheet.create({
     borderColor: '#BFDBFE',
   },
   detailActionText: { color: '#FFFFFF', fontSize: 14, fontWeight: '900' },
+  itemPressed: {
+    backgroundColor: '#E2E8F0',
+    borderColor: '#CBD5E1',
+  },
+  pressedGreyChip: {
+    backgroundColor: '#E2E8F0',
+    borderRadius: 10,
+  },
 });

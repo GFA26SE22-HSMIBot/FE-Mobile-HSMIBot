@@ -19,6 +19,8 @@ interface HouseMembersModalProps {
   members: MemberView[];
   loading: boolean;
   canManage: boolean;
+  removingMemberId?: number | null;
+  leaving?: boolean;
   onClose: () => void;
   onRefresh: () => void;
   onRename: (member: MemberView) => void;
@@ -33,6 +35,8 @@ export const HouseMembersModal: React.FC<HouseMembersModalProps> = ({
   members,
   loading,
   canManage,
+  removingMemberId = null,
+  leaving = false,
   onClose,
   onRefresh,
   onRename,
@@ -71,8 +75,22 @@ export const HouseMembersModal: React.FC<HouseMembersModalProps> = ({
                   {member.status === 'ACTIVE' && <CheckCircle2 size={17} color="#16A34A" />}
                   {canManage && member.role !== 'OWNER' && (
                     <View style={styles.actions}>
-                      <TouchableOpacity onPress={() => onRename(member)}><Text style={styles.actionText}>{t('houseMembers.edit')}</Text></TouchableOpacity>
-                      <TouchableOpacity onPress={() => onRemove(member)}><Text style={styles.removeText}>{t('houseMembers.remove')}</Text></TouchableOpacity>
+                      <TouchableOpacity
+                        disabled={removingMemberId === member.houseMemberId}
+                        onPress={() => onRename(member)}
+                      >
+                        <Text style={styles.actionText}>{t('houseMembers.edit')}</Text>
+                      </TouchableOpacity>
+                      <TouchableOpacity
+                        disabled={removingMemberId === member.houseMemberId}
+                        onPress={() => onRemove(member)}
+                      >
+                        {removingMemberId === member.houseMemberId ? (
+                          <ActivityIndicator size="small" color="#DC2626" />
+                        ) : (
+                          <Text style={styles.removeText}>{t('houseMembers.remove')}</Text>
+                        )}
+                      </TouchableOpacity>
                     </View>
                   )}
                 </View>
@@ -82,7 +100,11 @@ export const HouseMembersModal: React.FC<HouseMembersModalProps> = ({
 
           <View style={styles.footer}>
             {canManage && <TouchableOpacity style={styles.secondaryButton} onPress={onInvite}><Text style={styles.secondaryText}>{t('houseMembers.invite')}</Text></TouchableOpacity>}
-            {!canManage && <TouchableOpacity style={styles.leaveButton} onPress={onLeave}><Text style={styles.leaveText}>{t('houseMembers.leave')}</Text></TouchableOpacity>}
+            {!canManage && (
+              <TouchableOpacity style={[styles.leaveButton, leaving && { opacity: 0.65 }]} disabled={leaving} onPress={onLeave}>
+                {leaving ? <ActivityIndicator size="small" color="#DC2626" /> : <Text style={styles.leaveText}>{t('houseMembers.leave')}</Text>}
+              </TouchableOpacity>
+            )}
             <TouchableOpacity style={styles.primaryButton} onPress={onClose}><Text style={styles.primaryText}>{t('houseMembers.close')}</Text></TouchableOpacity>
           </View>
         </View>
