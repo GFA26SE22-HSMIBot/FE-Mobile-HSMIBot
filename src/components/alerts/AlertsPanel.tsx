@@ -42,6 +42,7 @@ interface AlertsPanelProps {
   onUnreadCountChange?: (count: number) => void;
   onDetailChange?: (isDetail: boolean) => void;
   markAllSignal?: number;
+  gasRefreshSignal?: number;
   focusAlert?: AlertItem | null;
   onClearFocusAlert?: () => void;
   mediaAccess: AccessState;
@@ -49,8 +50,8 @@ interface AlertsPanelProps {
 }
 
 type ReadFilter = 'all' | 'unread' | 'read';
-type SeverityFilter = 'ALL' | 'CRITICAL' | 'WARNING' | 'INFO';
-type TypeFilter = 'ALL' | 'FIRE_DETECTED' | 'UNKNOWN_PERSON' | 'PATROL_NAVIGATION_NOT_READY';
+type SeverityFilter = 'ALL' | 'CRITICAL' | 'HIGH' | 'WARNING' | 'INFO';
+type TypeFilter = 'ALL' | 'FIRE_DETECTED' | 'UNKNOWN_PERSON' | 'PATROL_NAVIGATION_NOT_READY' | 'GAS' | 'AIR_QUALITY';
 
 const PAGE_SIZE = 20;
 
@@ -60,6 +61,7 @@ export const AlertsPanel: React.FC<AlertsPanelProps> = ({
   onUnreadCountChange,
   onDetailChange,
   markAllSignal = 0,
+  gasRefreshSignal = 0,
   focusAlert,
   onClearFocusAlert,
   mediaAccess,
@@ -255,6 +257,19 @@ export const AlertsPanel: React.FC<AlertsPanelProps> = ({
     setInfiniteEnabled(false);
     void fetchPage(0, 'initial');
   }, [fetchPage]);
+
+  const lastGasRefresh = useRef(gasRefreshSignal);
+  const selectedAlertId = selected?.id;
+  useEffect(() => {
+    if (lastGasRefresh.current === gasRefreshSignal) return;
+    lastGasRefresh.current = gasRefreshSignal;
+    void fetchPage(0, 'refresh');
+    if (selectedAlertId !== undefined) {
+      void alertApi.getAlert(selectedAlertId).then(updated => {
+        setSelected(current => current?.id === updated.id ? updated : current);
+      }).catch(() => {});
+    }
+  }, [fetchPage, gasRefreshSignal, selectedAlertId]);
 
   const loadMore = () => {
     if (loading || loadingMore || refreshing) return;
@@ -454,9 +469,9 @@ export const AlertsPanel: React.FC<AlertsPanelProps> = ({
         icon: <ShieldAlert size={18} color="#DC2626" />,
       };
     }
-    if (s === 'WARNING') {
+    if (s === 'WARNING' || s === 'HIGH') {
       return {
-        label: vi ? 'CẢNH BÁO' : 'WARNING',
+        label: s === 'HIGH' ? (vi ? 'MỨC CAO' : 'HIGH') : (vi ? 'CẢNH BÁO' : 'WARNING'),
         bg: '#FEF3C7',
         fg: '#D97706',
         icon: <CircleAlert size={18} color="#D97706" />,
@@ -796,6 +811,7 @@ export const AlertsPanel: React.FC<AlertsPanelProps> = ({
                     [
                       { id: 'ALL', label: vi ? 'Tất cả' : 'All' },
                       { id: 'CRITICAL', label: vi ? 'Nguy cấp' : 'Critical' },
+                      { id: 'HIGH', label: vi ? 'Mức cao' : 'High' },
                       { id: 'WARNING', label: vi ? 'Cảnh báo' : 'Warning' },
                       { id: 'INFO', label: vi ? 'Thông tin' : 'Info' },
                     ] as const
@@ -831,6 +847,8 @@ export const AlertsPanel: React.FC<AlertsPanelProps> = ({
                     [
                       { id: 'ALL', label: vi ? 'Tất cả' : 'All' },
                       { id: 'FIRE_DETECTED', label: vi ? 'Cháy & Khói' : 'Fire & Smoke' },
+                      { id: 'GAS', label: 'LPG' },
+                      { id: 'AIR_QUALITY', label: vi ? 'Chất lượng không khí' : 'Air quality' },
                       { id: 'UNKNOWN_PERSON', label: vi ? 'Người lạ' : 'Stranger' },
                       { id: 'PATROL_NAVIGATION_NOT_READY', label: vi ? 'Vật cản' : 'Obstacle' },
                     ] as const
