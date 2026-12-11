@@ -23,6 +23,11 @@ export interface AlertItem {
   createdAt: string;
   readAt: string | null;
   evidence?: AlertEvidence[];
+  severityHistory?: {
+    previousSeverity: string | null;
+    newSeverity: string;
+    changedAt: string;
+  }[];
 }
 
 export interface AlertPage {

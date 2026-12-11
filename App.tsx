@@ -205,6 +205,7 @@ function MobileApp() {
   const [markAllAlertSignal, setMarkAllAlertSignal] = useState<number>(0);
   const [focusAlert, setFocusAlert] = useState<AlertItem | null>(null);
   const [incomingBannerAlert, setIncomingBannerAlert] = useState<AlertItem | null>(null);
+  const [gasAlertRefreshSignal, setGasAlertRefreshSignal] = useState(0);
   const lastSeenAlertIdRef = useRef<number | null>(null);
   const houseLoadSeqRef = useRef(0);
   const houseSessionRef = useRef(0);
@@ -506,6 +507,10 @@ function MobileApp() {
     }
 
     let cancelled = false;
+    let polling = false;
+    const pollingStartedAt = Date.now();
+    const notifiedGasEscalations = new Map<number, number>();
+    let gasStatuses = new Map<number, string>();
     const dismissBanner = () => {
       Animated.timing(bannerAnim, {
         toValue: -96,
@@ -517,17 +522,24 @@ function MobileApp() {
     };
 
     const pollAlerts = async () => {
+      if (polling) return;
+      polling = true;
       try {
         const res = await alertApi.listAlerts({
           houseId,
           unread: true,
           page: 0,
-          size: 5,
+          size: 20,
           sort: 'createdAt,desc',
         });
         if (cancelled || selectedHouseIdRef.current !== houseId) return;
 
         setUnreadAlertsCount(res.totalElements ?? res.content.length);
+        const gasAlerts = res.content.filter(alert => alert.type === 'GAS' || alert.type === 'AIR_QUALITY');
+        if (gasAlerts.some(alert => gasStatuses.has(alert.id) && gasStatuses.get(alert.id) !== alert.status)) {
+          setGasAlertRefreshSignal(signal => signal + 1);
+        }
+        gasStatuses = new Map(gasAlerts.map(alert => [alert.id, alert.status]));
         const newest = res.content[0];
         if (!newest) {
           if (lastSeenAlertIdRef.current === null) lastSeenAlertIdRef.current = 0;
@@ -539,9 +551,31 @@ function MobileApp() {
           return;
         }
 
-        if (newest.id > lastSeenAlertIdRef.current) {
-          lastSeenAlertIdRef.current = newest.id;
-          setIncomingBannerAlert(newest);
+        const previousAlertId = lastSeenAlertIdRef.current;
+        const incoming = new Map<number, AlertItem>();
+        lastSeenAlertIdRef.current = Math.max(previousAlertId, ...res.content.map(alert => alert.id));
+        if (newest.id > previousAlertId) {
+          incoming.set(newest.id, newest);
+        }
+        for (const alert of gasAlerts) {
+          if (alert.status !== 'OPEN') continue;
+          if (alert.id > previousAlertId) incoming.set(alert.id, alert);
+          const lastChange = alert.severityHistory?.at(-1);
+          if (!lastChange?.previousSeverity) continue;
+          const changedAt = Date.parse(lastChange.changedAt);
+          if (changedAt > (notifiedGasEscalations.get(alert.id) ?? pollingStartedAt)) {
+            notifiedGasEscalations.set(alert.id, changedAt);
+            incoming.set(alert.id, alert);
+          }
+        }
+
+        const banner = [...incoming.values()].find(alert => alert.severity === 'CRITICAL')
+          ?? incoming.values().next().value;
+        if (banner) {
+          if ([...incoming.values()].some(alert => alert.type === 'GAS' || alert.type === 'AIR_QUALITY')) {
+            setGasAlertRefreshSignal(signal => signal + 1);
+          }
+          setIncomingBannerAlert(banner);
           bannerAnim.setValue(-96);
           Animated.spring(bannerAnim, {
             toValue: 0,
@@ -551,15 +585,17 @@ function MobileApp() {
           }).start();
 
           if (Platform.OS !== 'web') {
-            void Notifications.scheduleNotificationAsync({
-              content: {
-                title: newest.title,
-                body: newest.message,
-                sound: 'default',
-                data: { alertId: newest.id },
-              },
-              trigger: null,
-            }).catch(() => {});
+            for (const alert of incoming.values()) {
+              void Notifications.scheduleNotificationAsync({
+                content: {
+                  title: alert.title,
+                  body: alert.message,
+                  sound: 'default',
+                  data: { alertId: alert.id },
+                },
+                trigger: null,
+              }).catch(() => {});
+            }
           }
 
           if (bannerTimerRef.current) clearTimeout(bannerTimerRef.current);
@@ -567,6 +603,8 @@ function MobileApp() {
         }
       } catch {
         // Ignore silent background polling failure
+      } finally {
+        polling = false;
       }
     };
 
@@ -1407,6 +1445,7 @@ function MobileApp() {
             onUnreadCountChange={updateUnreadCount}
             onDetailChange={setInDetailScreen}
             markAllSignal={markAllAlertSignal}
+            gasRefreshSignal={gasAlertRefreshSignal}
             focusAlert={focusAlert}
             onClearFocusAlert={() => setFocusAlert(null)}
           />
