@@ -17,6 +17,7 @@ import {
   ClipboardList,
   Droplets,
   Flame,
+  Lock,
   MessageSquareText,
   Route,
   ShieldAlert,
@@ -27,6 +28,7 @@ import {
 } from 'lucide-react-native';
 import { HouseDetail } from '../../services/houseApi';
 import { featureAccessMessage, type AccessState } from '../../services/houseAccess';
+import { toast } from '../common/ToastHost';
 import { alertApi, AlertItem } from '../../services/alertApi';
 import { OverviewSkeleton } from '../common/Skeleton';
 import { runtimeApi } from '../../services/runtimeApi';
@@ -41,7 +43,10 @@ interface OverviewPanelProps {
   house: HouseDetail | null;
   houses: HouseDetail[];
   houseLoading?: boolean;
+  liveAccess: AccessState;
   historyAccess: AccessState;
+  missionRunAccess: AccessState;
+  robotCommandAccess: AccessState;
   onSelectHouse: (house: HouseDetail) => void;
   onOpenHousePicker?: () => void;
   onNavigateTab: (tab: OverviewTargetTab) => void;
@@ -86,7 +91,10 @@ export const OverviewPanel: React.FC<OverviewPanelProps> = ({
   house,
   houses,
   houseLoading = false,
+  liveAccess,
   historyAccess,
+  missionRunAccess,
+  robotCommandAccess,
   onOpenHousePicker,
   onNavigateTab,
   onOpenAssistant,
@@ -255,39 +263,75 @@ export const OverviewPanel: React.FC<OverviewPanelProps> = ({
     sub: string;
     icon: React.ReactNode;
     iconBg: string;
+    locked?: boolean;
     onPress: () => void;
   }> = [
     {
       key: 'camera',
       title: vi ? 'Mở Camera' : 'Open Camera',
-      sub: vi ? 'Xem & điều khiển' : 'Watch & steer',
+      sub: liveAccess === 'denied' ? (vi ? 'Chưa cấp quyền' : 'Locked') : vi ? 'Xem & điều khiển' : 'Watch & steer',
       icon: <Video size={20} color={colors.white} />,
-      iconBg: colors.primary,
-      onPress: () => onNavigateTab('stream'),
+      iconBg: liveAccess === 'denied' ? colors.textMuted : colors.primary,
+      locked: liveAccess === 'denied',
+      onPress: () => {
+        if (liveAccess === 'denied') {
+          toast.info(featureAccessMessage('live', 'denied', vi), 'Camera');
+          return;
+        }
+        onNavigateTab('stream');
+      },
     },
     {
       key: 'assistant',
       title: vi ? 'Trợ lý Robot' : 'Robot Assistant',
-      sub: vi ? 'Ra lệnh nhanh' : 'Quick commands',
+      sub: robotCommandAccess === 'denied' ? (vi ? 'Chưa cấp quyền' : 'Locked') : vi ? 'Ra lệnh nhanh' : 'Quick commands',
       icon: <MessageSquareText size={20} color="#0284C7" />,
       iconBg: '#E0F2FE',
-      onPress: onOpenAssistant,
+      locked: robotCommandAccess === 'denied',
+      onPress: () => {
+        if (robotCommandAccess === 'denied') {
+          toast.info(featureAccessMessage('robotCommand', 'denied', vi), vi ? 'Trợ lý Robot' : 'Robot Assistant');
+          return;
+        }
+        onOpenAssistant();
+      },
     },
     {
       key: 'patrol',
       title: vi ? 'Tuần tra' : 'Patrol',
-      sub: vi ? 'Chọn & chạy' : 'Run routines',
+      sub:
+        missionRunAccess === 'denied' && historyAccess === 'denied'
+          ? vi
+            ? 'Chưa cấp quyền'
+            : 'Locked'
+          : vi
+          ? 'Chọn & chạy'
+          : 'Run routines',
       icon: <Route size={20} color="#7C3AED" />,
       iconBg: '#F3E8FF',
-      onPress: () => onNavigateTab('workflow'),
+      locked: missionRunAccess === 'denied' && historyAccess === 'denied',
+      onPress: () => {
+        if (missionRunAccess === 'denied' && historyAccess === 'denied') {
+          toast.info(featureAccessMessage('missionRun', 'denied', vi), vi ? 'Tuần tra' : 'Patrol');
+          return;
+        }
+        onNavigateTab('workflow');
+      },
     },
     {
       key: 'logs',
       title: vi ? 'Nhật ký' : 'Logs',
-      sub: vi ? 'Cảnh báo & sự cố' : 'Incidents & alerts',
+      sub: historyAccess === 'denied' ? (vi ? 'Chưa cấp quyền' : 'Locked') : vi ? 'Cảnh báo & sự cố' : 'Incidents & alerts',
       icon: <ClipboardList size={20} color="#D97706" />,
       iconBg: '#FEF3C7',
-      onPress: () => onNavigateTab('alerts'),
+      locked: historyAccess === 'denied',
+      onPress: () => {
+        if (historyAccess === 'denied') {
+          toast.info(featureAccessMessage('alertHistory', 'denied', vi), vi ? 'Nhật ký' : 'Logs');
+          return;
+        }
+        onNavigateTab('alerts');
+      },
     },
     {
       key: 'sensors',
@@ -407,39 +451,72 @@ export const OverviewPanel: React.FC<OverviewPanelProps> = ({
                 })}
               </View>
 
-              {/* Quick Actions Strip with Mở Camera + Assistant + Patrol + Logs + Sensors */}
+              {/* Quick Actions Grid: all 5 actions visible without horizontal scrolling */}
               <View style={styles.sectionHeader}>
                 <Text style={styles.sectionTitle}>
                   {vi ? 'Thao tác nhanh' : 'Quick Actions'}
                 </Text>
               </View>
-              <ScrollView
-                horizontal
-                showsHorizontalScrollIndicator={false}
-                contentContainerStyle={styles.quickActionsRow}
-              >
-                {quickActions.map((act) => (
-                  <Pressable
-                    key={act.key}
-                    onPress={act.onPress}
-                    style={({ pressed }) => [
-                      styles.quickCard,
-                      act.key === 'camera' && styles.quickCardHighlight,
-                      pressed && styles.cardPressed,
-                    ]}
-                  >
-                    <View style={[styles.quickIconBox, { backgroundColor: act.iconBg }]}>
-                      {act.icon}
-                    </View>
-                    <Text style={styles.quickTitle} numberOfLines={1}>
-                      {act.title}
-                    </Text>
-                    <Text style={styles.quickSub} numberOfLines={1}>
-                      {act.sub}
-                    </Text>
-                  </Pressable>
-                ))}
-              </ScrollView>
+              <View style={styles.quickActionsGrid}>
+                {quickActions.map((act, idx) => {
+                  const isLastOdd = idx === quickActions.length - 1 && quickActions.length % 2 === 1;
+                  return (
+                    <Pressable
+                      key={act.key}
+                      onPress={act.onPress}
+                      style={({ pressed }) => [
+                        styles.quickCard,
+                        isLastOdd && styles.quickCardWide,
+                        act.key === 'camera' && !act.locked && styles.quickCardHighlight,
+                        act.locked && styles.quickCardLocked,
+                        pressed && styles.cardPressed,
+                      ]}
+                    >
+                      {isLastOdd ? (
+                        <>
+                          <View style={[styles.quickIconBox, { backgroundColor: act.iconBg, marginBottom: 0 }]}>
+                            {act.icon}
+                          </View>
+                          <View style={styles.quickWideBody}>
+                            <Text style={styles.quickTitle} numberOfLines={1}>
+                              {act.title}
+                            </Text>
+                            <Text style={styles.quickSub} numberOfLines={1}>
+                              {act.sub}
+                            </Text>
+                          </View>
+                          {act.locked ? (
+                            <View style={styles.quickLockBadge}>
+                              <Lock size={12} color={colors.textMuted} />
+                            </View>
+                          ) : (
+                            <ChevronRight size={18} color={colors.textLight} />
+                          )}
+                        </>
+                      ) : (
+                        <>
+                          <View style={styles.quickCardTopRow}>
+                            <View style={[styles.quickIconBox, { backgroundColor: act.iconBg }]}>
+                              {act.icon}
+                            </View>
+                            {act.locked && (
+                              <View style={styles.quickLockBadge}>
+                                <Lock size={12} color={colors.textMuted} />
+                              </View>
+                            )}
+                          </View>
+                          <Text style={styles.quickTitle} numberOfLines={1}>
+                            {act.title}
+                          </Text>
+                          <Text style={styles.quickSub} numberOfLines={1}>
+                            {act.sub}
+                          </Text>
+                        </>
+                      )}
+                    </Pressable>
+                  );
+                })}
+              </View>
 
               {/* Recent Activity & Alerts */}
               <View style={styles.sectionHeader}>
@@ -602,9 +679,9 @@ const styles = StyleSheet.create({
     backgroundColor: '#E2E8F0',
   },
   sectionLinkText: { fontSize: 12.5, fontWeight: '700', color: colors.primary },
-  quickActionsRow: { gap: 10, paddingVertical: 2 },
+  quickActionsGrid: { flexDirection: 'row', flexWrap: 'wrap', gap: 10 },
   quickCard: {
-    width: 120,
+    width: '48%',
     backgroundColor: colors.surface,
     borderRadius: radius.lg,
     padding: 12,
@@ -613,9 +690,38 @@ const styles = StyleSheet.create({
     gap: 6,
     ...cardShadow,
   },
+  quickCardWide: {
+    width: '100%',
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 12,
+    paddingVertical: 12,
+    paddingHorizontal: 14,
+  },
+  quickWideBody: { flex: 1, gap: 2 },
   quickCardHighlight: {
     borderColor: colors.primaryBorder,
     backgroundColor: '#F8FBFF',
+  },
+  quickCardLocked: {
+    opacity: 0.56,
+    backgroundColor: colors.surfaceMuted,
+    borderColor: colors.border,
+  },
+  quickCardTopRow: {
+    flexDirection: 'row',
+    alignItems: 'flex-start',
+    justifyContent: 'space-between',
+  },
+  quickLockBadge: {
+    width: 22,
+    height: 22,
+    borderRadius: 11,
+    backgroundColor: colors.surface,
+    borderWidth: 1,
+    borderColor: colors.border,
+    alignItems: 'center',
+    justifyContent: 'center',
   },
   cardPressed: {
     backgroundColor: '#E2E8F0',

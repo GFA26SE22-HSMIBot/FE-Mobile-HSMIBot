@@ -26,7 +26,7 @@ export function useHouseReadAccess(houseId: number | null, role: MemberRole | un
       previous?.houseId === houseId && previous.policy !== null ? previous : undefined,
     );
     return watchHouseAccess(
-      (signal) => houseApi.getAccessPolicy(houseId, signal),
+      (signal) => houseApi.getMyPermissions(houseId, signal),
       (policy) => setSnapshot((previous) => mergeHousePolicySnapshot(previous, houseId, policy)),
     );
   }, [foreground, houseId, role, screen, revision]);

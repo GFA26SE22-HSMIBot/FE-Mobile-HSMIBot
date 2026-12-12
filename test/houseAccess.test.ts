@@ -12,32 +12,102 @@ import {
 } from '../src/services/houseAccess.ts';
 import type { HouseAccessPolicy } from '../src/services/houseApi.ts';
 
-const closed = {
+const closed: HouseAccessPolicy = {
   memberLiveViewEnabled: false,
   memberHistoryEnabled: false,
   memberMediaEnabled: false,
+  memberTeleopEnabled: false,
+  memberMissionRunEnabled: false,
+  memberRobotCommandEnabled: false,
+  memberWorkflowManageEnabled: false,
 };
 
 const settle = () => new Promise<void>((resolve) => setImmediate(resolve));
 
-test('a member with no grants receives three denial states without affecting the owner', () => {
+test('a member with no grants receives seven denial states without affecting the owner', () => {
   assert.deepEqual(readHouseAccess('MEMBER', closed), {
-    live: 'denied', history: 'denied', media: 'denied',
+    live: 'denied',
+    history: 'denied',
+    media: 'denied',
+    teleop: 'denied',
+    missionRun: 'denied',
+    robotCommand: 'denied',
+    workflowManage: 'denied',
   });
   assert.deepEqual(readHouseAccess('OWNER', closed), {
-    live: 'allowed', history: 'allowed', media: 'allowed',
+    live: 'allowed',
+    history: 'allowed',
+    media: 'allowed',
+    teleop: 'allowed',
+    missionRun: 'allowed',
+    robotCommand: 'allowed',
+    workflowManage: 'allowed',
   });
 });
 
 test('each house permission enables only its own content', () => {
   assert.deepEqual(readHouseAccess('MEMBER', { ...closed, memberLiveViewEnabled: true }), {
-    live: 'allowed', history: 'denied', media: 'denied',
+    live: 'allowed',
+    history: 'denied',
+    media: 'denied',
+    teleop: 'denied',
+    missionRun: 'denied',
+    robotCommand: 'denied',
+    workflowManage: 'denied',
   });
   assert.deepEqual(readHouseAccess('MEMBER', { ...closed, memberHistoryEnabled: true }), {
-    live: 'denied', history: 'allowed', media: 'denied',
+    live: 'denied',
+    history: 'allowed',
+    media: 'denied',
+    teleop: 'denied',
+    missionRun: 'denied',
+    robotCommand: 'denied',
+    workflowManage: 'denied',
   });
   assert.deepEqual(readHouseAccess('MEMBER', { ...closed, memberMediaEnabled: true }), {
-    live: 'denied', history: 'denied', media: 'allowed',
+    live: 'denied',
+    history: 'denied',
+    media: 'allowed',
+    teleop: 'denied',
+    missionRun: 'denied',
+    robotCommand: 'denied',
+    workflowManage: 'denied',
+  });
+  assert.deepEqual(readHouseAccess('MEMBER', { ...closed, memberTeleopEnabled: true }), {
+    live: 'denied',
+    history: 'denied',
+    media: 'denied',
+    teleop: 'allowed',
+    missionRun: 'denied',
+    robotCommand: 'denied',
+    workflowManage: 'denied',
+  });
+  assert.deepEqual(readHouseAccess('MEMBER', { ...closed, memberMissionRunEnabled: true }), {
+    live: 'denied',
+    history: 'denied',
+    media: 'denied',
+    teleop: 'denied',
+    missionRun: 'allowed',
+    robotCommand: 'denied',
+    workflowManage: 'denied',
+  });
+  assert.deepEqual(readHouseAccess('MEMBER', { ...closed, memberRobotCommandEnabled: true }), {
+    live: 'denied',
+    history: 'denied',
+    media: 'denied',
+    teleop: 'denied',
+    missionRun: 'denied',
+    robotCommand: 'allowed',
+    workflowManage: 'denied',
+  });
+  assert.deepEqual(readHouseAccess('MEMBER', { ...closed, memberWorkflowManageEnabled: true }), {
+    live: 'denied',
+    history: 'denied',
+    media: 'denied',
+    teleop: 'denied',
+    missionRun: 'denied',
+    robotCommand: 'denied',
+    workflowManage: 'allowed',
   });
 });
 
@@ -132,6 +202,10 @@ test('featureAccessMessage names the exact permission setting and keeps states d
     missionMedia: 'Xem & Tải Thư Viện Ảnh / Video',
     alertHistory: 'Xem Lịch Sử Tuần Tra & Cảnh Báo',
     alertEvidence: 'Xem & Tải Thư Viện Ảnh / Video',
+    teleop: 'Lái Robot thủ công',
+    missionRun: 'Chạy Nhiệm vụ & Gọi Robot',
+    robotCommand: 'Ra lệnh cho Robot',
+    workflowManage: 'Quản lý Quy trình & Lịch trình',
   };
   const expectedEnSetting: Record<HouseAccessFeature, string> = {
     live: 'Live Camera View',
@@ -141,6 +215,10 @@ test('featureAccessMessage names the exact permission setting and keeps states d
     missionMedia: 'Media Captures & Downloads',
     alertHistory: 'Mission History & Incident Alerts',
     alertEvidence: 'Media Captures & Downloads',
+    teleop: 'Manual Driving & E-Stop',
+    missionRun: 'Run Missions & Direct Go-To',
+    robotCommand: 'Voice & Assistant Commands',
+    workflowManage: 'Workflow & Schedule Management',
   };
 
   for (const feature of Object.keys(expectedViSetting) as HouseAccessFeature[]) {
@@ -193,4 +271,12 @@ test('mergeHousePolicySnapshot preserves verified policy across transient poll f
   // Switching to another house does NOT reuse house 10's verified policy if house 20's initial fetch fails.
   const otherHouseFailure: HousePolicySnapshot = mergeHousePolicySnapshot(updated, 20, null);
   assert.deepEqual(otherHouseFailure, { houseId: 20, policy: null });
+
+  // Granting or revoking a control permission (teleop / missionRun / robotCommand) triggers snapshot update.
+  const teleopGranted = mergeHousePolicySnapshot(updated, 10, {
+    ...revoked,
+    memberTeleopEnabled: true,
+  });
+  assert.notEqual(teleopGranted, updated);
+  assert.equal(teleopGranted.policy?.memberTeleopEnabled, true);
 });

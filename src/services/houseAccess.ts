@@ -2,6 +2,14 @@ import type { HouseAccessPolicy, MemberRole } from './houseApi';
 
 export type AccessState = 'allowed' | 'denied' | 'checking' | 'unavailable';
 export type AccessNoticeState = Exclude<AccessState, 'allowed'>;
+export type HouseAccessKey =
+  | 'live'
+  | 'history'
+  | 'media'
+  | 'teleop'
+  | 'missionRun'
+  | 'robotCommand'
+  | 'workflowManage';
 
 export function watchHouseAccess(
   read: (signal: AbortSignal) => Promise<HouseAccessPolicy>,
@@ -47,16 +55,28 @@ export function isHousePolicyDenied(error: unknown): boolean {
 export function readHouseAccess(
   role: MemberRole | undefined,
   policy?: HouseAccessPolicy | null,
-): Record<'live' | 'history' | 'media', AccessState> {
+): Record<HouseAccessKey, AccessState> {
   const fallback: AccessState =
     role !== 'MEMBER' ? 'allowed' : policy === null ? 'unavailable' : 'checking';
   if (role !== 'MEMBER' || !policy) {
-    return { live: fallback, history: fallback, media: fallback };
+    return {
+      live: fallback,
+      history: fallback,
+      media: fallback,
+      teleop: fallback,
+      missionRun: fallback,
+      robotCommand: fallback,
+      workflowManage: fallback,
+    };
   }
   return {
     live: policy.memberLiveViewEnabled ? 'allowed' : 'denied',
     history: policy.memberHistoryEnabled ? 'allowed' : 'denied',
     media: policy.memberMediaEnabled ? 'allowed' : 'denied',
+    teleop: policy.memberTeleopEnabled ? 'allowed' : 'denied',
+    missionRun: policy.memberMissionRunEnabled ? 'allowed' : 'denied',
+    robotCommand: policy.memberRobotCommandEnabled ? 'allowed' : 'denied',
+    workflowManage: policy.memberWorkflowManageEnabled ? 'allowed' : 'denied',
   };
 }
 
@@ -78,7 +98,11 @@ export type HouseAccessFeature =
   | 'missionHistory'
   | 'missionMedia'
   | 'alertHistory'
-  | 'alertEvidence';
+  | 'alertEvidence'
+  | 'teleop'
+  | 'missionRun'
+  | 'robotCommand'
+  | 'workflowManage';
 
 const FEATURE_ACCESS_COPY: Record<HouseAccessFeature, {
   vi: Record<AccessNoticeState, string>;
@@ -168,6 +192,54 @@ const FEATURE_ACCESS_COPY: Record<HouseAccessFeature, {
       unavailable: 'Couldn\'t check access to alert evidence.',
     },
   },
+  teleop: {
+    vi: {
+      checking: 'Đang kiểm tra quyền lái Robot thủ công…',
+      denied: 'Bạn chưa được cấp quyền lái Robot thủ công. Gia chủ có thể bật mục “Lái Robot thủ công”.',
+      unavailable: 'Không thể kiểm tra quyền lái Robot thủ công.',
+    },
+    en: {
+      checking: 'Checking access to manual driving…',
+      denied: 'You don\'t have access to drive the robot manually. The homeowner can turn on “Manual Driving & E-Stop”.',
+      unavailable: 'Couldn\'t check access to manual driving.',
+    },
+  },
+  missionRun: {
+    vi: {
+      checking: 'Đang kiểm tra quyền chạy nhiệm vụ…',
+      denied: 'Bạn chưa được cấp quyền tạo hoặc chạy nhiệm vụ tuần tra. Gia chủ có thể bật mục “Chạy Nhiệm vụ & Gọi Robot”.',
+      unavailable: 'Không thể kiểm tra quyền chạy nhiệm vụ.',
+    },
+    en: {
+      checking: 'Checking access to patrol missions…',
+      denied: 'You don\'t have access to create or run missions. The homeowner can turn on “Run Missions & Direct Go-To”.',
+      unavailable: 'Couldn\'t check access to patrol missions.',
+    },
+  },
+  robotCommand: {
+    vi: {
+      checking: 'Đang kiểm tra quyền ra lệnh cho Robot…',
+      denied: 'Bạn chưa được cấp quyền dùng Trợ lý & ra lệnh cho Robot. Gia chủ có thể bật mục “Ra lệnh cho Robot”.',
+      unavailable: 'Không thể kiểm tra quyền ra lệnh cho Robot.',
+    },
+    en: {
+      checking: 'Checking access to robot assistant…',
+      denied: 'You don\'t have access to command the robot. The homeowner can turn on “Voice & Assistant Commands”.',
+      unavailable: 'Couldn\'t check access to robot assistant.',
+    },
+  },
+  workflowManage: {
+    vi: {
+      checking: 'Đang kiểm tra quyền quản lý quy trình…',
+      denied: 'Bạn chưa được cấp quyền quản lý quy trình và lịch trình. Gia chủ có thể bật mục “Quản lý Quy trình & Lịch trình”.',
+      unavailable: 'Không thể kiểm tra quyền quản lý quy trình.',
+    },
+    en: {
+      checking: 'Checking access to workflow management…',
+      denied: 'You don\'t have access to manage workflows or schedules. The homeowner can turn on “Workflow & Schedule Management”.',
+      unavailable: 'Couldn\'t check access to workflow management.',
+    },
+  },
 };
 
 export function featureAccessMessage(feature: HouseAccessFeature, state: AccessNoticeState, vi: boolean): string {
@@ -190,7 +262,11 @@ export function mergeHousePolicySnapshot(
       previous.policy !== null &&
       previous.policy.memberLiveViewEnabled === nextPolicy.memberLiveViewEnabled &&
       previous.policy.memberHistoryEnabled === nextPolicy.memberHistoryEnabled &&
-      previous.policy.memberMediaEnabled === nextPolicy.memberMediaEnabled
+      previous.policy.memberMediaEnabled === nextPolicy.memberMediaEnabled &&
+      Boolean(previous.policy.memberTeleopEnabled) === Boolean(nextPolicy.memberTeleopEnabled) &&
+      Boolean(previous.policy.memberMissionRunEnabled) === Boolean(nextPolicy.memberMissionRunEnabled) &&
+      Boolean(previous.policy.memberRobotCommandEnabled) === Boolean(nextPolicy.memberRobotCommandEnabled) &&
+      Boolean(previous.policy.memberWorkflowManageEnabled) === Boolean(nextPolicy.memberWorkflowManageEnabled)
     ) {
       return previous;
     }

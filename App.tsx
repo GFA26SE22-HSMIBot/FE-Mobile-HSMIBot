@@ -253,7 +253,16 @@ function MobileApp() {
   }, [displayedHouseId]);
   // Quyền UI suy ra duy nhất từ membership của nhà đang chọn (OWNER -> admin, còn lại -> member).
   const role: UserRole = selectedHouse?.membership?.role === 'OWNER' ? 'admin' : 'member';
-  const { live: liveAccess, history: historyAccess, media: mediaAccess, retryAccess } = useHouseReadAccess(
+  const {
+    live: liveAccess,
+    history: historyAccess,
+    media: mediaAccess,
+    teleop: teleopAccess,
+    missionRun: missionRunAccess,
+    robotCommand: robotCommandAccess,
+    workflowManage: workflowManageAccess,
+    retryAccess,
+  } = useHouseReadAccess(
     isAuthenticated ? displayedHouseId : null,
     isAuthenticated ? selectedHouse?.membership.role : undefined,
     activeTab,
@@ -1331,7 +1340,10 @@ function MobileApp() {
             house={selectedHouse}
             houses={myHouses}
             houseLoading={isHouseLoading}
+            liveAccess={liveAccess}
             historyAccess={historyAccess}
+            missionRunAccess={missionRunAccess}
+            robotCommandAccess={robotCommandAccess}
             onSelectHouse={(house) => void loadHouseContext({ preferredHouse: house })}
             onOpenHousePicker={() => setShowHousePicker(true)}
             onNavigateTab={(target) => selectTab(target)}
@@ -1353,6 +1365,7 @@ function MobileApp() {
             liveAccess={liveAccess}
             historyAccess={historyAccess}
             mediaAccess={mediaAccess}
+            teleopAccess={teleopAccess}
             onRetryAccess={retryAccess}
             onOpenStrangerAlert={async (ev) => {
               const hid = selectedHouse?.house.houseId;
@@ -1420,6 +1433,8 @@ function MobileApp() {
             initialTab="missions"
             historyAccess={historyAccess}
             mediaAccess={mediaAccess}
+            missionRunAccess={missionRunAccess}
+            workflowManageAccess={workflowManageAccess}
             onRetryAccess={retryAccess}
             onDetailChange={setInDetailScreen}
           />
@@ -2763,6 +2778,8 @@ function MobileApp() {
         <RobotAssistantScreen
           house={selectedHouse}
           robotConnected={robotConnected}
+          robotCommandAccess={robotCommandAccess}
+          onRetryAccess={retryAccess}
           lang={isVI ? 'vi' : 'en'}
           onBack={() => setSubScreen('none')}
         />

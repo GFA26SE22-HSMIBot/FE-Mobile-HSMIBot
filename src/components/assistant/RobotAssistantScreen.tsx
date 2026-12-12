@@ -25,6 +25,12 @@ import {
 } from 'lucide-react-native';
 import { HouseDetail } from '../../services/houseApi';
 import {
+  featureAccessMessage,
+  isHousePolicyDenied,
+  type AccessState,
+} from '../../services/houseAccess';
+import { HouseAccessNotice } from '../common/HouseAccessNotice';
+import {
   assistantApi,
   ConversationDetail,
   ConversationMessage,
@@ -41,6 +47,8 @@ import { toast } from '../common/ToastHost';
 interface RobotAssistantScreenProps {
   house: HouseDetail | null;
   robotConnected: boolean;
+  robotCommandAccess: AccessState;
+  onRetryAccess: () => void;
   lang: 'vi' | 'en';
   onBack: () => void;
 }
@@ -55,11 +63,14 @@ interface PendingInteraction {
 export const RobotAssistantScreen: React.FC<RobotAssistantScreenProps> = ({
   house,
   robotConnected,
+  robotCommandAccess,
+  onRetryAccess,
   lang,
   onBack,
 }) => {
   const vi = lang === 'vi';
   const houseId = house?.house.houseId ?? null;
+  const canUseAssistant = robotCommandAccess === 'allowed';
 
   const [conversations, setConversations] = useState<ConversationSummary[]>([]);
   const [activeConversation, setActiveConversation] = useState<ConversationDetail | null>(null);
@@ -95,10 +106,11 @@ export const RobotAssistantScreen: React.FC<RobotAssistantScreenProps> = ({
   }, [houseId]);
 
   useEffect(() => {
-    if (!houseId) {
+    if (!houseId || !canUseAssistant) {
       setConversations([]);
       setActiveConversation(null);
       setMessages([]);
+      setPending(null);
       setBootstrapping(false);
       return;
     }
@@ -112,16 +124,19 @@ export const RobotAssistantScreen: React.FC<RobotAssistantScreenProps> = ({
         setActiveConversation(res.activeConversation);
         setMessages(res.activeConversation?.messages || []);
       })
-      .catch(() => {
+      .catch((err) => {
         if (!controller.signal.aborted) {
           setConversations([]);
+          if (isHousePolicyDenied(err)) {
+            onRetryAccess();
+          }
         }
       })
       .finally(() => {
         if (!controller.signal.aborted) setBootstrapping(false);
       });
     return () => controller.abort();
-  }, [houseId]);
+  }, [canUseAssistant, houseId, onRetryAccess]);
 
   const openHistoryDrawer = () => {
     setVisibleCount(INITIAL_HISTORY_LIMIT);
@@ -165,10 +180,16 @@ export const RobotAssistantScreen: React.FC<RobotAssistantScreenProps> = ({
       setHistoryOpen(false);
       void refreshHistoryList();
     } catch (err: any) {
-      toast.error(
-        err?.message || (vi ? 'Chưa tạo được hội thoại mới.' : 'Could not create conversation.'),
-        vi ? 'Trợ lý Robot' : 'Assistant',
-      );
+      const denied = isHousePolicyDenied(err);
+      const msg = denied
+        ? featureAccessMessage('robotCommand', 'denied', vi)
+        : err?.message || (vi ? 'Chưa tạo được hội thoại mới.' : 'Could not create conversation.');
+      if (denied) {
+        toast.warning(msg, vi ? 'Trợ lý Robot' : 'Assistant');
+        onRetryAccess();
+      } else {
+        toast.error(msg, vi ? 'Trợ lý Robot' : 'Assistant');
+      }
     } finally {
       setCreatingNew(false);
     }
@@ -184,7 +205,16 @@ export const RobotAssistantScreen: React.FC<RobotAssistantScreenProps> = ({
       setMessages(detail.messages || []);
       setHistoryOpen(false);
     } catch (err: any) {
-      toast.error(err?.message || (vi ? 'Không mở được hội thoại.' : 'Cannot open conversation.'), vi ? 'Lỗi' : 'Error');
+      const denied = isHousePolicyDenied(err);
+      const msg = denied
+        ? featureAccessMessage('robotCommand', 'denied', vi)
+        : err?.message || (vi ? 'Không mở được hội thoại.' : 'Cannot open conversation.');
+      if (denied) {
+        toast.warning(msg, vi ? 'Trợ lý Robot' : 'Assistant');
+        onRetryAccess();
+      } else {
+        toast.error(msg, vi ? 'Lỗi' : 'Error');
+      }
     } finally {
       setLoadingConvId(null);
     }
@@ -203,7 +233,16 @@ export const RobotAssistantScreen: React.FC<RobotAssistantScreenProps> = ({
       }
       toast.info(vi ? 'Đã xóa cuộc trò chuyện.' : 'Conversation deleted.', vi ? 'Trợ lý' : 'Assistant');
     } catch (err: any) {
-      toast.error(err?.message || (vi ? 'Chưa xóa được hội thoại.' : 'Delete failed.'), vi ? 'Lỗi' : 'Error');
+      const denied = isHousePolicyDenied(err);
+      const msg = denied
+        ? featureAccessMessage('robotCommand', 'denied', vi)
+        : err?.message || (vi ? 'Chưa xóa được hội thoại.' : 'Delete failed.');
+      if (denied) {
+        toast.warning(msg, vi ? 'Trợ lý Robot' : 'Assistant');
+        onRetryAccess();
+      } else {
+        toast.error(msg, vi ? 'Lỗi' : 'Error');
+      }
     } finally {
       setDeletingConvId(null);
     }
@@ -285,8 +324,10 @@ export const RobotAssistantScreen: React.FC<RobotAssistantScreenProps> = ({
 
       void refreshHistoryList();
     } catch (err: any) {
-      const errMsg =
-        err?.message || (vi ? 'Chưa gửi được yêu cầu tới Robot.' : 'Could not send command.');
+      const denied = isHousePolicyDenied(err);
+      const errMsg = denied
+        ? featureAccessMessage('robotCommand', 'denied', vi)
+        : err?.message || (vi ? 'Chưa gửi được yêu cầu tới Robot.' : 'Could not send command.');
       setMessages((prev) => [
         ...prev,
         {
@@ -296,7 +337,12 @@ export const RobotAssistantScreen: React.FC<RobotAssistantScreenProps> = ({
           createdAt: new Date().toISOString(),
         },
       ]);
-      toast.error(errMsg, vi ? 'Trợ lý Robot' : 'Assistant');
+      if (denied) {
+        toast.warning(errMsg, vi ? 'Trợ lý Robot' : 'Assistant');
+        onRetryAccess();
+      } else {
+        toast.error(errMsg, vi ? 'Trợ lý Robot' : 'Assistant');
+      }
     } finally {
       setSending(false);
     }
@@ -318,13 +364,15 @@ export const RobotAssistantScreen: React.FC<RobotAssistantScreenProps> = ({
           >
             <ArrowLeft size={19} color={colors.text} />
           </TouchableOpacity>
-          <TouchableOpacity
-            onPress={openHistoryDrawer}
-            style={styles.headerIconBtn}
-            accessibilityLabel={vi ? 'Lịch sử hội thoại' : 'Conversation history'}
-          >
-            <PanelLeft size={19} color={colors.text} />
-          </TouchableOpacity>
+          {canUseAssistant && (
+            <TouchableOpacity
+              onPress={openHistoryDrawer}
+              style={styles.headerIconBtn}
+              accessibilityLabel={vi ? 'Lịch sử hội thoại' : 'Conversation history'}
+            >
+              <PanelLeft size={19} color={colors.text} />
+            </TouchableOpacity>
+          )}
         </View>
 
         <View style={styles.headerCenter}>
@@ -345,18 +393,22 @@ export const RobotAssistantScreen: React.FC<RobotAssistantScreenProps> = ({
           </View>
         </View>
 
-        <TouchableOpacity
-          onPress={() => void handleNewConversation()}
-          disabled={!houseId || creatingNew}
-          style={[styles.newChatBtn, (!houseId || creatingNew) && styles.disabledBtn]}
-          accessibilityLabel={vi ? 'Cuộc trò chuyện mới' : 'New chat'}
-        >
-          {creatingNew ? (
-            <ActivityIndicator size="small" color={colors.primary} />
-          ) : (
-            <MessageSquarePlus size={18} color={colors.primary} />
-          )}
-        </TouchableOpacity>
+        {canUseAssistant ? (
+          <TouchableOpacity
+            onPress={() => void handleNewConversation()}
+            disabled={!houseId || creatingNew}
+            style={[styles.newChatBtn, (!houseId || creatingNew) && styles.disabledBtn]}
+            accessibilityLabel={vi ? 'Cuộc trò chuyện mới' : 'New chat'}
+          >
+            {creatingNew ? (
+              <ActivityIndicator size="small" color={colors.primary} />
+            ) : (
+              <MessageSquarePlus size={18} color={colors.primary} />
+            )}
+          </TouchableOpacity>
+        ) : (
+          <View style={styles.headerIconBtn} />
+        )}
       </View>
 
       <KeyboardAvoidingView
@@ -373,6 +425,15 @@ export const RobotAssistantScreen: React.FC<RobotAssistantScreenProps> = ({
             <Text style={styles.emptySub}>
               {vi ? 'Hãy tham gia một ngôi nhà để ra lệnh cho Robot.' : 'Join a home to give commands to your robot.'}
             </Text>
+          </View>
+        ) : !canUseAssistant ? (
+          <View style={{ padding: 16 }}>
+            <HouseAccessNotice
+              state={robotCommandAccess}
+              vi={vi}
+              message={featureAccessMessage('robotCommand', robotCommandAccess, vi)}
+              onRetry={onRetryAccess}
+            />
           </View>
         ) : bootstrapping ? (
           <View style={styles.centerEmpty}>
