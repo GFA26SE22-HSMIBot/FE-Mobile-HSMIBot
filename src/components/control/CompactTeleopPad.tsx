@@ -35,6 +35,7 @@ import {
 } from '../../services/teleopSpeed';
 import { cardShadow, colors, radius } from '../../theme/tokens';
 import { toast } from '../common/ToastHost';
+import { featureAccessMessage, isHousePolicyDenied } from '../../services/houseAccess';
 
 interface CompactTeleopPadProps {
   houseId: number | null;
@@ -42,6 +43,7 @@ interface CompactTeleopPadProps {
   robotOnline: boolean;
   robotBusy?: boolean;
   lang: 'vi' | 'en';
+  onPolicyDenied?: () => void;
 }
 
 type Direction = 'forward' | 'backward' | 'left' | 'right';
@@ -152,6 +154,7 @@ export const CompactTeleopPad: React.FC<CompactTeleopPadProps> = ({
   robotOnline,
   robotBusy = false,
   lang,
+  onPolicyDenied,
 }) => {
   const vi = lang === 'vi';
   const [linearSpeed, setLinearSpeed] = useState<number>(DEFAULT_LINEAR_SPEED);
@@ -218,7 +221,10 @@ export const CompactTeleopPad: React.FC<CompactTeleopPadProps> = ({
         if (mountedRef.current) setStatusNote('');
       } catch (err: any) {
         if (!mountedRef.current) return;
-        const msg = err?.message || (vi ? 'Không gửi được lệnh lái.' : 'Drive command failed.');
+        const denied = isHousePolicyDenied(err);
+        const msg = denied
+          ? featureAccessMessage('teleop', 'denied', vi)
+          : err?.message || (vi ? 'Không gửi được lệnh lái.' : 'Drive command failed.');
         setStatusNote(msg);
         if (timerRef.current) {
           clearInterval(timerRef.current);
@@ -226,12 +232,15 @@ export const CompactTeleopPad: React.FC<CompactTeleopPadProps> = ({
         }
         activeDirRef.current = null;
         setActiveDir(null);
-        if (isStop || err?.status === 409) {
+        if (denied) {
+          toast.warning(msg, vi ? 'Điều khiển' : 'Control');
+          onPolicyDenied?.();
+        } else if (isStop || err?.status === 409) {
           toast.warning(msg, vi ? 'Điều khiển' : 'Control');
         }
       }
     },
-    [houseId, robotId, vi],
+    [houseId, onPolicyDenied, robotId, vi],
   );
 
   const startHold = (dir: Direction) => {

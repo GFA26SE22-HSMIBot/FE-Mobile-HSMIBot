@@ -32,6 +32,29 @@ export interface HouseAccessPolicy {
   memberLiveViewEnabled: boolean;
   memberHistoryEnabled: boolean;
   memberMediaEnabled: boolean;
+  memberTeleopEnabled?: boolean;
+  memberMissionRunEnabled?: boolean;
+  memberRobotCommandEnabled?: boolean;
+  memberWorkflowManageEnabled?: boolean;
+}
+
+export interface MemberPermissionView {
+  houseMemberId: number;
+  accountId?: number | null;
+  displayName: string;
+  email?: string | null;
+  role: MemberRole;
+  hasAccount: boolean;
+  customized: boolean;
+  liveViewEnabled: boolean;
+  historyEnabled: boolean;
+  mediaEnabled: boolean;
+  teleopEnabled: boolean;
+  missionRunEnabled: boolean;
+  robotCommandEnabled: boolean;
+  workflowManageEnabled: boolean;
+  revision: number;
+  updatedAt?: string | null;
 }
 
 export interface PageView<T> {
@@ -144,6 +167,53 @@ export const houseApi = {
       typeof policy.memberMediaEnabled !== 'boolean'
     ) throw new Error('Invalid house access policy');
     return policy;
+  },
+  async getMyPermissions(houseId: number, signal?: AbortSignal): Promise<HouseAccessPolicy> {
+    try {
+      const view = await read<MemberPermissionView>(`/api/houses/${houseId}/member-permissions/me`, {
+        signal,
+        cache: 'no-store',
+      });
+      if (
+        typeof view?.liveViewEnabled !== 'boolean' ||
+        typeof view.historyEnabled !== 'boolean' ||
+        typeof view.mediaEnabled !== 'boolean'
+      ) {
+        throw new Error('Invalid member permissions');
+      }
+      return {
+        memberLiveViewEnabled: view.liveViewEnabled,
+        memberHistoryEnabled: view.historyEnabled,
+        memberMediaEnabled: view.mediaEnabled,
+        memberTeleopEnabled: Boolean(view.teleopEnabled),
+        memberMissionRunEnabled: Boolean(view.missionRunEnabled),
+        memberRobotCommandEnabled: Boolean(view.robotCommandEnabled),
+        memberWorkflowManageEnabled: Boolean(view.workflowManageEnabled),
+      };
+    } catch (error) {
+      if (error instanceof RuntimeApiError && error.status === 403) {
+        return {
+          memberLiveViewEnabled: false,
+          memberHistoryEnabled: false,
+          memberMediaEnabled: false,
+          memberTeleopEnabled: false,
+          memberMissionRunEnabled: false,
+          memberRobotCommandEnabled: false,
+          memberWorkflowManageEnabled: false,
+        };
+      }
+      if (error instanceof RuntimeApiError && error.status === 404) {
+        const legacy = await this.getAccessPolicy(houseId, signal);
+        return {
+          ...legacy,
+          memberTeleopEnabled: false,
+          memberMissionRunEnabled: false,
+          memberRobotCommandEnabled: false,
+          memberWorkflowManageEnabled: false,
+        };
+      }
+      throw error;
+    }
   },
   updateHouse(houseId: number, data: HouseWrite) {
     return read<HouseView>(`/api/houses/${houseId}`, { method: 'PUT', ...jsonBody(data) });

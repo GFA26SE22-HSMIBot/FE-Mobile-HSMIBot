@@ -1,6 +1,16 @@
 # Tiến Độ & Nhật Ký Kiểm Tra (`FE-Mobile-HSMIBot`)
 
-Cập nhật lần cuối: **2026-12-08** (Asia/Ho_Chi_Minh).
+Cập nhật lần cuối: **2026-12-12** (Asia/Ho_Chi_Minh).
+
+## Quy chuẩn UX & Phân quyền 7 chức năng (`specs/PERMISSIONS_UX.md`)
+
+- Ghi nhận quy chuẩn 3 kiểu xử lý UI cho người dùng cuối khi chưa được cấp quyền trong `specs/PERMISSIONS_UX.md`:
+  1. **Ẩn đi (`Hide`):** Cụm lái tay `CompactTeleopPad` dưới khung Camera khi chưa có quyền `TELEOP`; các nút quản trị quy trình/lịch trình (`WORKFLOW_MANAGE`).
+  2. **Làm mờ + Ổ khóa 🔒 + Toast nhẹ (`Dimmed + Lock + Toast`):** Các ô *Thao tác nhanh* trên `OverviewPanel` (`Mở Camera`, `Trợ lý Robot`, `Tuần tra`, `Nhật ký`) và các nút *Tạo / Chạy / Dừng nhiệm vụ* trong `MissionWorkspace` (`MISSION_RUN`).
+  3. **Màn hình / Khối khóa lịch sự (`HouseAccessNotice`):** Các tab chính (`Camera`, `Nhật ký`), màn hình `RobotAssistantScreen` (`ROBOT_COMMAND`), và khóa cục bộ khung ảnh/video bằng chứng (`MEDIA`).
+- Đồng bộ API mới `GET /api/houses/{houseId}/member-permissions/me` qua `houseApi.getMyPermissions` (có fallback `404` về `/access-policy` và `403` khóa toàn bộ) cùng xử lý thu hồi tức thời `403 HOUSE_POLICY_DENIED`.
+- Đổi **Thao tác nhanh** trên `OverviewPanel.tsx` từ cuộn ngang sang lưới 2 cột hiển thị đầy đủ 5 chức năng (`Mở Camera`, `Trợ lý Robot`, `Tuần tra`, `Nhật ký`, `Cảm biến`).
+- Kiểm chứng thực tế trên máy ảo Android (`emulator-5554`) kết nối `https://hsmibot.io.vn`: đồng bộ cấp/thu hồi quyền trực tiếp từ Web sang Mobile (~5 giây không cần khởi động lại app).
 
 ## Chọn nhà sau khi chấp nhận lời mời
 
@@ -31,5 +41,5 @@ Cập nhật lần cuối: **2026-12-08** (Asia/Ho_Chi_Minh).
 - **Thời gian & Ngôn ngữ:** Chuẩn hóa toàn bộ thời gian UTC -> `Asia/Ho_Chi_Minh` qua `src/utils/dateTime.ts`; loại bỏ `#ID` và thuật ngữ kỹ thuật; đồng bộ Toast góc dưới bên phải và nút Google 4 màu.
 
 ## Kết quả Kiểm tra Gần nhất
-- `FE-Mobile-HSMIBot`: `npx tsc --noEmit` (**0 lỗi**), `npm test` (**23/23 PASS**).
+- `FE-Mobile-HSMIBot`: `npm run lint` (`tsc --noEmit`: **0 lỗi**), `npm test` (**40/40 PASS**).
 - Android emulator (`emulator-5554`): Đã kiểm tra thực tế Camera stream qua `MjpegCanvasPlayer` đạt **`LIVE • 14 FPS`** mượt liên tục (hết nháy đen & hết nhiễu sọc, không cảnh báo), nút phóng to toàn màn hình ngang, Skeleton loading ở Cảnh báo, và bộ lọc/cảm biến LIVE.

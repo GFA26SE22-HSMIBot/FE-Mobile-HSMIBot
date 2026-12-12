@@ -19,6 +19,7 @@ import * as Crypto from 'expo-crypto';
 import {
   ArrowLeft,
   ChevronRight,
+  Lock,
   Play,
   Plus,
   RotateCcw,
@@ -65,6 +66,8 @@ interface Props {
   onDetailChange?: (isDetail: boolean) => void;
   historyAccess: AccessState;
   mediaAccess: AccessState;
+  missionRunAccess: AccessState;
+  workflowManageAccess: AccessState;
   onRetryAccess: () => void;
 }
 
@@ -175,6 +178,8 @@ export function MissionWorkspace(props: Props) {
           onDetailChange={props.onDetailChange}
           historyAccess={props.historyAccess}
           mediaAccess={props.mediaAccess}
+          missionRunAccess={props.missionRunAccess}
+          workflowManageAccess={props.workflowManageAccess}
           onRetryAccess={props.onRetryAccess}
         />
       ) : (
@@ -194,6 +199,8 @@ function HouseWorkspace({
   onDetailChange,
   historyAccess,
   mediaAccess,
+  missionRunAccess,
+  workflowManageAccess,
   onRetryAccess,
 }: {
   houseId: number;
@@ -203,8 +210,11 @@ function HouseWorkspace({
   onDetailChange?: (isDetail: boolean) => void;
   historyAccess: AccessState;
   mediaAccess: AccessState;
+  missionRunAccess: AccessState;
+  workflowManageAccess: AccessState;
   onRetryAccess: () => void;
 }) {
+  void workflowManageAccess; // Mobile hides workflow/schedule authoring; enforced by Backend WORKFLOW_MANAGE.
   const c = copy[lang];
   const vi = lang === 'vi';
   const [chosenTab, setTab] = useState<Tab | null>(null);
@@ -467,7 +477,19 @@ function HouseWorkspace({
     modalEnabled.length > 0 &&
     modalUnsupported.length === 0;
 
+  const canRunMission = missionRunAccess === 'allowed';
+  const notifyMissionRunDenied = () => {
+    toast.info(
+      featureAccessMessage('missionRun', missionRunAccess === 'allowed' ? 'denied' : missionRunAccess, vi),
+      vi ? 'Nhiệm vụ' : 'Missions',
+    );
+  };
+
   const openCreateMissionModal = (preselectWorkflowId?: number) => {
+    if (!canRunMission) {
+      notifyMissionRunDenied();
+      return;
+    }
     const targetId =
       preselectWorkflowId ||
       selectedWorkflowId ||
@@ -480,6 +502,10 @@ function HouseWorkspace({
   };
 
   const createMission = async () => {
+    if (!canRunMission) {
+      notifyMissionRunDenied();
+      return;
+    }
     if (!canCreate || !modalWorkflow || busyRef.current) return;
     busyRef.current = true;
     setBusy(true);
@@ -511,10 +537,20 @@ function HouseWorkspace({
         vi ? 'Thành công' : 'Success'
       );
     } catch (e) {
-      const msg = e instanceof Error ? e.message : c.unchanged;
+      const denied = isHousePolicyDenied(e);
+      const msg = denied
+        ? featureAccessMessage('missionRun', 'denied', vi)
+        : e instanceof Error
+        ? e.message
+        : c.unchanged;
       if (mounted.current) {
         setError(msg);
-        toast.error(msg, vi ? 'Lỗi' : 'Error');
+        if (denied) {
+          toast.warning(msg, vi ? 'Nhiệm vụ' : 'Missions');
+          onRetryAccess();
+        } else {
+          toast.error(msg, vi ? 'Lỗi' : 'Error');
+        }
       }
     } finally {
       busyRef.current = false;
@@ -526,6 +562,10 @@ function HouseWorkspace({
   };
 
   const control = async (action: 'start' | 'cancel') => {
+    if (!canRunMission) {
+      notifyMissionRunDenied();
+      return;
+    }
     if (!mission || busyRef.current) return;
     busyRef.current = true;
     setBusy(true);
@@ -548,10 +588,20 @@ function HouseWorkspace({
         );
       }
     } catch (e) {
-      const msg = e instanceof Error ? e.message : c.unchanged;
+      const denied = isHousePolicyDenied(e);
+      const msg = denied
+        ? featureAccessMessage('missionRun', 'denied', vi)
+        : e instanceof Error
+        ? e.message
+        : c.unchanged;
       if (mounted.current) {
         setError(msg);
-        toast.error(msg, vi ? 'Lỗi' : 'Error');
+        if (denied) {
+          toast.warning(msg, vi ? 'Nhiệm vụ' : 'Missions');
+          onRetryAccess();
+        } else {
+          toast.error(msg, vi ? 'Lỗi' : 'Error');
+        }
       }
     } finally {
       busyRef.current = false;
@@ -837,10 +887,10 @@ function HouseWorkspace({
             <Text style={styles.backBtnText}>{vi ? 'Quay lại' : 'Back'}</Text>
           </TouchableOpacity>
           <TouchableOpacity
-            style={styles.headerActionPill}
+            style={[styles.headerActionPill, !canRunMission && styles.lockedActionBtn]}
             onPress={() => openCreateMissionModal(selectedWorkflowId)}
           >
-            <Plus size={14} color="#FFFFFF" />
+            {canRunMission ? <Plus size={14} color="#FFFFFF" /> : <Lock size={13} color="#FFFFFF" />}
             <Text style={styles.headerActionText}>
               {vi ? 'Chạy kịch bản' : 'New Patrol'}
             </Text>
@@ -927,10 +977,10 @@ function HouseWorkspace({
               )}
 
               <TouchableOpacity
-                style={styles.primaryModalBtn}
+                style={[styles.primaryModalBtn, !canRunMission && styles.lockedActionBtn]}
                 onPress={() => openCreateMissionModal(workflow.workflowId)}
               >
-                <Play size={16} color="#FFFFFF" />
+                {canRunMission ? <Play size={16} color="#FFFFFF" /> : <Lock size={15} color="#FFFFFF" />}
                 <Text style={styles.primaryModalBtnText}>
                   {vi ? 'Tạo chuyến tuần tra từ kịch bản này' : 'Schedule Patrol from Routine'}
                 </Text>
@@ -994,14 +1044,16 @@ function HouseWorkspace({
                 <View style={styles.row}>
                   {mission.status === 'QUEUED' && (
                     <TouchableOpacity
-                      style={[styles.primaryActionHalf, busy && styles.disabled]}
+                      style={[styles.primaryActionHalf, busy && styles.disabled, !canRunMission && styles.lockedActionBtn]}
                       disabled={busy}
                       onPress={() => void control('start')}
                     >
                       {busy && busyAction === 'start' ? (
                         <ActivityIndicator size="small" color="#FFFFFF" />
-                      ) : (
+                      ) : canRunMission ? (
                         <Play size={15} color="#FFFFFF" />
+                      ) : (
+                        <Lock size={14} color="#FFFFFF" />
                       )}
                       <Text style={styles.buttonText}>
                         {busy && busyAction === 'start' ? (vi ? 'Đang gửi...' : 'Starting...') : c.start}
@@ -1010,14 +1062,16 @@ function HouseWorkspace({
                   )}
                   {!TERMINAL.has(mission.status) && mission.status !== 'CANCEL_REQUESTED' && (
                     <TouchableOpacity
-                      style={[styles.cancelActionHalf, busy && styles.disabled]}
+                      style={[styles.cancelActionHalf, busy && styles.disabled, !canRunMission && styles.lockedActionBtn]}
                       disabled={busy}
                       onPress={() => void control('cancel')}
                     >
                       {busy && busyAction === 'cancel' ? (
                         <ActivityIndicator size="small" color="#DC2626" />
-                      ) : (
+                      ) : canRunMission ? (
                         <Square size={14} color="#DC2626" />
+                      ) : (
+                        <Lock size={14} color="#DC2626" />
                       )}
                       <Text style={styles.cancelActionText}>
                         {busy && busyAction === 'cancel' ? (vi ? 'Đang dừng...' : 'Stopping...') : c.cancel}
@@ -1227,10 +1281,14 @@ function HouseWorkspace({
 
               {mode !== 'history' && (
                 <Pressable
-                  style={({ pressed }) => [styles.newMissionBtn, pressed && styles.newMissionBtnPressed]}
+                  style={({ pressed }) => [
+                    styles.newMissionBtn,
+                    !canRunMission && styles.lockedActionBtn,
+                    pressed && styles.newMissionBtnPressed,
+                  ]}
                   onPress={() => openCreateMissionModal()}
                 >
-                  <Plus size={16} color="#FFFFFF" />
+                  {canRunMission ? <Plus size={16} color="#FFFFFF" /> : <Lock size={15} color="#FFFFFF" />}
                   <Text style={styles.newMissionBtnText}>
                     {vi ? 'Tạo nhiệm vụ' : 'Create Mission'}
                   </Text>
@@ -1348,11 +1406,11 @@ function HouseWorkspace({
               </Text>
             </View>
             <TouchableOpacity
-              style={styles.patrolQuickCreateBtn}
+              style={[styles.patrolQuickCreateBtn, !canRunMission && styles.lockedActionBtn]}
               activeOpacity={0.85}
               onPress={() => openCreateMissionModal()}
             >
-              <Plus size={15} color="#FFFFFF" />
+              {canRunMission ? <Plus size={15} color="#FFFFFF" /> : <Lock size={14} color="#FFFFFF" />}
               <Text style={styles.patrolQuickCreateText}>
                 {vi ? 'Tạo mới' : 'Create'}
               </Text>
@@ -1506,6 +1564,7 @@ const styles = StyleSheet.create({
     alignItems: 'center',
   },
   disabled: { opacity: 0.45 },
+  lockedActionBtn: { opacity: 0.55 },
   buttonText: { color: '#FFFFFF', fontWeight: '800', fontSize: 13 },
   newMissionBtn: {
     backgroundColor: '#2563EB',

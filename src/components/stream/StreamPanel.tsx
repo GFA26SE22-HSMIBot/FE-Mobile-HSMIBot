@@ -48,6 +48,7 @@ interface StreamPanelProps {
   liveAccess: AccessState;
   historyAccess: AccessState;
   mediaAccess: AccessState;
+  teleopAccess: AccessState;
   onRetryAccess: () => void;
 }
 
@@ -68,6 +69,7 @@ export const StreamPanel: React.FC<StreamPanelProps> = ({
   liveAccess,
   historyAccess,
   mediaAccess,
+  teleopAccess,
   onRetryAccess,
 }) => {
   const vi = lang === 'vi';
@@ -528,14 +530,17 @@ export const StreamPanel: React.FC<StreamPanelProps> = ({
                   </View>
                 )}
 
-                {/* Compact Teleop right below Camera */}
-                <CompactTeleopPad
-                  houseId={houseId}
-                  robotId={robotId}
-                  robotOnline={Boolean(robotStatus?.online)}
-                  robotBusy={Boolean(robotStatus?.navigation?.armed)}
-                  lang={lang}
-                />
+                {/* Compact Teleop right below Camera — Pattern 1: Hide when TELEOP is not allowed */}
+                {teleopAccess === 'allowed' && (
+                  <CompactTeleopPad
+                    houseId={houseId}
+                    robotId={robotId}
+                    robotOnline={Boolean(robotStatus?.online)}
+                    robotBusy={Boolean(robotStatus?.navigation?.armed)}
+                    lang={lang}
+                    onPolicyDenied={onRetryAccess}
+                  />
+                )}
               </>
             )}
 
