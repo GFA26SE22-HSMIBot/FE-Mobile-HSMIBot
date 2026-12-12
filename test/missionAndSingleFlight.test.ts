@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { singleFlight } from '../src/services/singleFlight.ts';
-import { copy } from '../src/components/missions/missionCopy.ts';
+import { copy, formatMissionActor } from '../src/components/missions/missionCopy.ts';
 
 test('singleFlight deduplicates concurrent calls and resets after completion', async () => {
   let runs = 0;
@@ -31,4 +31,12 @@ test('missionCopy provides complete vi and en localization keys without missing 
   assert.ok(viKeys.includes('start'));
   assert.ok(viKeys.includes('cancel'));
   assert.ok(viKeys.includes('routeBlocked'));
+});
+
+test('formatMissionActor resolves member name cleanly and labels scheduled triggers', () => {
+  assert.equal(formatMissionActor({ triggerType: 'MANUAL', requestedByName: '  Nguyễn Công Hậu  ' }, true), 'Nguyễn Công Hậu');
+  assert.equal(formatMissionActor({ triggerType: 'SCHEDULE', requestedByName: 'Gia chủ' }, true), 'Lịch tự động');
+  assert.equal(formatMissionActor({ triggerType: 'SCHEDULED', requestedByName: null }, false), 'Scheduled');
+  assert.equal(formatMissionActor({ triggerType: 'MANUAL', requestedByName: '   ' }, true), null);
+  assert.equal(formatMissionActor(null, true), null);
 });
