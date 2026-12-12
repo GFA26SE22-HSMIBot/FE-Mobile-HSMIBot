@@ -34,6 +34,7 @@ import { OverviewSkeleton } from '../common/Skeleton';
 import { runtimeApi } from '../../services/runtimeApi';
 import { EnvironmentReading, Mission, Robot, RobotStatus } from '../../services/runtimeClient';
 import { formatTimeOnly } from '../../utils/dateTime';
+import { formatMissionActor } from '../missions/missionCopy';
 import { cardShadow, colors, radius } from '../../theme/tokens';
 
 export type OverviewTargetTab = 'stream' | 'workflow' | 'alerts';
@@ -548,7 +549,7 @@ export const OverviewPanel: React.FC<OverviewPanelProps> = ({
                       ? `${friendlyMissionStatus(latestMission.status, vi)} · ${formatTimeOnly(
                           latestMission.createdAt,
                           vi,
-                        )}`
+                        )}${formatMissionActor(latestMission, vi) ? ` · ${formatMissionActor(latestMission, vi)}` : ''}`
                       : vi
                       ? 'Nhấn để chọn kịch bản tuần tra cho Robot'
                       : 'Tap to start a home patrol'}

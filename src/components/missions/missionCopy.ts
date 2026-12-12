@@ -94,3 +94,16 @@ export const copy = {
     routeMapHint: 'Detailed map view is available on the Web portal.',
   },
 };
+
+export function formatMissionActor(
+  mission: { triggerType?: string | null; requestedByName?: string | null } | null | undefined,
+  vi: boolean,
+): string | null {
+  if (!mission) return null;
+  const trigger = (mission.triggerType || '').trim().toUpperCase();
+  if (trigger === 'SCHEDULE' || trigger === 'SCHEDULED') {
+    return vi ? 'Lịch tự động' : 'Scheduled';
+  }
+  const name = (mission.requestedByName || '').trim();
+  return name || null;
+}

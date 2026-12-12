@@ -19,6 +19,7 @@ import * as Crypto from 'expo-crypto';
 import {
   ArrowLeft,
   ChevronRight,
+  Clock,
   Lock,
   Play,
   Plus,
@@ -26,6 +27,7 @@ import {
   Route,
   SlidersHorizontal,
   Square,
+  User,
   X,
 } from 'lucide-react-native';
 import type { HouseDetail } from '../../services/houseApi';
@@ -49,7 +51,7 @@ import {
   TERMINAL,
   Workflow,
 } from '../../services/runtimeClient';
-import { copy } from './missionCopy';
+import { copy, formatMissionActor } from './missionCopy';
 import { formatDateTime } from '../../utils/dateTime';
 import { toast } from '../common/ToastHost';
 
@@ -1030,6 +1032,21 @@ function HouseWorkspace({
                 <Text style={styles.stepSub}>
                   {formatDateTime(mission.createdAt, vi)}
                 </Text>
+                {(() => {
+                  const actor = formatMissionActor(mission, vi);
+                  if (!actor) return null;
+                  const trig = (mission.triggerType || '').trim().toUpperCase();
+                  const isSched = trig === 'SCHEDULE' || trig === 'SCHEDULED';
+                  return (
+                    <View style={styles.actorMetaRow}>
+                      {isSched ? <Clock size={13} color="#475569" /> : <User size={13} color="#475569" />}
+                      <Text style={styles.actorMetaText}>
+                        {vi ? 'Người thực hiện: ' : 'Triggered by: '}
+                        {actor}
+                      </Text>
+                    </View>
+                  );
+                })()}
 
                 {mission.status === 'CANCEL_REQUESTED' && (
                   <Text style={styles.message}>{c.pendingCancel}</Text>
@@ -1335,6 +1352,7 @@ function HouseWorkspace({
           }
           renderItem={({ item: m }) => {
             const st = formatStatusBadge(m.status, vi);
+            const actor = formatMissionActor(m, vi);
             return (
               <Pressable
                 style={({ pressed }) => [styles.card, pressed && styles.pressedGreySurface]}
@@ -1348,7 +1366,10 @@ function HouseWorkspace({
                     <Text style={[styles.statusPillText, { color: st.fg }]}>{st.label}</Text>
                   </View>
                 </View>
-                <Text style={styles.stepSub}>{formatDateTime(m.createdAt, vi)}</Text>
+                <Text style={styles.stepSub}>
+                  {formatDateTime(m.createdAt, vi)}
+                  {actor ? ` · ${actor}` : ''}
+                </Text>
               </Pressable>
             );
           }}
@@ -1538,6 +1559,8 @@ const styles = StyleSheet.create({
   stepTitle: { fontSize: 13, fontWeight: '800', color: '#0F172A' },
   stepAction: { fontSize: 12, fontWeight: '700', color: '#2563EB' },
   stepSub: { fontSize: 12, color: '#475569', lineHeight: 18 },
+  actorMetaRow: { flexDirection: 'row', alignItems: 'center', gap: 6, marginTop: -2 },
+  actorMetaText: { fontSize: 12.5, fontWeight: '700', color: '#334155' },
   detailChips: { flexDirection: 'row', flexWrap: 'wrap', gap: 6, marginTop: 4 },
   detailChip: {
     backgroundColor: '#F1F5F9',
