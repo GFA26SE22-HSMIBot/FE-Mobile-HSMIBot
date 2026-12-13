@@ -94,6 +94,7 @@ const MISSION_STATUS_LABELS: Record<string, { vi: string; en: string; bg: string
   FAILED: { vi: 'Chưa hoàn tất', en: 'Incomplete', bg: '#FEE2E2', fg: '#DC2626' },
   CANCELED: { vi: 'Đã dừng', en: 'Stopped', bg: '#F1F5F9', fg: '#64748B' },
   CANCELLED: { vi: 'Đã dừng', en: 'Stopped', bg: '#F1F5F9', fg: '#64748B' },
+  LOCALIZING: { vi: 'Robot đang xác định vị trí', en: 'Robot is finding its location', bg: '#DBEAFE', fg: '#1D4ED8' },
   CANCEL_REQUESTED: { vi: 'Đang dừng...', en: 'Stopping...', bg: '#FFEDD5', fg: '#C2410C' },
   RECONCILING: { vi: 'Đang cập nhật', en: 'Updating', bg: '#EDE9FE', fg: '#6D28D9' },
 };
@@ -131,6 +132,23 @@ function formatStatusBadge(status: string, vi: boolean) {
   const hit = MISSION_STATUS_LABELS[(status || '').toUpperCase()];
   if (hit) return { label: vi ? hit.vi : hit.en, bg: hit.bg, fg: hit.fg };
   return { label: status || '—', bg: '#F1F5F9', fg: '#475569' };
+}
+
+const PREPARATION_ERRORS: Record<string, { vi: string; en: string }> = {
+  LOCALIZATION_AMBIGUOUS: { vi: 'Robot tìm thấy nhiều vị trí tương tự trên bản đồ.', en: 'The robot found several similar locations on the map.' },
+  LOCALIZATION_TIMEOUT: { vi: 'Robot hết thời gian xác định vị trí.', en: 'The robot ran out of time to find its location.' },
+  LOCALIZATION_UNCERTAIN: { vi: 'Robot chưa xác định được vị trí đủ chính xác để bắt đầu.', en: 'The robot could not locate itself accurately enough to start.' },
+  LOCALIZATION_MAP_MISMATCH: { vi: 'Bản đồ của Robot khác bản đồ của nhiệm vụ.', en: 'The robot is using a different map from the mission.' },
+  LOCALIZATION_START_INVALID: { vi: 'Bản đồ chưa có điểm xuất phát hợp lệ.', en: 'The map has no valid starting point.' },
+  LOCALIZATION_SENSOR_UNAVAILABLE: { vi: 'Robot chưa nhận đủ dữ liệu cảm biến mới khi đứng yên.', en: 'The robot did not receive enough fresh sensor data while stationary.' },
+  LOCALIZATION_EMERGENCY_ACTIVE: { vi: 'Robot dừng chuẩn bị vì có cảnh báo cháy.', en: 'The robot stopped preparing because of a fire alert.' },
+  LOCALIZATION_STOPPED: { vi: 'Robot đã dừng xác định vị trí theo lệnh dừng.', en: 'The robot stopped locating itself after a stop command.' },
+  NAVIGATION_NOT_READY: { vi: 'Hệ thống điều hướng chưa sẵn sàng.', en: 'The navigation system is not ready.' },
+};
+
+function formatMissionError(error: string, vi: boolean): string {
+  const message = PREPARATION_ERRORS[error];
+  return message ? (vi ? message.vi : message.en) : error;
 }
 
 function formatStepDetails(config: unknown, vi: boolean): string[] {
@@ -997,7 +1015,7 @@ function HouseWorkspace({
 
   // 2. Dedicated Full-Screen Mission Detail View
   if (tab === 'missions' && missionId > 0) {
-    const statusMeta = mission ? formatStatusBadge(mission.status, vi) : null;
+    const statusMeta = mission ? formatStatusBadge(mission.executionPhase ?? mission.status, vi) : null;
     return (
       <View style={styles.container}>
         <View style={styles.detailHeader}>
@@ -1055,7 +1073,7 @@ function HouseWorkspace({
                   <Text style={styles.message}>{c.reconciling}</Text>
                 )}
                 {!!mission.errorMessage && (
-                  <Text style={styles.error}>{mission.errorMessage}</Text>
+                  <Text style={styles.error}>{formatMissionError(mission.errorMessage, vi)}</Text>
                 )}
 
                 <View style={styles.row}>
@@ -1131,7 +1149,7 @@ function HouseWorkspace({
                         <Text style={styles.stepTitle}>
                           {formatActionLabel(s.action, vi)} · {st.label}
                         </Text>
-                        {!!s.errorMessage && <Text style={styles.error}>{s.errorMessage}</Text>}
+                        {!!s.errorMessage && <Text style={styles.error}>{formatMissionError(s.errorMessage, vi)}</Text>}
                         {!!s.outputData && (
                           <Text style={styles.stepSub}>
                             {formatOutputSummary(s.outputData, vi)}
@@ -1351,7 +1369,7 @@ function HouseWorkspace({
             ) : undefined
           }
           renderItem={({ item: m }) => {
-            const st = formatStatusBadge(m.status, vi);
+            const st = formatStatusBadge(m.executionPhase ?? m.status, vi);
             const actor = formatMissionActor(m, vi);
             return (
               <Pressable
