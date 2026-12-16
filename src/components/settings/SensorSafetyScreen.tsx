@@ -21,6 +21,7 @@ import {
 import { HouseDetail } from '../../services/houseApi';
 import { type AccessState } from '../../services/houseAccess';
 import { alertApi, AlertItem } from '../../services/alertApi';
+import { sanitizeAlertMessage } from '../../services/alertDisplay';
 import { runtimeApi } from '../../services/runtimeApi';
 import { EnvironmentReading, RobotStatus } from '../../services/runtimeClient';
 import { sensorApi, SensorMetricCatalogItem, SensorThresholdItem } from '../../services/sensorApi';
@@ -152,10 +153,10 @@ export const SensorSafetyScreen: React.FC<SensorSafetyScreenProps> = ({
         val === null || val === undefined
           ? vi ? 'Chưa có dữ liệu' : 'Waiting'
           : val >= 600
-          ? vi ? `Cảnh báo (${val})` : `Alert (${val})`
+          ? vi ? `Cảnh báo · Chỉ số ${val}` : `Alert · Level ${val}`
           : val >= 350
-          ? vi ? `Cần chú ý (${val})` : `Elevated (${val})`
-          : vi ? `An toàn (${val})` : `Safe (${val})`,
+          ? vi ? `Cần chú ý · Chỉ số ${val}` : `Elevated · Level ${val}`
+          : vi ? `An toàn · Chỉ số ${val}` : `Safe · Level ${val}`,
     },
     {
       key: 'AIR_QUALITY',
@@ -168,10 +169,10 @@ export const SensorSafetyScreen: React.FC<SensorSafetyScreenProps> = ({
         val === null || val === undefined
           ? vi ? 'Chưa có dữ liệu' : 'Waiting'
           : val >= 600
-          ? vi ? `Kém (${val})` : `Poor (${val})`
+          ? vi ? `Kém · Chỉ số ${val}` : `Poor · Level ${val}`
           : val >= 380
-          ? vi ? `Trung bình (${val})` : `Moderate (${val})`
-          : vi ? `Trong lành (${val})` : `Fresh (${val})`,
+          ? vi ? `Trung bình · Chỉ số ${val}` : `Moderate · Level ${val}`
+          : vi ? `Trong lành · Chỉ số ${val}` : `Fresh · Level ${val}`,
     },
   ];
 
@@ -321,7 +322,7 @@ export const SensorSafetyScreen: React.FC<SensorSafetyScreenProps> = ({
                           {relatedAlert.title}
                         </Text>
                         <Text style={styles.alertSub} numberOfLines={2}>
-                          {relatedAlert.message} · {formatDateTime(relatedAlert.createdAt, vi)}
+                          {sanitizeAlertMessage(relatedAlert, vi)} · {formatDateTime(relatedAlert.createdAt, vi)}
                         </Text>
                       </View>
                     </View>

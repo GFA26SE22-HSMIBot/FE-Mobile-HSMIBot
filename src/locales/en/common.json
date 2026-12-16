@@ -40,7 +40,7 @@
   "underDev": {
     "badge": "🚧 FEATURE UNDER DEVELOPMENT",
     "title": "Feature Under Development",
-    "description": "This screen is configured with React Native + Expo production structure. Additional details can be implemented in subsequent phases."
+    "description": "This feature is currently being prepared and will arrive in an upcoming update."
   },
   "toast": {
     "success": "Success",

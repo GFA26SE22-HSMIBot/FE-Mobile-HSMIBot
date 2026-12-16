@@ -45,7 +45,7 @@ test('401/403/409/503 are visible errors, never empty successful Mission lists',
 });
 test('Endpoint errors do not send users to Sync Now', async () => {
   const api=createRuntimeClient(async()=>Response.json({code:'WORKFLOW_ENDPOINT_NOT_FOUND'},{status:409}));
-  await assert.rejects(api.start(7),e=>e instanceof Error && /endpointKey/.test(e.message) && !/Sync Now/.test(e.message));
+  await assert.rejects(api.start(7),e=>e instanceof Error && /điểm đến/i.test(e.message) && !/Sync Now/.test(e.message));
 });
 test('private media uses metadata and raw signed URL response, never a guessed public path', async () => {
   const paths:string[]=[];

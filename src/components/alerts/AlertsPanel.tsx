@@ -29,6 +29,7 @@ import {
   X,
 } from 'lucide-react-native';
 import { AlertItem, AlertMediaItem, alertApi } from '../../services/alertApi';
+import { formatAlertSource, sanitizeAlertMessage } from '../../services/alertDisplay';
 import { featureAccessMessage, isHousePolicyDenied, type AccessState } from '../../services/houseAccess';
 import { formatDateTime } from '../../utils/dateTime';
 import { AlertsListSkeleton } from '../common/Skeleton';
@@ -531,7 +532,7 @@ export const AlertsPanel: React.FC<AlertsPanelProps> = ({
               </View>
             </View>
 
-            <Text style={styles.detailMessage}>{selected.message}</Text>
+            <Text style={styles.detailMessage}>{sanitizeAlertMessage(selected, vi)}</Text>
 
             <View style={styles.metaGrid}>
               <View style={styles.metaChip}>
@@ -543,7 +544,7 @@ export const AlertsPanel: React.FC<AlertsPanelProps> = ({
               <View style={styles.metaChip}>
                 <Radio size={13} color="#64748B" />
                 <Text style={styles.metaChipText}>
-                  {selected.source === 'ROBOT' ? 'Robot' : selected.source || (vi ? 'Hệ thống' : 'System')}
+                  {formatAlertSource(selected.source, vi)}
                 </Text>
               </View>
             </View>
@@ -593,7 +594,6 @@ export const AlertsPanel: React.FC<AlertsPanelProps> = ({
                           resizeMode="cover"
                         />
                       </Pressable>
-                      {!!m.fileName && <Text style={styles.mediaCaption}>{m.fileName}</Text>}
                     </View>
                   ) : null
                 )}
@@ -716,10 +716,10 @@ export const AlertsPanel: React.FC<AlertsPanelProps> = ({
                       <Text style={[styles.sevTag, { color: meta.fg }]}>{meta.label}</Text>
                     </View>
                     <Text style={styles.message} numberOfLines={2}>
-                      {item.message}
+                      {sanitizeAlertMessage(item, vi)}
                     </Text>
                     <Text style={styles.meta}>
-                      {formatDateTime(item.createdAt, vi)} · {item.source === 'ROBOT' ? 'Robot' : item.source}
+                      {formatDateTime(item.createdAt, vi)} · {formatAlertSource(item.source, vi)}
                     </Text>
                   </View>
                 </View>
@@ -847,7 +847,7 @@ export const AlertsPanel: React.FC<AlertsPanelProps> = ({
                     [
                       { id: 'ALL', label: vi ? 'Tất cả' : 'All' },
                       { id: 'FIRE_DETECTED', label: vi ? 'Cháy & Khói' : 'Fire & Smoke' },
-                      { id: 'GAS', label: 'LPG' },
+                      { id: 'GAS', label: vi ? 'Khí gas' : 'Gas' },
                       { id: 'AIR_QUALITY', label: vi ? 'Chất lượng không khí' : 'Air quality' },
                       { id: 'UNKNOWN_PERSON', label: vi ? 'Người lạ' : 'Stranger' },
                       { id: 'PATROL_NAVIGATION_NOT_READY', label: vi ? 'Vật cản' : 'Obstacle' },

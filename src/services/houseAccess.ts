@@ -135,12 +135,12 @@ const FEATURE_ACCESS_COPY: Record<HouseAccessFeature, {
   recognitionEvidence: {
     vi: {
       checking: 'Đang kiểm tra quyền xem ảnh nhận diện…',
-      denied: 'Bạn chưa được cấp quyền xem ảnh nhận diện. Gia chủ có thể bật mục “Xem & Tải Thư Viện Ảnh / Video”.',
+      denied: 'Bạn chưa được cấp quyền xem ảnh nhận diện. Gia chủ có thể bật mục “Xem & Tải Thư Viện Ảnh”.',
       unavailable: 'Không thể kiểm tra quyền xem ảnh nhận diện.',
     },
     en: {
       checking: 'Checking access to recognition photos…',
-      denied: 'You don\'t have access to recognition photos. The homeowner can turn on “Media Captures & Downloads”.',
+      denied: 'You don\'t have access to recognition photos. The homeowner can turn on “Photo Gallery & Downloads”.',
       unavailable: 'Couldn\'t check access to recognition photos.',
     },
   },
@@ -158,14 +158,14 @@ const FEATURE_ACCESS_COPY: Record<HouseAccessFeature, {
   },
   missionMedia: {
     vi: {
-      checking: 'Đang kiểm tra quyền xem ảnh & video…',
-      denied: 'Bạn chưa được cấp quyền xem ảnh và video. Gia chủ có thể bật mục “Xem & Tải Thư Viện Ảnh / Video”.',
-      unavailable: 'Không thể kiểm tra quyền xem ảnh & video.',
+      checking: 'Đang kiểm tra quyền xem ảnh…',
+      denied: 'Bạn chưa được cấp quyền xem ảnh. Gia chủ có thể bật mục “Xem & Tải Thư Viện Ảnh”.',
+      unavailable: 'Không thể kiểm tra quyền xem ảnh.',
     },
     en: {
-      checking: 'Checking access to media captures…',
-      denied: 'You don\'t have access to photos and videos. The homeowner can turn on “Media Captures & Downloads”.',
-      unavailable: 'Couldn\'t check access to media captures.',
+      checking: 'Checking access to captured photos…',
+      denied: 'You don\'t have access to captured photos. The homeowner can turn on “Photo Gallery & Downloads”.',
+      unavailable: 'Couldn\'t check access to captured photos.',
     },
   },
   alertHistory: {
@@ -183,12 +183,12 @@ const FEATURE_ACCESS_COPY: Record<HouseAccessFeature, {
   alertEvidence: {
     vi: {
       checking: 'Đang kiểm tra quyền xem ảnh bằng chứng…',
-      denied: 'Bạn chưa được cấp quyền xem ảnh bằng chứng. Gia chủ có thể bật mục “Xem & Tải Thư Viện Ảnh / Video”.',
+      denied: 'Bạn chưa được cấp quyền xem ảnh bằng chứng. Gia chủ có thể bật mục “Xem & Tải Thư Viện Ảnh”.',
       unavailable: 'Không thể kiểm tra quyền xem ảnh bằng chứng.',
     },
     en: {
       checking: 'Checking access to alert evidence…',
-      denied: 'You don\'t have access to alert evidence. The homeowner can turn on “Media Captures & Downloads”.',
+      denied: 'You don\'t have access to alert evidence. The homeowner can turn on “Photo Gallery & Downloads”.',
       unavailable: 'Couldn\'t check access to alert evidence.',
     },
   },

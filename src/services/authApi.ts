@@ -96,7 +96,7 @@ async function safeFetch(url: string, init?: RequestInit): Promise<Response> {
       raw.includes('fetch failed')
     ) {
       throw new Error(
-        `Không thể kết nối tới máy chủ Backend tại:\n${url}\n\nVui lòng kiểm tra:\n1. Backend đang chạy ở cổng 8080\n2. Điện thoại và máy tính kết nối chung mạng Wi-Fi\n3. Địa chỉ IP máy tính đã đúng (xem bằng ipconfig)`
+        'Không thể kết nối tới hệ thống HSMIBot. Vui lòng kiểm tra kết nối mạng (Wi-Fi / 4G) và thử lại.'
       );
     }
     throw err;
@@ -284,7 +284,7 @@ export const authApi = {
       if (res.status === 409 || code === 'GOOGLE_LINK_REQUIRED') {
         errorMsg = 'Email tài khoản Google này đã tồn tại trong hệ thống. Vui lòng đăng nhập bằng mật khẩu trước để liên kết Google.';
       } else if (res.status === 401 || code === 'INVALID_GOOGLE_TOKEN') {
-        errorMsg = 'Google ID Token không hợp lệ hoặc đã hết hạn.';
+        errorMsg = 'Phiên đăng nhập Google đã hết hạn hoặc không hợp lệ. Vui lòng thử lại.';
       } else if (!errorMsg) {
         errorMsg = 'Đăng nhập bằng Google không thành công.';
       }

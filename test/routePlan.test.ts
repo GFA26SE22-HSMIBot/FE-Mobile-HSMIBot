@@ -27,7 +27,7 @@ test('route rows keep the Backend order across zones and only show progress the 
   assert.equal(rows[0].status, 'RUNNING');
   assert.deepEqual(rows[0].targets.map(t => t.status), ['REACHED', 'ACTIVE']);
   assert.equal(rows[1].targets[0].status, 'PLANNED');
-  assert.equal(ruleText(plan.policies[0], true), 'Giới hạn ≤ 0.15 m/s, ≤ 0.60 rad/s');
+  assert.equal(ruleText(plan.policies[0], true), 'Giới hạn ≤ 0.15 m/s, xoay ≤ 34°/giây');
 });
 
 test('route endpoints are read-only and Backend refusals keep their code and message', async () => {

@@ -10,6 +10,7 @@ import {
 } from 'react-native';
 import { Check, Clock, Home, Mail, RefreshCw, Send, Trash2, X } from 'lucide-react-native';
 import { HouseDetail, HouseInvitationView } from '../../services/houseApi';
+import { formatInvitationStatus } from '../../services/alertDisplay';
 import { formatDateTime } from '../../utils/dateTime';
 import { MemberListSkeleton } from '../common/Skeleton';
 
@@ -194,7 +195,6 @@ export const HouseInvitationsModal: React.FC<HouseInvitationsModalProps> = ({
               ) : (
                 sentInvitations.map((inv) => {
                   const rowBusy = busyId === inv.invitationId;
-                  const deliveryLabel = inv.emailDeliveryStatus ? ` · ${inv.emailDeliveryStatus}` : '';
                   return (
                     <View key={inv.invitationId} style={styles.invCard}>
                       <View style={styles.invTopRow}>
@@ -204,8 +204,7 @@ export const HouseInvitationsModal: React.FC<HouseInvitationsModalProps> = ({
                         <View style={{ flex: 1 }}>
                           <Text style={styles.invTitle}>{inv.invitedEmail}</Text>
                           <Text style={styles.invEmail}>
-                            {inv.status}
-                            {deliveryLabel}
+                            {formatInvitationStatus(inv.status, inv.emailDeliveryStatus, vi)}
                           </Text>
                           <View style={styles.metaRow}>
                             <Clock size={11} color="#64748B" />

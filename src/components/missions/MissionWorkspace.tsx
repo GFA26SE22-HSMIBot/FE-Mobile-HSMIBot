@@ -33,8 +33,10 @@ import {
 import type { HouseDetail } from '../../services/houseApi';
 import { featureAccessMessage, isHousePolicyDenied, type AccessState } from '../../services/houseAccess';
 import { runtimeApi } from '../../services/runtimeApi';
-import { DetailSkeleton, WorkflowListSkeleton } from '../common/Skeleton';
+import { DetailSkeleton, RouteMapSkeleton, WorkflowListSkeleton } from '../common/Skeleton';
 import { HouseAccessNotice } from '../common/HouseAccessNotice';
+import { MissionRouteMap } from './MissionRouteMap';
+import { TARGET_STATUS_COLORS } from './routeMapGeometry';
 import {
   Execution,
   executionMedia,
@@ -46,12 +48,18 @@ import {
   RoutePreview,
   RouteView,
   routeRows,
-  ruleText,
   StepType,
   TERMINAL,
   Workflow,
 } from '../../services/runtimeClient';
 import { copy, formatMissionActor } from './missionCopy';
+import {
+  describeMissionError,
+  formatActionLabel,
+  formatStatusBadge,
+  formatStepConfigSummary,
+  formatStepOutputSummary,
+} from './missionDisplay';
 import { formatDateTime } from '../../utils/dateTime';
 import { toast } from '../common/ToastHost';
 
@@ -71,100 +79,6 @@ interface Props {
   missionRunAccess: AccessState;
   workflowManageAccess: AccessState;
   onRetryAccess: () => void;
-}
-
-const ACTION_LABELS: Record<string, { vi: string; en: string }> = {
-  MOVE_TO_POINT: { vi: 'Di chuyển tới điểm', en: 'Move to point' },
-  PATROL_ZONE: { vi: 'Tuần tra khu vực', en: 'Patrol zone' },
-  RETURN_HOME: { vi: 'Quay về trạm sạc', en: 'Return to dock' },
-  WAIT: { vi: 'Chờ tại chỗ', en: 'Wait' },
-  DELAY: { vi: 'Tạm dừng', en: 'Delay' },
-  SPEAK: { vi: 'Phát giọng nói', en: 'Speak message' },
-  PLAY_AUDIO: { vi: 'Phát âm thanh', en: 'Play audio' },
-  READ_ENVIRONMENT: { vi: 'Đọc cảm biến môi trường', en: 'Read environment sensors' },
-  CHECK_IF: { vi: 'Kiểm tra điều kiện', en: 'Check condition' },
-  CAPTURE_MEDIA: { vi: 'Chụp ảnh / Quay video', en: 'Capture media' },
-};
-
-const MISSION_STATUS_LABELS: Record<string, { vi: string; en: string; bg: string; fg: string }> = {
-  QUEUED: { vi: 'Đang chờ', en: 'Queued', bg: '#FEF3C7', fg: '#B45309' },
-  RUNNING: { vi: 'Đang chạy', en: 'Running', bg: '#DBEAFE', fg: '#1D4ED8' },
-  SUCCEEDED: { vi: 'Hoàn thành', en: 'Completed', bg: '#DCFCE7', fg: '#15803D' },
-  COMPLETED: { vi: 'Hoàn thành', en: 'Completed', bg: '#DCFCE7', fg: '#15803D' },
-  FAILED: { vi: 'Chưa hoàn tất', en: 'Incomplete', bg: '#FEE2E2', fg: '#DC2626' },
-  CANCELED: { vi: 'Đã dừng', en: 'Stopped', bg: '#F1F5F9', fg: '#64748B' },
-  CANCELLED: { vi: 'Đã dừng', en: 'Stopped', bg: '#F1F5F9', fg: '#64748B' },
-  CANCEL_REQUESTED: { vi: 'Đang dừng...', en: 'Stopping...', bg: '#FFEDD5', fg: '#C2410C' },
-  RECONCILING: { vi: 'Đang cập nhật', en: 'Updating', bg: '#EDE9FE', fg: '#6D28D9' },
-};
-
-const CONFIG_KEY_LABELS: Record<string, { vi: string; en: string }> = {
-  endpointKey: { vi: 'Điểm đến', en: 'Destination' },
-  endpointName: { vi: 'Điểm đến', en: 'Destination' },
-  dockEndpointKey: { vi: 'Trạm sạc', en: 'Charging dock' },
-  zoneKey: { vi: 'Khu vực', en: 'Zone' },
-  zoneName: { vi: 'Khu vực', en: 'Zone' },
-  timeoutSeconds: { vi: 'Thời gian tối đa', en: 'Timeout' },
-  durationSeconds: { vi: 'Thời lượng', en: 'Duration' },
-  waitSeconds: { vi: 'Thời gian chờ', en: 'Wait time' },
-  seconds: { vi: 'Thời gian', en: 'Duration' },
-  speed: { vi: 'Tốc độ', en: 'Speed' },
-  maxSpeed: { vi: 'Tốc độ tối đa', en: 'Max speed' },
-  dwellSeconds: { vi: 'Thời gian dừng', en: 'Dwell time' },
-  returnToStart: { vi: 'Quay về điểm đầu', en: 'Return to start' },
-  message: { vi: 'Nội dung', en: 'Message' },
-  text: { vi: 'Nội dung', en: 'Message' },
-  mode: { vi: 'Chế độ', en: 'Mode' },
-  repeat: { vi: 'Lặp lại', en: 'Repeat' },
-  loops: { vi: 'Số vòng', en: 'Loops' },
-  x: { vi: 'Tọa độ X', en: 'X' },
-  y: { vi: 'Tọa độ Y', en: 'Y' },
-};
-
-function formatActionLabel(action: string, vi: boolean): string {
-  const hit = ACTION_LABELS[action?.toUpperCase()];
-  if (hit) return vi ? hit.vi : hit.en;
-  return action.replace(/_/g, ' ').toLowerCase().replace(/^\w/, (c) => c.toUpperCase());
-}
-
-function formatStatusBadge(status: string, vi: boolean) {
-  const hit = MISSION_STATUS_LABELS[(status || '').toUpperCase()];
-  if (hit) return { label: vi ? hit.vi : hit.en, bg: hit.bg, fg: hit.fg };
-  return { label: status || '—', bg: '#F1F5F9', fg: '#475569' };
-}
-
-function formatStepDetails(config: unknown, vi: boolean): string[] {
-  if (!config || typeof config !== 'object') return [];
-  const entries = Object.entries(config as Record<string, unknown>).filter(
-    ([, v]) => v !== null && v !== undefined && v !== ''
-  );
-  const lines: string[] = [];
-  for (const [key, val] of entries) {
-    if (typeof val === 'object' || key === 'schemaVersion') continue;
-    const labelMeta = CONFIG_KEY_LABELS[key];
-    const label = labelMeta ? (vi ? labelMeta.vi : labelMeta.en) : key;
-    let formattedVal = String(val);
-    if (key.toLowerCase().includes('seconds')) {
-      formattedVal = `${val}s`;
-    } else if (typeof val === 'boolean') {
-      formattedVal = val ? (vi ? 'Có' : 'Yes') : vi ? 'Không' : 'No';
-    }
-    lines.push(`${label}: ${formattedVal}`);
-  }
-  return lines;
-}
-
-function formatOutputSummary(outputData: string, vi: boolean): string {
-  try {
-    const parsed = JSON.parse(outputData);
-    if (parsed && typeof parsed === 'object') {
-      const parts = formatStepDetails(parsed, vi);
-      if (parts.length > 0) return parts.join(' · ');
-    }
-  } catch {
-    // Plain text output
-  }
-  return outputData;
 }
 
 export function MissionWorkspace(props: Props) {
@@ -362,7 +276,10 @@ function HouseWorkspace({
       setReadError(
         (denied ? [cat, r, w] : [cat, r, w, m])
           .filter((x) => x.status === 'rejected')
-          .map((x) => (x as PromiseRejectedResult).reason?.message || c.unchanged)
+          .map((x) => {
+            const rawErr = (x as PromiseRejectedResult).reason?.message;
+            return describeMissionError(rawErr, vi) || c.unchanged;
+          })
           .join('\n')
       );
       setLoading(false);
@@ -386,7 +303,11 @@ function HouseWorkspace({
         if (!controller.signal.aborted) setWorkflow(value);
       })
       .catch((e) => {
-        if (!controller.signal.aborted) setWorkflowError(e instanceof Error ? e.message : c.unchanged);
+        if (!controller.signal.aborted) {
+          setWorkflowError(
+            e instanceof Error ? describeMissionError(e.message, vi) || c.unchanged : c.unchanged
+          );
+        }
       });
     return () => controller.abort();
   }, [houseId, selectedWorkflowId, reload, c.unchanged]);
@@ -442,7 +363,10 @@ function HouseWorkspace({
       setDetailError(
         [m, e, r]
           .filter((x) => x.status === 'rejected')
-          .map((x) => (x as PromiseRejectedResult).reason?.message || c.unchanged)
+          .map((x) => {
+            const rawErr = (x as PromiseRejectedResult).reason?.message;
+            return describeMissionError(rawErr, vi) || c.unchanged;
+          })
           .join('\n')
       );
       if (m.status !== 'fulfilled' || !TERMINAL.has(m.value.status)) {
@@ -543,7 +467,7 @@ function HouseWorkspace({
       const msg = denied
         ? featureAccessMessage('missionRun', 'denied', vi)
         : e instanceof Error
-        ? e.message
+        ? describeMissionError(e.message, vi) || c.unchanged
         : c.unchanged;
       if (mounted.current) {
         setError(msg);
@@ -594,7 +518,7 @@ function HouseWorkspace({
       const msg = denied
         ? featureAccessMessage('missionRun', 'denied', vi)
         : e instanceof Error
-        ? e.message
+        ? describeMissionError(e.message, vi) || c.unchanged
         : c.unchanged;
       if (mounted.current) {
         setError(msg);
@@ -636,7 +560,9 @@ function HouseWorkspace({
       const items = await Promise.all(
         executionMedia(execution).map(async (item) => {
           const signed = await runtimeApi.mediaUrl(item.id, controller.signal);
-          if (!/^https?:\/\//i.test(signed.url)) throw new Error('Invalid media URL');
+          if (!/^https?:\/\//i.test(signed.url)) {
+            throw new Error(vi ? 'Không mở được tệp này.' : 'Could not open this media file.');
+          }
           return { ...item, url: signed.url };
         })
       );
@@ -650,7 +576,7 @@ function HouseWorkspace({
           denied
             ? featureAccessMessage('missionMedia', 'denied', vi)
             : e instanceof Error
-            ? e.message
+            ? describeMissionError(e.message, vi) || c.unchanged
             : c.unchanged
         );
         if (denied) onRetryAccess();
@@ -668,55 +594,72 @@ function HouseWorkspace({
       const value = await runtimeApi.routePreview(houseId, workflow.workflowId);
       if (mounted.current) setPreview(value);
     } catch (e) {
-      if (mounted.current) setPreviewError(e instanceof Error ? e.message : c.unchanged);
+      if (mounted.current) {
+        setPreviewError(
+          e instanceof Error ? describeMissionError(e.message, vi) || c.unchanged : c.unchanged
+        );
+      }
     } finally {
       if (mounted.current) setPreviewLoading(false);
     }
   };
 
-  const routeList = (plan: RoutePlan, progress?: RouteView['progress']) => (
-    <>
-      <Text style={styles.message}>
-        {plan.mapName} · {c.routeMapHint}
-      </Text>
-      {routeRows(plan, progress).map((row) => (
-        <View key={row.workflowStepId} style={styles.step}>
-          <Text style={styles.heading}>
-            {row.name} · {formatActionLabel(row.action, vi)}
-            {row.zoneKey ? ` · ${row.zoneKey}` : ''}
-            {progress ? ` · ${row.reached}/${row.targets.length}` : ''}
-            {row.status ? ` · ${formatStatusBadge(row.status, vi).label}` : ''}
-          </Text>
-          {row.targets.map((t) => (
-            <Text key={t.seq} style={styles.stepSub}>
-              {t.seq}. {t.endpointName || t.endpointKey || `(${t.x.toFixed(2)}, ${t.y.toFixed(2)})`}
-              {progress ? ` · ${formatStatusBadge(t.status, vi).label}` : ''}
-              {t.policyIds.length
-                ? ` · ${t.policyIds
-                    .map((id) => plan.policies.find((p) => p.policyId === id)?.ruleType ?? id)
-                    .join(', ')}`
-                : ''}
-            </Text>
-          ))}
-        </View>
-      ))}
-      {plan.policies.map((p) => (
-        <Text key={p.policyId} style={styles.stepSub}>
-          {p.zoneName || p.zoneKey}: {ruleText(p, vi)}
+  const routeList = (plan: RoutePlan, routeView?: RouteView | null) => {
+    const progress = routeView?.progress;
+    const statusBySeq = new Map((progress?.targets ?? []).map((t) => [t.seq, t.status] as const));
+    return (
+      <>
+        <Text style={styles.message}>
+          {plan.mapName} · {plan.targets.length} {c.routePoints}
         </Text>
-      ))}
-      {plan.warnings.length > 0 && (
-        <>
-          <Text style={styles.heading}>{c.routeNotes}</Text>
-          {plan.warnings.map((w) => (
-            <Text key={`${w.code}|${w.message}`} style={styles.message}>
-              {w.message}
-            </Text>
-          ))}
-        </>
-      )}
-    </>
-  );
+        <MissionRouteMap plan={plan} view={routeView} vi={vi} />
+        {routeRows(plan, progress).map((row) => {
+          const zonePolicy = row.zoneKey ? plan.policies.find((p) => p.zoneKey === row.zoneKey) : undefined;
+          const zoneDisplay = zonePolicy?.zoneName || row.zoneKey || '';
+          const orderedTargets = [...row.targets].sort((a, b) => a.seq - b.seq);
+          return (
+            <View key={row.workflowStepId} style={styles.step}>
+              <Text style={styles.heading}>
+                {row.name} · {formatActionLabel(row.action, vi)}
+                {zoneDisplay ? ` · ${zoneDisplay}` : ''}
+                {progress ? ` · ${row.reached}/${orderedTargets.length}` : ''}
+                {row.status ? ` · ${formatStatusBadge(row.status, vi).label}` : ''}
+              </Text>
+              {orderedTargets.map((t) => {
+                const targetLabel =
+                  t.endpointName ||
+                  t.endpointKey ||
+                  (vi ? `Điểm #${t.seq}` : `Point #${t.seq}`);
+                const seqStatus = statusBySeq.get(t.seq) ?? t.status ?? 'PLANNED';
+                const badgeColor = TARGET_STATUS_COLORS[seqStatus] ?? TARGET_STATUS_COLORS.PLANNED;
+                return (
+                  <View key={t.seq} style={styles.routeTargetRow}>
+                    <View style={[styles.routeSeqBadge, { backgroundColor: badgeColor }]}>
+                      <Text style={styles.routeSeqBadgeText}>{t.seq}</Text>
+                    </View>
+                    <Text style={[styles.stepSub, { flex: 1 }]}>
+                      {targetLabel}
+                      {progress ? ` · ${formatStatusBadge(seqStatus, vi).label}` : ''}
+                    </Text>
+                  </View>
+                );
+              })}
+            </View>
+          );
+        })}
+        {plan.warnings.length > 0 && (
+          <>
+            <Text style={styles.heading}>{c.routeNotes}</Text>
+            {plan.warnings.map((w) => (
+              <Text key={`${w.code}|${w.message}`} style={styles.message}>
+                {describeMissionError(w.message, vi) || describeMissionError(w.code, vi) || w.message}
+              </Text>
+            ))}
+          </>
+        )}
+      </>
+    );
+  };
 
   const button = (label: string, onPress: () => void, disabled = false) => (
     <TouchableOpacity
@@ -913,7 +856,7 @@ function HouseWorkspace({
 
                 <Text style={styles.heading}>{c.workflowPreview}</Text>
                 {enabled.map((s, i) => {
-                  const details = formatStepDetails(s.staticConfig, vi);
+                  const details = formatStepConfigSummary(s.staticConfig, vi);
                   return (
                     <View key={s.stepId} style={styles.step}>
                       <Text style={styles.stepTitle}>
@@ -967,7 +910,7 @@ function HouseWorkspace({
                       <Text style={styles.error}>{c.routeBlocked}</Text>
                       {preview.issues.map((i) => (
                         <Text key={`${i.code}|${i.message}`} style={styles.error}>
-                          {i.message}
+                          {describeMissionError(i.message, vi) || describeMissionError(i.code, vi) || i.message}
                         </Text>
                       ))}
                     </>
@@ -1055,7 +998,7 @@ function HouseWorkspace({
                   <Text style={styles.message}>{c.reconciling}</Text>
                 )}
                 {!!mission.errorMessage && (
-                  <Text style={styles.error}>{mission.errorMessage}</Text>
+                  <Text style={styles.error}>{describeMissionError(mission.errorMessage, vi)}</Text>
                 )}
 
                 <View style={styles.row}>
@@ -1100,25 +1043,9 @@ function HouseWorkspace({
 
               <View style={styles.card}>
                 <Text style={styles.heading}>{c.route}</Text>
+                {route === null && !detailError && <RouteMapSkeleton />}
                 {route && !route.plan && <Text style={styles.message}>{c.routeNone}</Text>}
-                {route?.plan && routeList(route.plan, route.progress)}
-                {route?.live && (
-                  <View style={styles.step}>
-                    <Text style={styles.heading}>
-                      {c.routeLive}: ({route.live.pose.x.toFixed(2)}, {route.live.pose.y.toFixed(2)})
-                    </Text>
-                    {route.live.activePolicyIds.length > 0 && (
-                      <Text style={styles.stepSub}>
-                        {route.live.activePolicyIds
-                          .map((id) => {
-                            const p = route.plan?.policies.find((x) => x.policyId === id);
-                            return p ? `${p.zoneName || p.zoneKey}: ${ruleText(p, vi)}` : String(id);
-                          })
-                          .join('; ')}
-                      </Text>
-                    )}
-                  </View>
-                )}
+                {route?.plan && routeList(route.plan, route)}
               </View>
 
               {execution && execution.steps.length > 0 && (
@@ -1126,60 +1053,70 @@ function HouseWorkspace({
                   <Text style={styles.heading}>{c.output}</Text>
                   {execution.steps.map((s) => {
                     const st = formatStatusBadge(s.status, vi);
+                    const errText = describeMissionError(s.errorMessage, vi);
+                    const outText = formatStepOutputSummary(s.action, s.outputData, vi, route?.plan);
                     return (
                       <View key={s.id} style={styles.step}>
                         <Text style={styles.stepTitle}>
                           {formatActionLabel(s.action, vi)} · {st.label}
                         </Text>
-                        {!!s.errorMessage && <Text style={styles.error}>{s.errorMessage}</Text>}
-                        {!!s.outputData && (
-                          <Text style={styles.stepSub}>
-                            {formatOutputSummary(s.outputData, vi)}
-                          </Text>
-                        )}
+                        {!!errText && <Text style={styles.error}>{errText}</Text>}
+                        {!!outText && <Text style={styles.stepSub}>{outText}</Text>}
                       </View>
                     );
                   })}
                 </View>
               )}
 
-              <View style={styles.card}>
-                <Text style={styles.heading}>{c.media}</Text>
-                {mediaAccess !== 'allowed' ? (
-                  <HouseAccessNotice
-                    state={mediaAccess}
-                    vi={vi}
-                    message={featureAccessMessage('missionMedia', mediaAccess, vi)}
-                    compact
-                    onRetry={onRetryAccess}
-                  />
-                ) : (
-                  <>
-                    {button(
-                      mediaLoading ? c.loading : c.viewMedia,
-                      () => void loadMedia(),
-                      !execution || mediaLoading
-                    )}
-                    {!!mediaError && <Text style={styles.error}>{mediaError}</Text>}
-                    {!mediaLoading && !media.length && <Text style={styles.message}>{c.noMedia}</Text>}
-                    {media.map((m) => (
-                      <View key={m.id} style={styles.step}>
-                        <Text style={styles.stepSub}>{m.fileName || m.mediaType}</Text>
-                        {m.mediaType === 'IMAGE' && (
-                          <Image
-                            accessibilityLabel={m.fileName || `Media ${m.id}`}
-                            source={{ uri: m.url }}
-                            style={styles.image}
-                          />
+              {(() => {
+                const recordedPhotos = execution
+                  ? executionMedia(execution).filter((m) => m.mediaType !== 'VIDEO')
+                  : [];
+                if (recordedPhotos.length === 0) return null;
+                return (
+                  <View style={styles.card}>
+                    <Text style={styles.heading}>{c.media}</Text>
+                    {mediaAccess !== 'allowed' ? (
+                      <HouseAccessNotice
+                        state={mediaAccess}
+                        vi={vi}
+                        message={featureAccessMessage('missionMedia', mediaAccess, vi)}
+                        compact
+                        onRetry={onRetryAccess}
+                      />
+                    ) : (
+                      <>
+                        {button(
+                          mediaLoading ? c.loading : c.viewMedia,
+                          () => void loadMedia(),
+                          !execution || mediaLoading
                         )}
-                        {button(c.open, () => {
-                          void Linking.openURL(m.url).catch((e) => setMediaError(e.message));
-                        })}
-                      </View>
-                    ))}
-                  </>
-                )}
-              </View>
+                        {!!mediaError && <Text style={styles.error}>{mediaError}</Text>}
+                        {media
+                          .filter((m) => m.mediaType !== 'VIDEO')
+                          .map((m, idx) => {
+                            const photoLabel = vi ? `Ảnh ghi nhận #${idx + 1}` : `Photo #${idx + 1}`;
+                            return (
+                              <View key={m.id} style={styles.step}>
+                                <Text style={styles.stepSub}>{photoLabel}</Text>
+                                <Image
+                                  accessibilityLabel={photoLabel}
+                                  source={{ uri: m.url }}
+                                  style={styles.image}
+                                />
+                                {button(c.open, () => {
+                                  void Linking.openURL(m.url).catch((e) =>
+                                    setMediaError(describeMissionError(e?.message, vi) || c.unchanged)
+                                  );
+                                })}
+                              </View>
+                            );
+                          })}
+                      </>
+                    )}
+                  </View>
+                );
+              })()}
             </>
           )}
         </ScrollView>
@@ -1224,7 +1161,7 @@ function HouseWorkspace({
                 { id: 'QUEUED', label: vi ? 'Đang chờ' : 'Queued' },
                 { id: 'RUNNING', label: vi ? 'Đang chạy' : 'Running' },
                 { id: 'COMPLETED', label: vi ? 'Hoàn thành' : 'Completed' },
-                { id: 'FAILED', label: vi ? 'Thất bại' : 'Failed' },
+                { id: 'FAILED', label: vi ? 'Chưa hoàn tất' : 'Incomplete' },
                 { id: 'CANCELLED', label: vi ? 'Đã hủy' : 'Cancelled' },
               ] as const
             ).map((opt) => {
@@ -1559,6 +1496,15 @@ const styles = StyleSheet.create({
   stepTitle: { fontSize: 13, fontWeight: '800', color: '#0F172A' },
   stepAction: { fontSize: 12, fontWeight: '700', color: '#2563EB' },
   stepSub: { fontSize: 12, color: '#475569', lineHeight: 18 },
+  routeTargetRow: { flexDirection: 'row', alignItems: 'center', gap: 8, marginTop: 2 },
+  routeSeqBadge: {
+    width: 20,
+    height: 20,
+    borderRadius: 10,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  routeSeqBadgeText: { fontSize: 10.5, fontWeight: '800', color: '#FFFFFF' },
   actorMetaRow: { flexDirection: 'row', alignItems: 'center', gap: 6, marginTop: -2 },
   actorMetaText: { fontSize: 12.5, fontWeight: '700', color: '#334155' },
   detailChips: { flexDirection: 'row', flexWrap: 'wrap', gap: 6, marginTop: 4 },
