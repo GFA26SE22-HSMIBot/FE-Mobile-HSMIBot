@@ -181,13 +181,13 @@ function buildPlayerHtml(streamUrl: string, accessToken: string): string {
               if (length < 0) {
                 var end = headerEnd(buffer);
                 if (end < 0) {
-                  if (buffer.length > MAX_HEADER_BYTES) throw new Error('MJPEG header overflow');
+                  if (buffer.length > MAX_HEADER_BYTES) throw new Error('Tín hiệu hình ảnh bị gián đoạn. Vui lòng thử mở lại camera.');
                   break;
                 }
                 var headerText = decoder.decode(buffer.subarray(0, end));
                 var m = /content-length:\\s*(\\d+)/i.exec(headerText);
                 length = m ? Number(m[1]) : 0;
-                if (length <= 0 || length > MAX_FRAME_BYTES) throw new Error('Invalid MJPEG Content-Length');
+                if (length <= 0 || length > MAX_FRAME_BYTES) throw new Error('Tín hiệu hình ảnh bị gián đoạn. Vui lòng thử mở lại camera.');
                 buffer = buffer.slice(end + 4);
               }
               if (buffer.length < length) break;
@@ -221,7 +221,7 @@ function buildPlayerHtml(streamUrl: string, accessToken: string): string {
           });
           if (!res.ok || !res.body) {
             var errJson = await res.json().catch(function () { return {}; });
-            lastErr = errJson.message || ('HTTP ' + res.status);
+            lastErr = errJson.message || 'Không thể kết nối camera lúc này.';
             if (res.status === 401 || res.status === 403 || res.status === 404) {
               post({ type: 'error', message: lastErr, code: errJson.code || '' });
               return;
@@ -234,7 +234,7 @@ function buildPlayerHtml(streamUrl: string, accessToken: string): string {
           if (received) failures = 0;
         } catch (err) {
           if (stopped) return;
-          lastErr = (err && err.message) ? err.message : 'Stream disconnected';
+          lastErr = (err && err.message) ? err.message : 'Mất kết nối camera trực tiếp.';
         }
         if (stopped) return;
         if (!received) failures++;

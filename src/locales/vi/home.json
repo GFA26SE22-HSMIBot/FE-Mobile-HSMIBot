@@ -8,14 +8,14 @@
   "emergencySub": "10 phút trước • Khu A Tầng 1",
   "emergencyView": "Xem",
   "quickActions": "Tác Vụ Nhanh Robot",
-  "cameraLive": "Camera Live",
-  "cameraSub": "4K Stream AI",
+  "cameraLive": "Mở Camera",
+  "cameraSub": "Xem trực tiếp",
   "mapPatrol": "Bản Đồ",
-  "mapSub": "Nav2 Waypoints",
+  "mapSub": "Các điểm tuần tra",
   "sirenAlarm": "Hú Còi Báo",
-  "sirenSub": "Âm lượng 105dB",
+  "sirenSub": "Âm lượng lớn",
   "dockReturn": "Về Trạm Sạc",
-  "dockSub": "Auto-Docking",
+  "dockSub": "Tự động quay về",
   "fireSmokeSensors": "Cảm Biến Khói & Cháy",
   "safe": "AN TOÀN",
   "smokeLevel": "NỒNG ĐỘ KHÓI",
@@ -24,5 +24,5 @@
   "alarmAlertTitle": "Báo động",
   "alarmAlertMsg": "Đã kích hoạt còi báo động 105dB trên robot!",
   "dockAlertTitle": "Về sạc",
-  "dockAlertMsg": "Robot đang quay về Dock sạc tự động."
+  "dockAlertMsg": "Robot đang quay về trạm sạc tự động."
 }

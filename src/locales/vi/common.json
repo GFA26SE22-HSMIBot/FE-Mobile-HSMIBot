@@ -40,7 +40,7 @@
   "underDev": {
     "badge": "🚧 TÍNH NĂNG ĐANG PHÁT TRIỂN",
     "title": "Tính Năng Đang Phát Triển",
-    "description": "Màn hình này đang được thiết lập theo cấu trúc chuẩn React Native + Expo. Bạn có thể cung cấp thêm yêu cầu chi tiết cho từng màn hình ở các bước tiếp theo."
+    "description": "Tính năng này đang được hoàn thiện và sẽ sớm ra mắt trong phiên bản tiếp theo."
   },
   "toast": {
     "success": "Thành công",

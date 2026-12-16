@@ -36,6 +36,7 @@ import { StreamSkeleton } from '../common/Skeleton';
 import { toast } from '../common/ToastHost';
 import { MjpegCanvasPlayer } from './MjpegCanvasPlayer';
 import { isHousePolicyDenied, type AccessState } from '../../services/houseAccess';
+import { describeMissionError } from '../missions/missionDisplay';
 import { HouseAccessNotice } from '../common/HouseAccessNotice';
 import { CompactTeleopPad } from '../control/CompactTeleopPad';
 import { ZoomableImageModal } from '../common/ZoomableImageModal';
@@ -265,7 +266,7 @@ export const StreamPanel: React.FC<StreamPanelProps> = ({
 
       const res = await robotApi.openCameraStream(robotId, controller.signal);
       if (!res.ok || !res.body) {
-        throw new Error(vi ? 'Chưa mở được camera lúc này.' : `Stream failed (HTTP ${res.status})`);
+        throw new Error(vi ? 'Chưa mở được camera lúc này.' : 'Could not open camera right now.');
       }
 
       const reader = res.body.getReader();
@@ -313,9 +314,10 @@ export const StreamPanel: React.FC<StreamPanelProps> = ({
     } catch (err: any) {
       if (!controller.signal.aborted) {
         const denied = isHousePolicyDenied(err);
+        const rawMsg = err?.message ? describeMissionError(err.message, vi) : '';
         const msg = denied
           ? t('permissions.live.denied')
-          : err?.message || (vi ? 'Mất kết nối camera trực tiếp.' : 'Camera stream disconnected.');
+          : rawMsg || (vi ? 'Mất kết nối camera trực tiếp.' : 'Camera stream disconnected.');
         setStreamError(msg);
         setStreaming(false);
         setConnecting(false);
@@ -339,7 +341,9 @@ export const StreamPanel: React.FC<StreamPanelProps> = ({
   const handleNativeError = useCallback(
     (msg: string, code?: string) => {
       const denied = code === 'HOUSE_POLICY_DENIED';
-      const displayMsg = denied ? t('permissions.live.denied') : msg;
+      const displayMsg = denied
+        ? t('permissions.live.denied')
+        : describeMissionError(msg, vi) || (vi ? 'Mất kết nối camera trực tiếp.' : 'Camera stream disconnected.');
       setStreamError(displayMsg);
       setStreaming(false);
       setConnecting(false);

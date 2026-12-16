@@ -1,10 +1,10 @@
 {
   "title": "Màn Hình Camera Trực Tiếp",
   "liveStream": "Camera Trực Tiếp",
-  "streamQuality": "4K AI Live Stream",
-  "ptzControl": "Điều Khiển Góc Quay PTZ",
+  "streamQuality": "Hình ảnh trực tiếp sắc nét",
+  "ptzControl": "Xoay góc camera",
   "snapshot": "Chụp Ảnh",
-  "record": "Ghi Hình",
+  "record": "Chụp Nhanh",
   "nightVision": "Hồng Ngoại Ban Đêm",
   "twoWayAudio": "Đàm Thoại 2 Chiều",
   "motionTracking": "Bám Theo Chuyển Động",
@@ -24,7 +24,7 @@
     },
     "evidence": {
       "checking": "Đang kiểm tra quyền xem ảnh nhận diện…",
-      "denied": "Bạn chưa được cấp quyền xem ảnh nhận diện. Gia chủ có thể bật mục “Xem & Tải Thư Viện Ảnh / Video”.",
+      "denied": "Bạn chưa được cấp quyền xem ảnh nhận diện. Gia chủ có thể bật mục “Xem & Tải Thư Viện Ảnh”.",
       "unavailable": "Không thể kiểm tra quyền xem ảnh nhận diện."
     }
   }

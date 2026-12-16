@@ -13,14 +13,14 @@ export const mobileTranslations = {
     memberDetail: 'Chi tiết thành viên',
     
     // Status
-    online: 'ONLINE • 24ms',
+    online: 'Đang sẵn sàng',
     patrolling: 'Đang Tuần Tra',
     idle: 'Nghỉ ngơi',
     charging: 'Đang Sạc',
     activeStatus: 'Đang hoạt động',
     
     // Roles
-    adminRole: 'Gia Chủ (Homeowner)',
+    adminRole: 'Gia Chủ',
     memberRole: 'Thành Viên Gia Đình',
     
     // Dashboard Stats
@@ -33,13 +33,13 @@ export const mobileTranslations = {
     quickActionsTitle: 'Tác Vụ Nhanh Robot',
     oneTouchCommand: '1-Chạm Điều Khiển',
     cameraLive: 'Camera Trực Tiếp',
-    cameraSub: '4K AI Live Stream',
+    cameraSub: 'Xem trực tiếp từ Robot',
     mapNav: 'Tuần Tra Bản Đồ',
-    mapSub: 'Nav2 Waypoints',
+    mapSub: 'Các điểm tuần tra',
     alarmSiren: 'Hú Còi Báo Động',
-    alarmSub: 'Phát âm 105dB',
+    alarmSub: 'Âm lượng lớn',
     dockReturn: 'Về Trạm Sạc',
-    dockSub: 'Auto-Docking',
+    dockSub: 'Tự động quay về sạc',
     
     // Emergency
     incidentAlert: 'Chuyển động lạ tại Cửa Ban Công',
@@ -55,7 +55,7 @@ export const mobileTranslations = {
     flameNone: 'Không Phát Hiện',
     
     // Map & SLAM Screen
-    rescanMap: 'Quét Lại Bản Đồ (LiDAR)',
+    rescanMap: 'Quét Lại Bản Đồ',
     editMap: 'Chỉnh Sửa Bản Đồ',
     patrolWaypoints: 'Điểm Tuần Tra & Điều Hướng',
     pointsCount: 'điểm',
@@ -64,15 +64,15 @@ export const mobileTranslations = {
     driveToZone: 'Tiến Tới Khu Vực Này',
     returnToDock: 'Lùi Về Trạm Sạc',
     restrictedWarning: 'Vùng Cấm Robot Vào',
-    centerCoord: 'Tọa độ trung tâm',
+    centerCoord: 'Vị trí trung tâm',
     floorArea: 'Diện tích ước tính',
-    navStatus: 'Trạng thái Nav2',
+    navStatus: 'Trạng thái di chuyển',
     readyToNavigate: 'Sẵn Sàng Tiếp Nhận',
     inaccessible: 'Vùng Cấm - Không Thể Đi Vào',
     closeBtn: 'Đóng',
-    lidarLegend: 'LiDAR Quét',
+    lidarLegend: 'Tường & ranh giới nhà',
     barrierLegend: 'Vật Cản Ảo',
-    slamNavActive: 'SLAM NAV2 • TRỰC TUYẾN',
+    slamNavActive: 'BẢN ĐỒ NHÀ • ĐANG HOẠT ĐỘNG',
     robotNavigatingTo: 'Robot đang di chuyển chậm đến',
     navigationCompleted: 'Robot đã đến đích an toàn!',
     autoChargingDock: 'Trạm Sạc Tự Động',
@@ -98,7 +98,7 @@ export const mobileTranslations = {
     notificationsSetting: 'Thông báo đẩy',
     notificationsOn: 'Đang bật',
     robotPairing: 'Thiết bị Robot liên kết',
-    robotPairingSub: 'HSMI-BOT-9042-X (Alpha Sentry)',
+    robotPairingSub: 'HSMIBot Trợ Lý An Ninh',
     aboutApp: 'Phiên bản ứng dụng',
     
     logoutBtn: 'Đăng Xuất Khỏi Ứng Dụng',
@@ -158,8 +158,8 @@ export const mobileTranslations = {
     registerTitle: 'Tạo Tài Khoản Mới',
     registerSub: 'Đăng ký trở thành Gia chủ hoặc Thành viên liên kết Robot',
     selectAccountType: 'Chọn loại tài khoản đăng ký',
-    homeownerOption: 'Gia Chủ (Homeowner - Quản trị Robot)',
-    memberOption: 'Thành Viên Gia Đình (Family Member)',
+    homeownerOption: 'Gia Chủ (Quản trị ngôi nhà)',
+    memberOption: 'Thành Viên Gia Đình',
     agreeTerms: 'Tôi đồng ý với Điều khoản dịch vụ & Chính sách quyền riêng tư',
     registerBtn: 'Tạo Tài Khoản HSMIBot',
     registrationSuccess: 'Đăng ký thành công! Đang chuyển hướng...',
@@ -167,7 +167,7 @@ export const mobileTranslations = {
     
     // Under Dev Placeholder
     underDevTitle: 'Tính Năng Đang Phát Triển',
-    underDevMsg: 'Phân hệ này đang được xây dựng theo chuẩn kiến trúc React Native Expo.',
+    underDevMsg: 'Tính năng này đang được hoàn thiện và sẽ sớm ra mắt.',
     backBtn: 'Quay lại'
   },
   en: {
@@ -184,14 +184,14 @@ export const mobileTranslations = {
     memberDetail: 'Member Details',
     
     // Status
-    online: 'ONLINE • 24ms',
+    online: 'Ready',
     patrolling: 'Patrolling',
     idle: 'Idle',
     charging: 'Charging',
     activeStatus: 'Active Now',
     
     // Roles
-    adminRole: 'Homeowner (Admin)',
+    adminRole: 'Homeowner',
     memberRole: 'Family Member',
     
     // Dashboard Stats
@@ -204,13 +204,13 @@ export const mobileTranslations = {
     quickActionsTitle: 'Quick Robot Actions',
     oneTouchCommand: '1-Touch Command',
     cameraLive: 'Live Camera',
-    cameraSub: '4K AI Live Stream',
+    cameraSub: 'Live Robot Camera',
     mapNav: 'Map Patrol',
-    mapSub: 'Nav2 Waypoints',
+    mapSub: 'Patrol checkpoints',
     alarmSiren: 'Siren Alarm',
-    alarmSub: '105dB Loud Speaker',
+    alarmSub: 'Loud Alert Tone',
     dockReturn: 'Return to Dock',
-    dockSub: 'Auto-Docking',
+    dockSub: 'Auto-Return to Charge',
     
     // Emergency
     incidentAlert: 'Unusual Motion at Balcony Door',
@@ -226,24 +226,24 @@ export const mobileTranslations = {
     flameNone: 'None Detected',
     
     // Map & SLAM Screen
-    rescanMap: 'Rescan Map (LiDAR)',
+    rescanMap: 'Rescan Map',
     editMap: 'Edit Map',
-    patrolWaypoints: 'Patrol Waypoints & Navigation',
+    patrolWaypoints: 'Patrol Checkpoints',
     pointsCount: 'points',
     goToPoint: 'Go here',
-    zoneInfoTitle: 'Zone Details',
-    driveToZone: 'Drive To This Zone',
+    zoneInfoTitle: 'Area Details',
+    driveToZone: 'Drive To This Area',
     returnToDock: 'Return to Dock',
     restrictedWarning: 'Restricted No-Go Area',
-    centerCoord: 'Center Coordinates',
+    centerCoord: 'Center Position',
     floorArea: 'Estimated Floor Area',
-    navStatus: 'Nav2 Navigation Status',
-    readyToNavigate: 'Navigable & Ready',
+    navStatus: 'Movement Status',
+    readyToNavigate: 'Ready',
     inaccessible: 'No-Go Area (Inaccessible)',
     closeBtn: 'Close',
-    lidarLegend: 'LiDAR Walls',
+    lidarLegend: 'Walls & Room Layout',
     barrierLegend: 'Virtual Barriers',
-    slamNavActive: 'SLAM NAV2 • ACTIVE',
+    slamNavActive: 'HOME MAP • ACTIVE',
     robotNavigatingTo: 'Robot navigating smoothly to',
     navigationCompleted: 'Robot has arrived at destination!',
     autoChargingDock: 'Auto Charging Dock',
@@ -269,7 +269,7 @@ export const mobileTranslations = {
     notificationsSetting: 'Push Notifications',
     notificationsOn: 'Enabled',
     robotPairing: 'Paired Robot Device',
-    robotPairingSub: 'HSMI-BOT-9042-X (Alpha Sentry)',
+    robotPairingSub: 'HSMIBot Home Assistant',
     aboutApp: 'App Version',
     
     logoutBtn: 'Log Out of Mobile App',
@@ -329,7 +329,7 @@ export const mobileTranslations = {
     registerTitle: 'Create New Account',
     registerSub: 'Register as Homeowner or Linked Family Member',
     selectAccountType: 'Select account role',
-    homeownerOption: 'Homeowner (Robot Admin)',
+    homeownerOption: 'Homeowner',
     memberOption: 'Family Member',
     agreeTerms: 'I agree to the Terms of Service & Privacy Policy',
     registerBtn: 'Create HSMIBot Account',
@@ -338,7 +338,7 @@ export const mobileTranslations = {
     
     // Under Dev Placeholder
     underDevTitle: 'Feature Under Development',
-    underDevMsg: 'This module is being built with React Native Expo architecture.',
+    underDevMsg: 'This feature is currently being prepared for an upcoming update.',
     backBtn: 'Back'
   }
 };

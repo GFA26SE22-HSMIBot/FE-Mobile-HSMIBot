@@ -107,6 +107,7 @@ import { colors } from './src/theme/tokens';
 import { ToastProvider, toast } from './src/components/common/ToastHost';
 import { runtimeApi } from './src/services/runtimeApi';
 import { alertApi, AlertItem } from './src/services/alertApi';
+import { sanitizeAlertMessage } from './src/services/alertDisplay';
 import { parseBackendDate } from './src/utils/dateTime';
 import {
   googleAndroidRedirectUri,
@@ -598,7 +599,7 @@ function MobileApp() {
               void Notifications.scheduleNotificationAsync({
                 content: {
                   title: alert.title,
-                  body: alert.message,
+                  body: sanitizeAlertMessage(alert, isVI),
                   sound: 'default',
                   data: { alertId: alert.id },
                 },
@@ -806,9 +807,9 @@ function MobileApp() {
     if (!hasGoogleAuthConfig || !platformClientId) {
       toast.warning(
         isVI
-          ? 'App chưa có Google Client ID. Vui lòng kiểm tra cấu hình .env.'
-          : 'Google Client ID is not configured in .env.',
-        'Google Sign-In'
+          ? 'Tính năng đăng nhập bằng Google hiện chưa sẵn sàng. Vui lòng đăng nhập bằng email.'
+          : 'Google Sign-In is currently unavailable. Please sign in with email.',
+        'Google'
       );
       return;
     }
@@ -835,7 +836,11 @@ function MobileApp() {
 
       const token = await resolveGoogleIdToken(result, googleRequest, platformClientId);
       if (!token) {
-        throw new Error(isVI ? 'Google không trả về ID token.' : 'Google did not return an ID token.');
+        throw new Error(
+          isVI
+            ? 'Không thể xác thực tài khoản Google lúc này. Vui lòng thử lại.'
+            : 'Could not verify your Google account right now. Please try again.'
+        );
       }
 
       const { account } = await authApi.loginWithGoogle(token);
@@ -2176,14 +2181,18 @@ function MobileApp() {
           </View>
 
           <Text style={styles.modalDesc}>
-            Dán Google ID Token được cung cấp từ Google Sign-In SDK để đăng nhập tài khoản.
+            {isVI
+              ? 'Dán mã xác thực Google để đăng nhập vào tài khoản HSMIBot.'
+              : 'Paste your Google verification code to sign in to HSMIBot.'}
           </Text>
 
           <View style={styles.inputGroup}>
-            <Text style={styles.inputLabel}>Google ID Token (RS256 JWT)</Text>
+            <Text style={styles.inputLabel}>
+              {isVI ? 'Mã xác thực Google' : 'Google verification code'}
+            </Text>
             <TextInput 
               style={[styles.inputField, styles.modalTextArea]}
-              placeholder="eyJhbGciOiJSUzI1NiIsImtpZCI6..."
+              placeholder={isVI ? 'Dán mã xác thực tại đây...' : 'Paste verification code...'}
               placeholderTextColor="#94A3B8"
               value={googleIdTokenInput}
               onChangeText={setGoogleIdTokenInput}
@@ -2613,13 +2622,13 @@ function MobileApp() {
 
           <Text style={styles.serverModalDesc}>
             {isVI 
-              ? 'Địa chỉ Backend HSMIBot (Spring Boot port 8080). Hãy nhập IP Wi-Fi của máy tính khi dùng điện thoại thật.'
-              : 'HSMIBot Backend URL (Spring Boot port 8080). Use PC LAN Wi-Fi IP on physical device.'}
+              ? 'Địa chỉ kết nối tới hệ thống HSMIBot. Chọn kết nối phù hợp khi sử dụng trên điện thoại.'
+              : 'HSMIBot connection address. Choose a preset or enter your system address.'}
           </Text>
 
           {/* Input URL */}
           <View style={styles.serverInputGroup}>
-            <Text style={styles.inputLabel}>{isVI ? 'ĐỊA CHỈ SERVER BASE URL' : 'SERVER BASE URL'}</Text>
+            <Text style={styles.inputLabel}>{isVI ? 'ĐỊA CHỈ KẾT NỐI' : 'CONNECTION ADDRESS'}</Text>
             <View style={styles.inputWrapper}>
               <Server size={18} color="#64748B" />
               <TextInput 
@@ -2657,7 +2666,9 @@ function MobileApp() {
                 setServerPingStatus(null);
               }}
             >
-              <Text style={styles.presetPillText}>Emulator (10.0.2.2)</Text>
+              <Text style={styles.presetPillText}>
+                {isVI ? 'Máy ảo (10.0.2.2)' : 'Emulator (10.0.2.2)'}
+              </Text>
             </TouchableOpacity>
           </View>
 
@@ -2700,8 +2711,8 @@ function MobileApp() {
                   setServerPingStatus({
                     ok: false,
                     message: isVI 
-                      ? 'Không thể kết nối. Kiểm tra lại IP hoặc Backend chưa chạy.' 
-                      : 'Connection failed. Check IP or Backend server.',
+                      ? 'Không thể kết nối. Vui lòng kiểm tra lại địa chỉ hoặc kết nối mạng.' 
+                      : 'Connection failed. Check the address or network connection.',
                   });
                 }
               }}
@@ -2709,7 +2720,7 @@ function MobileApp() {
               {isTestingServer ? (
                 <ActivityIndicator size="small" color="#2563EB" />
               ) : (
-                <Text style={styles.serverTestBtnText}>{isVI ? 'Kiểm tra' : 'Test Ping'}</Text>
+                <Text style={styles.serverTestBtnText}>{isVI ? 'Kiểm tra' : 'Test Connection'}</Text>
               )}
             </TouchableOpacity>
 
@@ -2718,14 +2729,14 @@ function MobileApp() {
               onPress={async () => {
                 const target = inputServerUrl.trim();
                 if (!target) {
-                  toast.error(isVI ? 'Vui lòng nhập Server URL' : 'Please enter Server URL', isVI ? 'Lỗi' : 'Error');
+                  toast.error(isVI ? 'Vui lòng nhập địa chỉ kết nối' : 'Please enter a connection address', isVI ? 'Lỗi' : 'Error');
                   return;
                 }
                 const saved = await setApiBaseUrl(target);
                 setCurrentServerUrl(saved);
                 setShowServerModal(false);
                 toast.success(
-                  isVI ? `Đã lưu URL máy chủ: ${saved}` : `Server URL saved: ${saved}`,
+                  isVI ? 'Đã lưu địa chỉ kết nối mới.' : 'Connection address saved.',
                   isVI ? 'Thành công' : 'Success'
                 );
               }}
@@ -2817,7 +2828,7 @@ function MobileApp() {
                 {incomingBannerAlert.title}
               </Text>
               <Text style={styles.liveAlertMsg} numberOfLines={1}>
-                {incomingBannerAlert.message}
+                {sanitizeAlertMessage(incomingBannerAlert, isVI)}
               </Text>
             </View>
             <TouchableOpacity

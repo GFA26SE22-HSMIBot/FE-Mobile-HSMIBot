@@ -150,6 +150,24 @@ export const DetailSkeleton: React.FC = () => (
   </View>
 );
 
+export const RouteMapSkeleton: React.FC<{ compact?: boolean }> = ({ compact = false }) => (
+  <View style={compact ? styles.routeMapCompact : styles.routeMapWrap}>
+    <Skeleton width="100%" height={210} borderRadius={14} />
+    {!compact && (
+      <View style={styles.routeMapRows}>
+        <View style={styles.rowGap10}>
+          <Skeleton width={22} height={22} borderRadius={11} />
+          <Skeleton width="62%" height={13} />
+        </View>
+        <View style={styles.rowGap10}>
+          <Skeleton width={22} height={22} borderRadius={11} />
+          <Skeleton width="50%" height={13} />
+        </View>
+      </View>
+    )}
+  </View>
+);
+
 export const MemberListSkeleton: React.FC<{ count?: number }> = ({ count = 3 }) => (
   <View style={{ gap: 10, paddingVertical: 8 }}>
     {Array.from({ length: count }).map((_, k) => (
@@ -199,4 +217,7 @@ const styles = StyleSheet.create({
   rowGap10: { flexDirection: 'row', justifyContent: 'space-between', gap: 10 },
   rowGap12: { flexDirection: 'row', alignItems: 'center', gap: 12 },
   rowBetween: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between' },
+  routeMapWrap: { gap: 10 },
+  routeMapCompact: { width: '100%' },
+  routeMapRows: { gap: 8, paddingTop: 4 },
 });

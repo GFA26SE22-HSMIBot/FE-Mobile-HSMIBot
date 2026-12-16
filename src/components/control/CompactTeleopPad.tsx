@@ -36,6 +36,7 @@ import {
 import { cardShadow, colors, radius } from '../../theme/tokens';
 import { toast } from '../common/ToastHost';
 import { featureAccessMessage, isHousePolicyDenied } from '../../services/houseAccess';
+import { describeMissionError } from '../missions/missionDisplay';
 
 interface CompactTeleopPadProps {
   houseId: number | null;
@@ -224,7 +225,7 @@ export const CompactTeleopPad: React.FC<CompactTeleopPadProps> = ({
         const denied = isHousePolicyDenied(err);
         const msg = denied
           ? featureAccessMessage('teleop', 'denied', vi)
-          : err?.message || (vi ? 'Không gửi được lệnh lái.' : 'Drive command failed.');
+          : describeMissionError(err?.message, vi) || (vi ? 'Không gửi được lệnh lái.' : 'Drive command failed.');
         setStatusNote(msg);
         if (timerRef.current) {
           clearInterval(timerRef.current);
@@ -312,8 +313,8 @@ export const CompactTeleopPad: React.FC<CompactTeleopPadProps> = ({
     setShowSpeedModal(false);
     toast.success(
       vi
-        ? `Đã đặt tốc độ ${draftLinear.toFixed(2)} m/s · ${radToDegPerSec(draftAngular)}°/giây`
-        : `Speed set to ${draftLinear.toFixed(2)} m/s · ${draftAngular.toFixed(2)} rad/s`,
+        ? `Đã đặt tốc độ ${draftLinear.toFixed(2)} m/s · Xoay ${radToDegPerSec(draftAngular)}°/giây`
+        : `Speed set to ${draftLinear.toFixed(2)} m/s · Turn ${radToDegPerSec(draftAngular)}°/s`,
       vi ? 'Tốc độ' : 'Speed',
     );
   };
@@ -436,7 +437,7 @@ export const CompactTeleopPad: React.FC<CompactTeleopPadProps> = ({
                   {statusNote ||
                     (vi
                       ? `Tốc độ ${linearSpeed.toFixed(2)} m/s • Xoay ${radToDegPerSec(angularSpeed)}°/giây`
-                      : `Move ${linearSpeed.toFixed(2)} m/s • Turn ${angularSpeed.toFixed(2)} rad/s`)}
+                      : `Move ${linearSpeed.toFixed(2)} m/s • Turn ${radToDegPerSec(angularSpeed)}°/s`)}
                 </Text>
               )}
             </View>
@@ -495,13 +496,13 @@ export const CompactTeleopPad: React.FC<CompactTeleopPadProps> = ({
               <SpeedSlider
                 label={vi ? 'Tốc độ quay' : 'Turn Speed'}
                 valueText={
-                  vi ? `${radToDegPerSec(draftAngular)}°/giây` : `${draftAngular.toFixed(2)} rad/s`
+                  vi ? `${radToDegPerSec(draftAngular)}°/giây` : `${radToDegPerSec(draftAngular)}°/s`
                 }
-                minLabel={vi ? `${radToDegPerSec(ANGULAR_MIN)}°/giây` : ANGULAR_MIN.toFixed(2)}
+                minLabel={vi ? `${radToDegPerSec(ANGULAR_MIN)}°/giây` : `${radToDegPerSec(ANGULAR_MIN)}°/s`}
                 maxLabel={
                   vi
                     ? `${radToDegPerSec(ANGULAR_FALLBACK_MAX)}°/giây`
-                    : `${ANGULAR_FALLBACK_MAX.toFixed(2)} rad/s`
+                    : `${radToDegPerSec(ANGULAR_FALLBACK_MAX)}°/s`
                 }
                 value={draftAngular}
                 min={ANGULAR_MIN}

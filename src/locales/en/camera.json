@@ -1,10 +1,10 @@
 {
   "title": "Live Camera Feed",
   "liveStream": "Live Camera",
-  "streamQuality": "4K AI Live Stream",
-  "ptzControl": "PTZ Pan-Tilt Controls",
+  "streamQuality": "Live HD Camera",
+  "ptzControl": "Camera Angle Controls",
   "snapshot": "Snapshot",
-  "record": "Record Video",
+  "record": "Quick Photo",
   "nightVision": "Night Vision IR",
   "twoWayAudio": "2-Way Audio Intercom",
   "motionTracking": "Motion Tracking AI",
@@ -24,7 +24,7 @@
     },
     "evidence": {
       "checking": "Checking access to recognition photos…",
-      "denied": "You don't have access to recognition photos. The homeowner can turn on “Media Captures & Downloads”.",
+      "denied": "You don't have access to recognition photos. The homeowner can turn on “Photo Gallery & Downloads”.",
       "unavailable": "Couldn't check access to recognition photos."
     }
   }

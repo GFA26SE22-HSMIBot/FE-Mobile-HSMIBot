@@ -43,6 +43,16 @@ import {
 import { colors, cardShadow, radius } from '../../theme/tokens';
 import { formatDateTime, formatTimeOnly } from '../../utils/dateTime';
 import { toast } from '../common/ToastHost';
+import { describeMissionError } from '../missions/missionDisplay';
+
+function formatAssistantReply(raw: string, vi: boolean): string {
+  const cleaned = raw
+    .replace(/\(\s*(?:x\s*=\s*)?-?\d+(?:\.\d+)?\s*,\s*(?:y\s*=\s*)?-?\d+(?:\.\d+)?(?:\s*m)?\s*\)/gi, '')
+    .replace(/\s{2,}/g, ' ')
+    .trim();
+  const mapped = describeMissionError(cleaned, vi);
+  return mapped || cleaned;
+}
 
 interface RobotAssistantScreenProps {
   house: HouseDetail | null;
@@ -183,7 +193,7 @@ export const RobotAssistantScreen: React.FC<RobotAssistantScreenProps> = ({
       const denied = isHousePolicyDenied(err);
       const msg = denied
         ? featureAccessMessage('robotCommand', 'denied', vi)
-        : err?.message || (vi ? 'Chưa tạo được hội thoại mới.' : 'Could not create conversation.');
+        : describeMissionError(err?.message, vi) || (vi ? 'Chưa tạo được hội thoại mới.' : 'Could not create conversation.');
       if (denied) {
         toast.warning(msg, vi ? 'Trợ lý Robot' : 'Assistant');
         onRetryAccess();
@@ -208,7 +218,7 @@ export const RobotAssistantScreen: React.FC<RobotAssistantScreenProps> = ({
       const denied = isHousePolicyDenied(err);
       const msg = denied
         ? featureAccessMessage('robotCommand', 'denied', vi)
-        : err?.message || (vi ? 'Không mở được hội thoại.' : 'Cannot open conversation.');
+        : describeMissionError(err?.message, vi) || (vi ? 'Không mở được hội thoại.' : 'Cannot open conversation.');
       if (denied) {
         toast.warning(msg, vi ? 'Trợ lý Robot' : 'Assistant');
         onRetryAccess();
@@ -236,7 +246,7 @@ export const RobotAssistantScreen: React.FC<RobotAssistantScreenProps> = ({
       const denied = isHousePolicyDenied(err);
       const msg = denied
         ? featureAccessMessage('robotCommand', 'denied', vi)
-        : err?.message || (vi ? 'Chưa xóa được hội thoại.' : 'Delete failed.');
+        : describeMissionError(err?.message, vi) || (vi ? 'Chưa xóa được hội thoại.' : 'Delete failed.');
       if (denied) {
         toast.warning(msg, vi ? 'Trợ lý Robot' : 'Assistant');
         onRetryAccess();
@@ -289,7 +299,7 @@ export const RobotAssistantScreen: React.FC<RobotAssistantScreenProps> = ({
         selectedOptionId: opts?.selectedOptionId,
       });
 
-      const botReplyText =
+      const rawBotReplyText =
         result.message ||
         (result.resolvedTarget
           ? vi
@@ -298,6 +308,7 @@ export const RobotAssistantScreen: React.FC<RobotAssistantScreenProps> = ({
           : vi
           ? 'Đã tiếp nhận yêu cầu.'
           : 'Command received.');
+      const botReplyText = formatAssistantReply(rawBotReplyText, vi);
 
       const botMsg: ConversationMessage = {
         id: Date.now() + 1,
@@ -327,7 +338,7 @@ export const RobotAssistantScreen: React.FC<RobotAssistantScreenProps> = ({
       const denied = isHousePolicyDenied(err);
       const errMsg = denied
         ? featureAccessMessage('robotCommand', 'denied', vi)
-        : err?.message || (vi ? 'Chưa gửi được yêu cầu tới Robot.' : 'Could not send command.');
+        : describeMissionError(err?.message, vi) || (vi ? 'Chưa gửi được yêu cầu tới Robot.' : 'Could not send command.');
       setMessages((prev) => [
         ...prev,
         {

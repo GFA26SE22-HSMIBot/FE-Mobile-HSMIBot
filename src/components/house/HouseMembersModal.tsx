@@ -10,6 +10,7 @@ import {
 } from 'react-native';
 import { CheckCircle2, Crown, UserRound, X } from 'lucide-react-native';
 import { HouseDetail, MemberView } from '../../services/houseApi';
+import { formatMemberStatus } from '../../services/alertDisplay';
 import { useAppTranslation } from '../../i18n';
 import { MemberListSkeleton } from '../common/Skeleton';
 
@@ -44,7 +45,7 @@ export const HouseMembersModal: React.FC<HouseMembersModalProps> = ({
   onLeave,
   onInvite,
 }) => {
-  const { t } = useAppTranslation('common');
+  const { t, isVI } = useAppTranslation('common');
   return (
     <Modal visible={visible} transparent animationType="slide" onRequestClose={onClose}>
       <View style={styles.overlay}>
@@ -69,7 +70,7 @@ export const HouseMembersModal: React.FC<HouseMembersModalProps> = ({
                   <View style={{ flex: 1 }}>
                     <Text style={styles.memberName}>{member.displayName}</Text>
                     <Text style={styles.memberMeta}>
-                      {member.role === 'OWNER' ? t('houseMembers.owner') : t('houseMembers.member')} · {member.status}
+                      {member.role === 'OWNER' ? t('houseMembers.owner') : t('houseMembers.member')} · {formatMemberStatus(member.status, isVI)}
                     </Text>
                   </View>
                   {member.status === 'ACTIVE' && <CheckCircle2 size={17} color="#16A34A" />}

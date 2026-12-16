@@ -46,14 +46,16 @@ export const TERMINAL = new Set(['COMPLETED','FAILED','CANCELLED']);
 
 /** Mission Route Plan schema 1 (subset the mobile app shows). The plan is frozen by the Backend at Mission start. */
 export interface RouteIssue { code: string; message: string; workflowStepId: number | null; targetSeq: number | null; }
-export interface RoutePolicy { policyId: string; zoneKey: string; zoneName: string; ruleType: 'SPEED_LIMIT' | 'FREE_SPEED' | 'KEEP_OUT'; maxLinearVelocity: number | null; maxAngularVelocity: number | null; enforcement: string; }
+export interface RoutePolicy { policyId: string; zoneKey: string; zoneName: string; ruleType: 'SPEED_LIMIT' | 'FREE_SPEED' | 'KEEP_OUT'; maxLinearVelocity: number | null; maxAngularVelocity: number | null; polygon?: number[][]; enforcedPolygon?: number[][] | null; enforcement: string; }
+export interface RouteSegment { fromSeq: number | null; toSeq: number; crossesPolicyIds?: string[]; approximation?: string; }
 export interface RouteTarget { seq: number; workflowStepId: number; kind: string; endpointKey: string | null; endpointName: string | null; x: number; y: number; policyIds: string[]; conditional: boolean; }
 export interface RouteStep { missionStepId: number | null; workflowStepId: number; name: string; action: string; zoneKey: string | null; returnToStart: boolean | null; targetSeqs: number[]; conditional: boolean; }
-export interface RoutePlan { schemaVersion: number; planVersion: number; mapId: number; mapName: string; snapshotPolicy: string; policies: RoutePolicy[]; steps: RouteStep[]; targets: RouteTarget[]; warnings: RouteIssue[]; }
+export interface RoutePlan { schemaVersion: number; planVersion: number; mapId: number; mapName: string; snapshotPolicy: string; policies: RoutePolicy[]; steps: RouteStep[]; targets: RouteTarget[]; segments?: RouteSegment[]; warnings: RouteIssue[]; }
 export interface RouteView {
   missionId: number; missionStatus: string; plan: RoutePlan | null;
   progress: { currentTargetSeq: number | null; steps: Array<{ workflowStepId: number; status: string }>; targets: Array<{ seq: number; status: string; source: string }> } | null;
-  live: { pose: { x: number; y: number; yaw: number }; activePolicyIds: string[]; effectiveMaxLinearVelocity: number; effectiveMaxAngularVelocity: number; velocityReported: boolean } | null;
+  live: { pose: { x: number; y: number; yaw: number }; navigationPlan?: { frameId?: string; ageMs?: number; points?: Array<{ x: number; y: number }> } | null; activePolicyIds: string[]; effectiveMaxLinearVelocity: number; effectiveMaxAngularVelocity: number; velocityReported: boolean } | null;
+  observedTrajectory?: { sampleIntervalSeconds?: number; points?: number[][] } | null;
 }
 export interface RoutePreview { workflowId: number; valid: boolean; plan: RoutePlan | null; issues: RouteIssue[]; }
 export interface RouteRow { workflowStepId: number; name: string; action: string; zoneKey: string | null; conditional: boolean; reached: number; status: string | null; targets: Array<RouteTarget & { status: string }>; }
@@ -71,7 +73,16 @@ export function routeRows(plan: RoutePlan, progress?: RouteView['progress']): Ro
 }
 
 export function ruleText(policy: RoutePolicy, vi: boolean): string {
-  if (policy.ruleType === 'SPEED_LIMIT') return `${vi ? 'Giới hạn' : 'Limit'} ≤ ${policy.maxLinearVelocity?.toFixed(2) ?? '?'} m/s, ≤ ${policy.maxAngularVelocity?.toFixed(2) ?? '?'} rad/s`;
+  if (policy.ruleType === 'SPEED_LIMIT') {
+    const lin = policy.maxLinearVelocity?.toFixed(2) ?? '?';
+    const degPerSec =
+      typeof policy.maxAngularVelocity === 'number' && Number.isFinite(policy.maxAngularVelocity)
+        ? Math.round((policy.maxAngularVelocity * 180) / Math.PI)
+        : '?';
+    return vi
+      ? `Giới hạn ≤ ${lin} m/s, xoay ≤ ${degPerSec}°/giây`
+      : `Limit ≤ ${lin} m/s, turn ≤ ${degPerSec}°/s`;
+  }
   if (policy.ruleType === 'FREE_SPEED') return vi ? 'Không giới hạn tốc độ' : 'No speed limit';
   return vi ? 'Cấm vào' : 'Keep out';
 }
@@ -103,13 +114,13 @@ export function createRuntimeClient(transport: Transport) {
     const body = await response.json().catch(() => null);
     if (!response.ok) {
       const messages: Record<string, string> = {
-        WORKFLOW_ENDPOINT_NOT_FOUND: 'Endpoint không ACTIVE trên bản đồ của nhà. Kiểm tra endpointKey trong Workflow.',
-        MISSION_PAUSE_UNSUPPORTED: 'Chưa hỗ trợ tạm dừng/tiếp tục Mission.',
-        CONFIG_SYNC_IN_PROGRESS: 'Robot đang áp dụng cấu hình. Vui lòng chờ kết quả đồng bộ.',
-        NAVIGATION_DISABLED: 'Quyền điều hướng đang tắt hoặc hết hạn.',
+        WORKFLOW_ENDPOINT_NOT_FOUND: 'Một điểm đến trong kịch bản chưa sẵn sàng trên bản đồ hiện tại. Vui lòng kiểm tra lại kịch bản trên trang Web.',
+        MISSION_PAUSE_UNSUPPORTED: 'Chưa hỗ trợ tạm dừng hoặc tiếp tục chuyến tuần tra.',
+        CONFIG_SYNC_IN_PROGRESS: 'Robot đang cập nhật cài đặt mới. Vui lòng đợi vài giây rồi thử lại.',
+        NAVIGATION_DISABLED: 'Chế độ di chuyển tự động hiện đang tắt.',
       };
       const fields = body?.fieldErrors ? Object.values(body.fieldErrors).flat().join(', ') : '';
-      throw new RuntimeApiError(fields || messages[body?.code] || body?.message || `Yêu cầu thất bại (${response.status})`, response.status, body?.code);
+      throw new RuntimeApiError(fields || messages[body?.code] || body?.message || 'Không thể thực hiện yêu cầu lúc này. Vui lòng thử lại.', response.status, body?.code);
     }
     return unwrap<T>(body);
   }
@@ -141,7 +152,7 @@ export function createRuntimeClient(transport: Transport) {
     routePreview: (house: number, workflowId: number, signal?: AbortSignal) => request<RoutePreview>(`/api/houses/${house}/workflows/${workflowId}/route-preview`, { signal }),
     async events(house: number, page = 0, signal?: AbortSignal) { return toPage<MissionEvent>(await request(`/api/houses/${house}/mission-events?page=${page}&size=30&sort=occurredAt,desc`, { signal })); },
     createMission(house: number, body: { robotId: number; workflowId: number; name: string; type: string; priority?: number }, idempotencyKey: string) {
-      if (!Number.isSafeInteger(body.robotId) || body.robotId <= 0 || !Number.isSafeInteger(body.workflowId) || body.workflowId <= 0 || !body.name.trim() || !idempotencyKey) throw new Error('Cần Robot, Workflow ACTIVE và tên nhiệm vụ.');
+      if (!Number.isSafeInteger(body.robotId) || body.robotId <= 0 || !Number.isSafeInteger(body.workflowId) || body.workflowId <= 0 || !body.name.trim() || !idempotencyKey) throw new Error('Vui lòng chọn Robot, kịch bản đang hoạt động và nhập tên nhiệm vụ.');
       const init = write('POST', { robotId: body.robotId, workflowId: body.workflowId, name: body.name.trim(), type: body.type, priority: body.priority ?? 0, triggerType: 'MANUAL' });
       return request<Mission>(`/api/houses/${house}/missions`, { ...init, headers: { ...init.headers, 'Idempotency-Key': idempotencyKey } });
     },
