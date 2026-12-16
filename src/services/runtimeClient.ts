@@ -28,7 +28,14 @@ export interface RobotEnvironment {
     mq135RawAdc?: EnvironmentReading | null;
   } | null;
 }
+export interface RobotCurrentZone {
+  mapId: number;
+  zoneId: number;
+  zoneName: string;
+  sampledAt: string;
+}
 export interface RobotStatus {
+  currentZone?: RobotCurrentZone | null;
   robotId: number;
   online: boolean;
   source: string;
@@ -54,7 +61,7 @@ export interface RoutePlan { schemaVersion: number; planVersion: number; mapId: 
 export interface RouteView {
   missionId: number; missionStatus: string; plan: RoutePlan | null;
   progress: { currentTargetSeq: number | null; steps: Array<{ workflowStepId: number; status: string }>; targets: Array<{ seq: number; status: string; source: string }> } | null;
-  live: { pose: { x: number; y: number; yaw: number }; navigationPlan?: { frameId?: string; ageMs?: number; points?: Array<{ x: number; y: number }> } | null; activePolicyIds: string[]; effectiveMaxLinearVelocity: number; effectiveMaxAngularVelocity: number; velocityReported: boolean } | null;
+  live: { pose: { x: number; y: number; yaw: number }; currentZone?: RobotCurrentZone | null; navigationPlan?: { frameId?: string; ageMs?: number; points?: Array<{ x: number; y: number }> } | null; activePolicyIds: string[]; effectiveMaxLinearVelocity: number; effectiveMaxAngularVelocity: number; velocityReported: boolean } | null;
   observedTrajectory?: { sampleIntervalSeconds?: number; points?: number[][] } | null;
 }
 export interface RoutePreview { workflowId: number; valid: boolean; plan: RoutePlan | null; issues: RouteIssue[]; }

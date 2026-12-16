@@ -1046,6 +1046,11 @@ function HouseWorkspace({
                 {route === null && !detailError && <RouteMapSkeleton />}
                 {route && !route.plan && <Text style={styles.message}>{c.routeNone}</Text>}
                 {route?.plan && routeList(route.plan, route)}
+                {route?.live && (
+                  <Text style={styles.stepSub}>
+                    {vi ? 'Khu vực' : 'Area'}: {route.live.currentZone?.zoneName ?? (vi ? 'Chưa xác định' : 'Unknown')}
+                  </Text>
+                )}
               </View>
 
               {execution && execution.steps.length > 0 && (

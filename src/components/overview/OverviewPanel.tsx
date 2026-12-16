@@ -370,6 +370,11 @@ export const OverviewPanel: React.FC<OverviewPanelProps> = ({
                   ? 'Chưa tham gia ngôi nhà nào'
                   : 'No home connected yet'}
               </Text>
+              {primaryStatus?.online && (
+                <Text style={styles.greetingSub}>
+                  {vi ? 'Khu vực robot' : 'Robot area'}: {primaryStatus.currentZone?.zoneName ?? (vi ? 'Chưa xác định' : 'Unknown')}
+                </Text>
+              )}
             </View>
             {houses.length > 1 && onOpenHousePicker && (
               <Pressable
