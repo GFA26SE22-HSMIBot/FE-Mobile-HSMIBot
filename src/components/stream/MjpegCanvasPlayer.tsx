@@ -6,14 +6,28 @@ interface MjpegCanvasPlayerProps {
   streamUrl: string;
   accessToken: string;
   zoom: number;
+  lang?: 'vi' | 'en';
   onLive: () => void;
   onFps: (fps: number) => void;
   onError: (message: string, code?: string) => void;
 }
 
-function buildPlayerHtml(streamUrl: string, accessToken: string): string {
+function buildPlayerHtml(streamUrl: string, accessToken: string, lang: 'vi' | 'en' = 'vi'): string {
   const safeUrl = JSON.stringify(streamUrl);
   const safeToken = JSON.stringify(accessToken);
+  const vi = lang === 'vi';
+  const msgInterrupted = JSON.stringify(
+    vi ? 'Tín hiệu hình ảnh bị gián đoạn. Vui lòng thử mở lại camera.' : 'Camera signal was interrupted. Please reopen the camera.'
+  );
+  const msgConnectFailed = JSON.stringify(
+    vi ? 'Không thể kết nối camera lúc này.' : 'Unable to connect to the camera right now.'
+  );
+  const msgLostLive = JSON.stringify(
+    vi ? 'Mất kết nối camera trực tiếp.' : 'Live camera connection was lost.'
+  );
+  const msgLostStream = JSON.stringify(
+    vi ? 'Mất kết nối luồng camera.' : 'Camera stream connection lost.'
+  );
 
   return `<!DOCTYPE html>
 <html>
@@ -46,6 +60,10 @@ function buildPlayerHtml(streamUrl: string, accessToken: string): string {
   <canvas id="cv"></canvas>
   <script>
     (function () {
+      var MSG_INTERRUPTED = ${msgInterrupted};
+      var MSG_CONNECT_FAILED = ${msgConnectFailed};
+      var MSG_LOST_LIVE = ${msgLostLive};
+      var MSG_LOST_STREAM = ${msgLostStream};
       var STREAM_URL = ${safeUrl};
       var TOKEN = ${safeToken};
       var MAX_FRAME_BYTES = 4 * 1024 * 1024;
@@ -181,13 +199,13 @@ function buildPlayerHtml(streamUrl: string, accessToken: string): string {
               if (length < 0) {
                 var end = headerEnd(buffer);
                 if (end < 0) {
-                  if (buffer.length > MAX_HEADER_BYTES) throw new Error('Tín hiệu hình ảnh bị gián đoạn. Vui lòng thử mở lại camera.');
+                  if (buffer.length > MAX_HEADER_BYTES) throw new Error(MSG_INTERRUPTED);
                   break;
                 }
                 var headerText = decoder.decode(buffer.subarray(0, end));
                 var m = /content-length:\\s*(\\d+)/i.exec(headerText);
                 length = m ? Number(m[1]) : 0;
-                if (length <= 0 || length > MAX_FRAME_BYTES) throw new Error('Tín hiệu hình ảnh bị gián đoạn. Vui lòng thử mở lại camera.');
+                if (length <= 0 || length > MAX_FRAME_BYTES) throw new Error(MSG_INTERRUPTED);
                 buffer = buffer.slice(end + 4);
               }
               if (buffer.length < length) break;
@@ -221,7 +239,7 @@ function buildPlayerHtml(streamUrl: string, accessToken: string): string {
           });
           if (!res.ok || !res.body) {
             var errJson = await res.json().catch(function () { return {}; });
-            lastErr = errJson.message || 'Không thể kết nối camera lúc này.';
+            lastErr = errJson.message || MSG_CONNECT_FAILED;
             if (res.status === 401 || res.status === 403 || res.status === 404) {
               post({ type: 'error', message: lastErr, code: errJson.code || '' });
               return;
@@ -234,12 +252,12 @@ function buildPlayerHtml(streamUrl: string, accessToken: string): string {
           if (received) failures = 0;
         } catch (err) {
           if (stopped) return;
-          lastErr = (err && err.message) ? err.message : 'Mất kết nối camera trực tiếp.';
+          lastErr = (err && err.message) ? err.message : MSG_LOST_LIVE;
         }
         if (stopped) return;
         if (!received) failures++;
         if (failures >= 4) {
-          post({ type: 'error', message: lastErr || 'Mất kết nối luồng camera.' });
+          post({ type: 'error', message: lastErr || MSG_LOST_STREAM });
           return;
         }
         var delay = received ? 50 : Math.min(4000, 800 * failures);
@@ -262,6 +280,7 @@ export const MjpegCanvasPlayer: React.FC<MjpegCanvasPlayerProps> = ({
   streamUrl,
   accessToken,
   zoom,
+  lang = 'vi',
   onLive,
   onFps,
   onError,
@@ -276,7 +295,7 @@ export const MjpegCanvasPlayer: React.FC<MjpegCanvasPlayerProps> = ({
     }
   }, [streamUrl]);
 
-  const html = useMemo(() => buildPlayerHtml(streamUrl, accessToken), [streamUrl, accessToken]);
+  const html = useMemo(() => buildPlayerHtml(streamUrl, accessToken, lang), [streamUrl, accessToken, lang]);
 
   useEffect(() => {
     webViewRef.current?.injectJavaScript(`window.__setZoom && window.__setZoom(${zoom}); true;`);
@@ -288,7 +307,8 @@ export const MjpegCanvasPlayer: React.FC<MjpegCanvasPlayerProps> = ({
       if (msg?.type === 'live') onLive();
       else if (msg?.type === 'fps' && typeof msg.fps === 'number') onFps(msg.fps);
       else if (msg?.type === 'error') {
-        onError(msg.message || 'Mất kết nối luồng camera.', typeof msg.code === 'string' ? msg.code : undefined);
+        const fallbackErr = lang === 'en' ? 'Camera stream connection lost.' : 'Mất kết nối luồng camera.';
+        onError(msg.message || fallbackErr, typeof msg.code === 'string' ? msg.code : undefined);
       }
     } catch {
       // Ignore malformed messages

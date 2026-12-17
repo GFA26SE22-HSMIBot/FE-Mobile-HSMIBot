@@ -23,7 +23,8 @@ import {
   Modal, 
   ActivityIndicator,
   Animated,
-  Easing
+  Easing,
+  AppState
 } from 'react-native';
 import { SafeAreaProvider, SafeAreaView } from 'react-native-safe-area-context';
 import Svg, { Path } from 'react-native-svg';
@@ -86,8 +87,15 @@ import {
   getApiBaseUrl, 
   setApiBaseUrl, 
   resetApiBaseUrl, 
-  DEFAULT_API_BASE_URL 
+  DEFAULT_API_BASE_URL,
+  getBackendConnectivity,
+  subscribeBackendConnectivity,
+  MobileConnectivityState
 } from './src/services';
+import {
+  MobileOfflineBanner,
+  MobileServerUnavailableOverlay,
+} from './src/components/common/MobileConnectivityOverlay';
 import { BackendAccount } from './src/types';
 import { HouseDetail, HouseInvitationView, MemberView, houseApi } from './src/services/houseApi';
 import { houseFromAcceptedInvitation, selectHouseContext } from './src/services/houseSelection';
@@ -320,6 +328,12 @@ function MobileApp() {
   
   // Production i18n Integration
   const { t, currentLang, isVI, changeLanguage, supportedLanguages } = useAppTranslation();
+  const isVIRef = useRef(isVI);
+  isVIRef.current = isVI;
+  const [appActive, setAppActive] = useState<boolean>(() => {
+    const state = AppState?.currentState;
+    return !state || state === 'active' || state === 'unknown';
+  });
   const [showLangModal, setShowLangModal] = useState<boolean>(false);
 
   // Backend Server URL Configuration State
@@ -328,6 +342,19 @@ function MobileApp() {
   const [inputServerUrl, setInputServerUrl] = useState<string>(getApiBaseUrl());
   const [isTestingServer, setIsTestingServer] = useState<boolean>(false);
   const [serverPingStatus, setServerPingStatus] = useState<{ ok?: boolean; message?: string } | null>(null);
+  const [backendConn, setBackendConn] = useState<MobileConnectivityState>(() => getBackendConnectivity());
+  const [reconnectingBackend, setReconnectingBackend] = useState<boolean>(false);
+  const reconnectingBackendRef = useRef<boolean>(false);
+  reconnectingBackendRef.current = reconnectingBackend;
+  const MOBILE_OUTAGE_RETRY_SECONDS = 15;
+  const [outageRetrySeconds, setOutageRetrySeconds] = useState<number>(MOBILE_OUTAGE_RETRY_SECONDS);
+
+  useEffect(() => {
+    setBackendConn(getBackendConnectivity());
+    return subscribeBackendConnectivity((nextState) => {
+      setBackendConn(nextState);
+    });
+  }, []);
 
   const applyAccount = (account: BackendAccount) => {
     const profile = accountToMobileUser(account);
@@ -464,11 +491,20 @@ function MobileApp() {
   };
 
   useEffect(() => {
+    if (typeof AppState?.addEventListener !== 'function') return;
+    const sub = AppState.addEventListener('change', (nextState) => {
+      setAppActive(nextState === 'active');
+    });
+    return () => sub.remove();
+  }, []);
+
+  useEffect(() => {
     const houseId = displayedHouseId;
     if (!isAuthenticated || !houseId) {
       setRobotConnected(false);
       return;
     }
+    if (!appActive || backendConn.unavailable) return;
     let cancelled = false;
     const checkRobot = async () => {
       try {
@@ -486,7 +522,7 @@ function MobileApp() {
       cancelled = true;
       clearInterval(timer);
     };
-  }, [displayedHouseId, isAuthenticated]);
+  }, [displayedHouseId, isAuthenticated, appActive, backendConn.unavailable]);
 
   // YouTube/Facebook-style Live In-App Alert Banner when Robot sends a new alert
   useEffect(() => {
@@ -497,7 +533,7 @@ function MobileApp() {
       setUnreadAlertsCount(0);
       return;
     }
-    if (historyAccess !== 'allowed') return;
+    if (historyAccess !== 'allowed' || !appActive || backendConn.unavailable) return;
 
     if (Platform.OS !== 'web') {
       void (async () => {
@@ -599,7 +635,7 @@ function MobileApp() {
               void Notifications.scheduleNotificationAsync({
                 content: {
                   title: alert.title,
-                  body: sanitizeAlertMessage(alert, isVI),
+                  body: sanitizeAlertMessage(alert, isVIRef.current),
                   sound: 'default',
                   data: { alertId: alert.id },
                 },
@@ -625,7 +661,46 @@ function MobileApp() {
       clearInterval(timer);
       if (bannerTimerRef.current) clearTimeout(bannerTimerRef.current);
     };
-  }, [bannerAnim, displayedHouseId, historyAccess, isAuthenticated]);
+  }, [bannerAnim, displayedHouseId, historyAccess, isAuthenticated, appActive, backendConn.unavailable]);
+
+  const handleRetryBackendConnection = useCallback(async () => {
+    if (reconnectingBackendRef.current) return;
+    setReconnectingBackend(true);
+    try {
+      const acc = await accountApi.getMe();
+      applyAccount(acc);
+      if (myHouses.length === 0 && !selectedHouse) {
+        await loadHouseContext({ accountId: acc.accountId });
+      }
+    } catch {
+      // safeFetch updates Mobile connectivity state automatically
+    } finally {
+      setReconnectingBackend(false);
+      setOutageRetrySeconds(MOBILE_OUTAGE_RETRY_SECONDS);
+    }
+  }, [myHouses.length, selectedHouse]);
+
+  const handleRetryBackendRef = useRef(handleRetryBackendConnection);
+  handleRetryBackendRef.current = handleRetryBackendConnection;
+
+  useEffect(() => {
+    if (!isAuthenticated || !appActive || !backendConn.unavailable) {
+      setOutageRetrySeconds(MOBILE_OUTAGE_RETRY_SECONDS);
+      return;
+    }
+    setOutageRetrySeconds(MOBILE_OUTAGE_RETRY_SECONDS);
+    const id = setInterval(() => {
+      if (reconnectingBackendRef.current) return;
+      setOutageRetrySeconds((prev) => {
+        if (prev <= 1) {
+          void handleRetryBackendRef.current();
+          return MOBILE_OUTAGE_RETRY_SECONDS;
+        }
+        return prev - 1;
+      });
+    }, 1000);
+    return () => clearInterval(id);
+  }, [isAuthenticated, appActive, backendConn.unavailable]);
 
   // Robot Hero Animation: Floating & Radar Pulse
   const floatAnim = useRef(new Animated.Value(0)).current;
@@ -684,8 +759,11 @@ function MobileApp() {
         setCurrentServerUrl(activeUrl);
         setInputServerUrl(activeUrl);
 
-        const token = await authStorage.getAccessToken();
-        if (token) {
+        const [token, refreshToken] = await Promise.all([
+          authStorage.getAccessToken(),
+          authStorage.getRefreshToken(),
+        ]);
+        if (token || refreshToken) {
           const acc = await accountApi.getMe();
           if (acc.systemRole === 'ADMIN') {
             await authApi.logout().catch(() => {});
@@ -698,10 +776,39 @@ function MobileApp() {
           setIsAuthenticated(true);
           void loadHouseContext({ accountId: acc.accountId });
         }
-      } catch {
-        // Token hết hạn hoặc không hợp lệ -> xóa sạch
-        await authStorage.clearAll();
-        setIsAuthenticated(false);
+      } catch (err: any) {
+        const status = typeof err?.status === 'number' ? err.status : null;
+        const msg = String(err?.message || '');
+        const [remAccess, remRefresh] = await Promise.all([
+          authStorage.getAccessToken(),
+          authStorage.getRefreshToken(),
+        ]);
+        const isAuthFailure =
+          status === 401 ||
+          status === 403 ||
+          msg.includes('hết hạn') ||
+          msg.toLowerCase().includes('expired') ||
+          (!remAccess && !remRefresh);
+
+        if (isAuthFailure) {
+          await authStorage.clearAll();
+          setIsAuthenticated(false);
+        } else {
+          const cachedAcc = await authStorage.getBackendAccount();
+          if (cachedAcc && cachedAcc.systemRole !== 'ADMIN') {
+            applyAccount(cachedAcc);
+            setIsHouseLoading(true);
+            setIsAuthenticated(true);
+            void loadHouseContext({ accountId: cachedAcc.accountId });
+          } else {
+            setIsAuthenticated(false);
+          }
+          toast.warning(
+            isVIRef.current
+              ? 'Không thể kết nối máy chủ để làm mới phiên. Đang thử giữ phiên hiện tại.'
+              : 'Could not reach the server to verify your session. Keeping your current session.'
+          );
+        }
       } finally {
         setIsAuthReady(true);
       }
@@ -747,15 +854,17 @@ function MobileApp() {
       setActiveTab('overview');
       void loadHouseContext({ accountId: account.accountId });
     } catch (err: any) {
-      const msg = err.message || 'Đăng nhập không thành công.';
+      const msg = err.message || (isVI ? 'Đăng nhập không thành công.' : 'Sign-in failed.');
       if (msg.includes('chưa xác minh') || msg.includes('EMAIL_NOT_VERIFIED')) {
         Alert.alert(
-          'Tài khoản chưa xác minh',
-          'Tài khoản chưa kích hoạt mã OTP. Bạn có muốn nhập mã OTP để kích hoạt ngay?',
+          isVI ? 'Tài khoản chưa xác minh' : 'Account Not Verified',
+          isVI
+            ? 'Tài khoản chưa kích hoạt mã OTP. Bạn có muốn nhập mã OTP để kích hoạt ngay?'
+            : 'Your account has not verified its OTP code yet. Would you like to enter the OTP code now?',
           [
-            { text: 'Hủy', style: 'cancel' },
+            { text: t('common.buttons.cancel'), style: 'cancel' },
             {
-              text: 'Nhập OTP',
+              text: isVI ? 'Nhập OTP' : 'Enter OTP',
               onPress: () => {
                 setOtpEmail(cleanEmail);
                 setAuthScreen('verify_otp');
@@ -909,19 +1018,23 @@ function MobileApp() {
       setResendCooldown(60);
       setAuthScreen('verify_otp');
       Alert.alert(
-        'Đăng ký thành công',
-        'Mã xác thực OTP (6 chữ số) đã được gửi đến email của bạn. Vui lòng kiểm tra hộp thư để xác minh.'
+        isVI ? 'Đăng ký thành công' : 'Registration Successful',
+        isVI
+          ? 'Mã xác thực OTP (6 chữ số) đã được gửi đến email của bạn. Vui lòng kiểm tra hộp thư để xác minh.'
+          : 'A 6-digit OTP verification code has been sent to your email. Please check your inbox to verify.'
       );
     } catch (err: any) {
-      const msg = err.message || 'Đăng ký không thành công.';
+      const msg = err.message || (isVI ? 'Đăng ký không thành công.' : 'Registration failed.');
       if (msg.includes('Tài khoản chưa xác minh vẫn được giữ') || msg.includes('Chưa thể gửi email')) {
         setOtpEmail(cleanEmail);
         setOtpCode('');
         setResendCooldown(60);
         setAuthScreen('verify_otp');
         Alert.alert(
-          'Đăng ký tài khoản',
-          'Tài khoản đã tạo nhưng gửi email ban đầu gặp sự cố. Bạn có thể bấm "Gửi lại mã OTP" sau giây lát.'
+          isVI ? 'Đăng ký tài khoản' : 'Account Registration',
+          isVI
+            ? 'Tài khoản đã tạo nhưng gửi email ban đầu gặp sự cố. Bạn có thể bấm "Gửi lại mã OTP" sau giây lát.'
+            : 'Account created, but the initial email could not be sent. You can tap "Resend OTP" in a moment.'
         );
       } else {
         Alert.alert(t('auth.registerErrorTitle'), msg);
@@ -935,24 +1048,38 @@ function MobileApp() {
   const handleVerifyOtp = async () => {
     const cleanOtp = otpCode.trim();
     if (cleanOtp.length !== 6) {
-      Alert.alert('Xác minh OTP', 'Mã OTP phải gồm đúng 6 chữ số.');
+      Alert.alert(
+        isVI ? 'Xác minh OTP' : 'OTP Verification',
+        isVI ? 'Mã OTP phải gồm đúng 6 chữ số.' : 'OTP code must be exactly 6 digits.'
+      );
       return;
     }
 
     setOtpLoading(true);
     try {
       const msg = await authApi.verifyEmail(otpEmail, cleanOtp);
-      Alert.alert('Thành công', msg || 'Xác minh tài khoản thành công! Bạn có thể đăng nhập ngay.', [
-        {
-          text: 'Đăng nhập',
-          onPress: () => {
-            setLoginEmail(otpEmail);
-            setAuthScreen('login');
+      Alert.alert(
+        isVI ? 'Thành công' : 'Success',
+        msg ||
+          (isVI
+            ? 'Xác minh tài khoản thành công! Bạn có thể đăng nhập ngay.'
+            : 'Account verified successfully! You can sign in now.'),
+        [
+          {
+            text: t('auth.loginBtn'),
+            onPress: () => {
+              setLoginEmail(otpEmail);
+              setAuthScreen('login');
+            },
           },
-        },
-      ]);
+        ]
+      );
     } catch (err: any) {
-      Alert.alert('Xác minh OTP thất bại', err.message || 'Mã OTP không đúng hoặc đã hết hạn.');
+      Alert.alert(
+        isVI ? 'Xác minh OTP thất bại' : 'OTP Verification Failed',
+        err.message ||
+          (isVI ? 'Mã OTP không đúng hoặc đã hết hạn.' : 'The OTP code is invalid or has expired.')
+      );
     } finally {
       setOtpLoading(false);
     }
@@ -966,9 +1093,18 @@ function MobileApp() {
     try {
       const msg = await authApi.requestOtp(otpEmail);
       setResendCooldown(60);
-      Alert.alert('Gửi lại mã OTP', msg || 'Đã gửi mã xác thực mới đến email của bạn.');
+      Alert.alert(
+        isVI ? 'Gửi lại mã OTP' : 'Resend OTP',
+        msg ||
+          (isVI
+            ? 'Đã gửi mã xác thực mới đến email của bạn.'
+            : 'A new verification code has been sent to your email.')
+      );
     } catch (err: any) {
-      Alert.alert('Không thể gửi lại mã', err.message || 'Vui lòng thử lại sau.');
+      Alert.alert(
+        isVI ? 'Không thể gửi lại mã' : 'Unable to Resend Code',
+        err.message || (isVI ? 'Vui lòng thử lại sau.' : 'Please try again later.')
+      );
     } finally {
       setResendLoading(false);
     }
@@ -1296,10 +1432,14 @@ function MobileApp() {
     );
   };
 
-  const performLocalLogout = async () => {
+  const performLocalLogout = useCallback(async (options?: { skipApi?: boolean }) => {
     houseSessionRef.current += 1;
     houseLoadSeqRef.current += 1;
-    await authApi.logout().catch(() => {});
+    if (options?.skipApi) {
+      await authStorage.clearAll();
+    } else {
+      await authApi.logout().catch(() => {});
+    }
     setIsAuthenticated(false);
     setAuthScreen('login');
     setActiveTab('overview');
@@ -1315,7 +1455,23 @@ function MobileApp() {
     setSentInvitations([]);
     setIsInvitationsLoading(false);
     setBusyInvitationId(null);
-  };
+  }, []);
+
+  const isAuthenticatedRef = useRef(isAuthenticated);
+  isAuthenticatedRef.current = isAuthenticated;
+
+  useEffect(() => {
+    return authApi.onSessionExpired(() => {
+      if (!isAuthenticatedRef.current) return;
+      void performLocalLogout({ skipApi: true }).then(() => {
+        toast.error(
+          isVIRef.current
+            ? 'Phiên đăng nhập đã hết hạn. Vui lòng đăng nhập lại.'
+            : 'Your session has expired. Please sign in again.'
+        );
+      });
+    });
+  }, [performLocalLogout]);
 
   // Handle Logout
   const handleLogout = () => {
@@ -2078,9 +2234,11 @@ function MobileApp() {
           <Mail size={32} color="#2563EB" />
         </View>
 
-        <Text style={styles.authCardTitle}>Xác minh Email</Text>
+        <Text style={styles.authCardTitle}>{isVI ? 'Xác minh Email' : 'Verify Email'}</Text>
         <Text style={styles.authCardDesc}>
-          Hệ thống đã gửi mã OTP 6 chữ số tới địa chỉ email của bạn:
+          {isVI
+            ? 'Hệ thống đã gửi mã OTP 6 chữ số tới địa chỉ email của bạn:'
+            : 'We have sent a 6-digit OTP code to your email address:'}
         </Text>
 
         {/* Email Badge */}
@@ -2091,7 +2249,9 @@ function MobileApp() {
 
         {/* OTP Input Field */}
         <View style={styles.inputGroup}>
-          <Text style={styles.inputLabel}>Nhập mã xác thực (6 số)</Text>
+          <Text style={styles.inputLabel}>
+            {isVI ? 'Nhập mã xác thực (6 số)' : 'Verification code (6 digits)'}
+          </Text>
           <View style={styles.inputWrapper}>
             <KeyRound size={18} color="#64748B" />
             <TextInput 
@@ -2118,7 +2278,9 @@ function MobileApp() {
             <ActivityIndicator size="small" color="#FFFFFF" />
           ) : (
             <>
-              <Text style={styles.authPrimaryBtnText}>Kích hoạt tài khoản</Text>
+              <Text style={styles.authPrimaryBtnText}>
+                {isVI ? 'Kích hoạt tài khoản' : 'Activate Account'}
+              </Text>
               <CheckCircle2 size={18} color="#FFFFFF" />
             </>
           )}
@@ -2126,11 +2288,15 @@ function MobileApp() {
 
         {/* Resend OTP Row with Cooldown */}
         <View style={styles.otpResendContainer}>
-          <Text style={styles.authFooterText}>Không nhận được mã? </Text>
+          <Text style={styles.authFooterText}>
+            {isVI ? 'Không nhận được mã? ' : "Didn't receive the code? "}
+          </Text>
           {resendCooldown > 0 ? (
             <View style={styles.cooldownBadge}>
               <Clock size={12} color="#64748B" />
-              <Text style={styles.cooldownText}>Gửi lại sau ({resendCooldown}s)</Text>
+              <Text style={styles.cooldownText}>
+                {isVI ? `Gửi lại sau (${resendCooldown}s)` : `Resend in (${resendCooldown}s)`}
+              </Text>
             </View>
           ) : (
             <TouchableOpacity 
@@ -2141,7 +2307,9 @@ function MobileApp() {
               {resendLoading ? (
                 <ActivityIndicator size="small" color="#2563EB" />
               ) : (
-                <Text style={styles.authLinkText}>Gửi lại mã OTP</Text>
+                <Text style={styles.authLinkText}>
+                  {isVI ? 'Gửi lại mã OTP' : 'Resend OTP'}
+                </Text>
               )}
             </TouchableOpacity>
           )}
@@ -2239,7 +2407,9 @@ function MobileApp() {
               <View style={[styles.langModalIconBox, { backgroundColor: '#EFF6FF' }]}>
                 <User size={18} color="#2563EB" />
               </View>
-              <Text style={styles.modalTitle}>Cập nhật thông tin cá nhân</Text>
+              <Text style={styles.modalTitle}>
+                {isVI ? 'Cập nhật thông tin cá nhân' : 'Update Personal Information'}
+              </Text>
             </View>
             <TouchableOpacity 
               style={styles.modalCloseBtn}
@@ -2251,10 +2421,10 @@ function MobileApp() {
           </View>
 
           <View style={styles.inputGroup}>
-            <Text style={styles.inputLabel}>Họ và tên *</Text>
+            <Text style={styles.inputLabel}>{isVI ? 'Họ và tên *' : 'Full name *'}</Text>
             <TextInput 
               style={styles.modalInput}
-              placeholder="Nhập họ và tên đầy đủ"
+              placeholder={isVI ? 'Nhập họ và tên đầy đủ' : 'Enter your full name'}
               placeholderTextColor="#94A3B8"
               value={editFullName}
               onChangeText={setEditFullName}
@@ -2263,10 +2433,10 @@ function MobileApp() {
           </View>
 
           <View style={styles.inputGroup}>
-            <Text style={styles.inputLabel}>Số điện thoại</Text>
+            <Text style={styles.inputLabel}>{isVI ? 'Số điện thoại' : 'Phone number'}</Text>
             <TextInput 
               style={styles.modalInput}
-              placeholder="VD: 0912345678"
+              placeholder={isVI ? 'VD: 0912345678' : 'e.g. 0912345678'}
               placeholderTextColor="#94A3B8"
               value={editPhone}
               onChangeText={setEditPhone}
@@ -2297,7 +2467,11 @@ function MobileApp() {
             </Pressable>
             <TextInput 
               style={[styles.modalInput, { marginTop: 8 }]}
-              placeholder="Hoặc dán đường dẫn ảnh (https://...)"
+              placeholder={
+                isVI
+                  ? 'Hoặc dán đường dẫn ảnh (https://...)'
+                  : 'Or paste a photo link (https://...)'
+              }
               placeholderTextColor="#94A3B8"
               value={editAvatarUrl}
               onChangeText={setEditAvatarUrl}
@@ -2345,7 +2519,9 @@ function MobileApp() {
               <View style={[styles.langModalIconBox, { backgroundColor: '#FEF3C7' }]}>
                 <KeyRound size={18} color="#D97706" />
               </View>
-              <Text style={styles.modalTitle}>Đổi mật khẩu</Text>
+              <Text style={styles.modalTitle}>
+                {isVI ? 'Đổi mật khẩu' : 'Change Password'}
+              </Text>
             </View>
             <TouchableOpacity 
               style={styles.modalCloseBtn}
@@ -2357,10 +2533,12 @@ function MobileApp() {
           </View>
 
           <View style={styles.inputGroup}>
-            <Text style={styles.inputLabel}>Mật khẩu hiện tại *</Text>
+            <Text style={styles.inputLabel}>
+              {isVI ? 'Mật khẩu hiện tại *' : 'Current password *'}
+            </Text>
             <TextInput 
               style={styles.modalInput}
-              placeholder="Nhập mật khẩu hiện tại"
+              placeholder={isVI ? 'Nhập mật khẩu hiện tại' : 'Enter current password'}
               placeholderTextColor="#94A3B8"
               value={currentPwd}
               onChangeText={setCurrentPwd}
@@ -2371,10 +2549,12 @@ function MobileApp() {
           </View>
 
           <View style={styles.inputGroup}>
-            <Text style={styles.inputLabel}>Mật khẩu mới (tối thiểu 8 ký tự) *</Text>
+            <Text style={styles.inputLabel}>
+              {isVI ? 'Mật khẩu mới (tối thiểu 8 ký tự) *' : 'New password (min 8 characters) *'}
+            </Text>
             <TextInput 
               style={styles.modalInput}
-              placeholder="Nhập mật khẩu mới"
+              placeholder={isVI ? 'Nhập mật khẩu mới' : 'Enter new password'}
               placeholderTextColor="#94A3B8"
               value={newPwd}
               onChangeText={setNewPwd}
@@ -2385,10 +2565,12 @@ function MobileApp() {
           </View>
 
           <View style={styles.inputGroup}>
-            <Text style={styles.inputLabel}>Xác nhận mật khẩu mới *</Text>
+            <Text style={styles.inputLabel}>
+              {isVI ? 'Xác nhận mật khẩu mới *' : 'Confirm new password *'}
+            </Text>
             <TextInput 
               style={styles.modalInput}
-              placeholder="Nhập lại mật khẩu mới"
+              placeholder={isVI ? 'Nhập lại mật khẩu mới' : 'Re-enter new password'}
               placeholderTextColor="#94A3B8"
               value={confirmNewPwd}
               onChangeText={setConfirmNewPwd}
@@ -2407,7 +2589,9 @@ function MobileApp() {
             {isSavingPassword ? (
               <ActivityIndicator size="small" color="#FFFFFF" />
             ) : (
-              <Text style={styles.modalPrimaryBtnText}>Cập nhật mật khẩu</Text>
+              <Text style={styles.modalPrimaryBtnText}>
+                {isVI ? 'Cập nhật mật khẩu' : 'Update Password'}
+              </Text>
             )}
           </TouchableOpacity>
         </TouchableOpacity>
@@ -2781,6 +2965,13 @@ function MobileApp() {
     );
   }
 
+  const showBlockingOutage =
+    isAuthenticated &&
+    backendConn.unavailable &&
+    (backendConn.level === 'blocking' ||
+      (!selectedHouse && myHouses.length === 0 && !isHouseLoading));
+  const showBannerOutage = isAuthenticated && backendConn.unavailable && !showBlockingOutage;
+
   return (
     <SafeAreaView style={styles.container}>
       <StatusBar barStyle="dark-content" />
@@ -2917,6 +3108,15 @@ function MobileApp() {
             </View>
           </View>
         </View>
+      )}
+
+      {/* Level 1 Slim Connectivity Banner during brief network drops */}
+      {showBannerOutage && (
+        <MobileOfflineBanner
+          lang={isVI ? 'vi' : 'en'}
+          reconnecting={reconnectingBackend}
+          onRetry={() => void handleRetryBackendConnection()}
+        />
       )}
 
       {/* Main View Area with Smooth Tab Transition */}
@@ -3365,6 +3565,17 @@ function MobileApp() {
           </View>
         </View>
       </Modal>
+      {showBlockingOutage && (
+        <MobileServerUnavailableOverlay
+          reason={backendConn.reason}
+          lang={isVI ? 'vi' : 'en'}
+          reconnecting={reconnectingBackend}
+          countdownSeconds={outageRetrySeconds}
+          onRetry={() => void handleRetryBackendConnection()}
+          onLogout={() => void performLocalLogout({ skipApi: true })}
+          onChangeLanguage={(next) => void changeLanguage(next)}
+        />
+      )}
     </SafeAreaView>
   );
 }
@@ -5135,11 +5346,98 @@ const styles = StyleSheet.create({
   },
 });
 
+class MobileErrorBoundary extends React.Component<
+  { children: React.ReactNode },
+  { hasError: boolean }
+> {
+  state = { hasError: false };
+
+  static getDerivedStateFromError(): { hasError: boolean } {
+    return { hasError: true };
+  }
+
+  componentDidCatch(error: Error) {
+    console.error('MobileErrorBoundary caught error:', error);
+  }
+
+  render() {
+    if (this.state.hasError) {
+      return (
+        <SafeAreaView
+          style={{
+            flex: 1,
+            backgroundColor: '#F8FAFC',
+            alignItems: 'center',
+            justifyContent: 'center',
+            padding: 24,
+          }}
+        >
+          <View
+            style={{
+              backgroundColor: '#FFFFFF',
+              borderRadius: 20,
+              padding: 24,
+              width: '100%',
+              maxWidth: 360,
+              alignItems: 'center',
+              borderWidth: 1,
+              borderColor: '#E2E8F0',
+            }}
+          >
+            <AlertCircle size={32} color="#DC2626" />
+            <Text
+              style={{
+                fontSize: 17,
+                fontWeight: '700',
+                color: '#0F172A',
+                marginTop: 12,
+                textAlign: 'center',
+              }}
+            >
+              Đã xảy ra sự cố hiển thị / Display Error
+            </Text>
+            <Text
+              style={{
+                fontSize: 13,
+                color: '#475569',
+                marginTop: 8,
+                textAlign: 'center',
+                lineHeight: 19,
+              }}
+            >
+              Ứng dụng gặp lỗi không mong muốn. Vui lòng thử tải lại giao diện.{'\n'}
+              Something went wrong. Please tap below to reload the screen.
+            </Text>
+            <TouchableOpacity
+              onPress={() => this.setState({ hasError: false })}
+              style={{
+                marginTop: 18,
+                backgroundColor: '#2563EB',
+                paddingHorizontal: 20,
+                paddingVertical: 11,
+                borderRadius: 12,
+              }}
+              activeOpacity={0.85}
+            >
+              <Text style={{ color: '#FFFFFF', fontWeight: '700', fontSize: 14 }}>
+                Thử lại / Try again
+              </Text>
+            </TouchableOpacity>
+          </View>
+        </SafeAreaView>
+      );
+    }
+    return this.props.children;
+  }
+}
+
 export default function App() {
   return (
     <SafeAreaProvider>
       <ToastProvider bottomOffset={92}>
-        <MobileApp />
+        <MobileErrorBoundary>
+          <MobileApp />
+        </MobileErrorBoundary>
       </ToastProvider>
     </SafeAreaProvider>
   );

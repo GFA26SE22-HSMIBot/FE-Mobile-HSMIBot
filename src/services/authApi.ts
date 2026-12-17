@@ -3,6 +3,13 @@ import { authStorage } from './authStorage';
 import { singleFlight } from './singleFlight';
 import { nativeAuthFetch } from './nativeAuthFetch';
 import { BackendAccount, MobileUserProfile } from '../types';
+import {
+  isAbortError,
+  isGatewayOutageResponse,
+  reportBackendReachable,
+  reportNetworkFailure,
+  reportServerOutage,
+} from './backendConnectivity';
 
 export interface RegisterRequest {
   email: string;
@@ -25,6 +32,18 @@ export interface AuthSessionResult {
 
 const DEFAULT_AVATAR =
   'https://images.unsplash.com/photo-1535713875002-d1d0cf377fde?w=150&auto=format&fit=crop&q=80';
+
+const sessionExpiredListeners = new Set<() => void>();
+
+function notifySessionExpired() {
+  for (const listener of sessionExpiredListeners) {
+    try {
+      listener();
+    } catch {
+      // Ignore listener errors
+    }
+  }
+}
 
 const resolveAvatar = (avatarUrl?: string | null): string => {
   if (!avatarUrl) return DEFAULT_AVATAR;
@@ -86,8 +105,17 @@ async function persistAuthSession(
 
 async function safeFetch(url: string, init?: RequestInit): Promise<Response> {
   try {
-    return await fetch(url, init);
+    const res = await fetch(url, init);
+    if (isGatewayOutageResponse(res)) {
+      reportServerOutage(res.status);
+    } else if (res.status !== 401) {
+      reportBackendReachable();
+    }
+    return res;
   } catch (err: any) {
+    if (!isAbortError(err)) {
+      reportNetworkFailure();
+    }
     const raw = err?.message || String(err);
     if (
       raw.includes('ConnectException') ||
@@ -305,6 +333,7 @@ export const authApi = {
     const refreshToken = await authStorage.getRefreshToken();
     if (!refreshToken) {
       await authStorage.clearAll();
+      notifySessionExpired();
       throw new Error('Phiên đăng nhập đã hết hạn.');
     }
 
@@ -321,7 +350,10 @@ export const authApi = {
     const resJson = await res.json().catch(() => null);
 
     if (!res.ok) {
-      if (res.status === 401 || res.status === 403) await authStorage.clearAll();
+      if (res.status === 401 || res.status === 403) {
+        await authStorage.clearAll();
+        notifySessionExpired();
+      }
       throw new Error(resJson?.message || 'Phiên đăng nhập đã hết hạn. Vui lòng đăng nhập lại.');
     }
 
@@ -331,6 +363,13 @@ export const authApi = {
 
     return accessToken;
   }),
+
+  onSessionExpired(listener: () => void): () => void {
+    sessionExpiredListeners.add(listener);
+    return () => {
+      sessionExpiredListeners.delete(listener);
+    };
+  },
 
   /**
    * Đăng xuất phiên làm việc hiện tại: xóa local storage ngay lập tức và thu hồi token ở nền.

@@ -151,6 +151,12 @@ export const StreamPanel: React.FC<StreamPanelProps> = ({
   }, [houseId, canViewLive, stopStream]);
 
   useEffect(() => {
+    if (!foreground) {
+      stopStream();
+    }
+  }, [foreground, stopStream]);
+
+  useEffect(() => {
     if (!canReadHistory) setFaceEvents(null);
     if (!canViewEvidence) setEvidenceUris({});
   }, [canReadHistory, canViewEvidence]);
@@ -364,6 +370,7 @@ export const StreamPanel: React.FC<StreamPanelProps> = ({
             streamUrl={nativeStreamConfig.url}
             accessToken={nativeStreamConfig.token}
             zoom={zoom}
+            lang={vi ? 'vi' : 'en'}
             onLive={handleNativeLive}
             onFps={() => {}}
             onError={handleNativeError}

@@ -122,7 +122,7 @@ export const SensorSafetyScreen: React.FC<SensorSafetyScreenProps> = ({
     unitLabel: string;
     icon: React.ReactNode;
     accentBg: string;
-    friendlyValue: (val: number | null | undefined) => string;
+    friendlyValue: (val: number | null | undefined, th?: SensorThresholdItem | null) => string;
   }> = [
     {
       key: 'TEMPERATURE',
@@ -149,14 +149,18 @@ export const SensorSafetyScreen: React.FC<SensorSafetyScreenProps> = ({
       unitLabel: '',
       icon: <Flame size={20} color="#E11D48" />,
       accentBg: '#FFE4E6',
-      friendlyValue: (val) =>
-        val === null || val === undefined
-          ? vi ? 'Chưa có dữ liệu' : 'Waiting'
-          : val >= 600
-          ? vi ? `Cảnh báo · Chỉ số ${val}` : `Alert · Level ${val}`
-          : val >= 350
-          ? vi ? `Cần chú ý · Chỉ số ${val}` : `Elevated · Level ${val}`
-          : vi ? `An toàn · Chỉ số ${val}` : `Safe · Level ${val}`,
+      friendlyValue: (val, th) => {
+        if (val === null || val === undefined) return vi ? 'Chưa có dữ liệu' : 'Waiting';
+        const crit = th?.configuration?.criticalThreshold ?? 600;
+        const warn = th?.configuration?.warningThreshold ?? 350;
+        const statusLabel =
+          val >= crit
+            ? vi ? 'Cảnh báo nguy cơ cháy/khí' : 'Safety alert detected'
+            : val >= warn
+            ? vi ? 'Cần chú ý' : 'Elevated'
+            : vi ? 'An toàn' : 'Normal';
+        return `${val} ${vi ? 'Chỉ số đo' : 'Reading'} · ${statusLabel}`;
+      },
     },
     {
       key: 'AIR_QUALITY',
@@ -165,14 +169,18 @@ export const SensorSafetyScreen: React.FC<SensorSafetyScreenProps> = ({
       unitLabel: '',
       icon: <Wind size={20} color="#0D9488" />,
       accentBg: '#CCFBF1',
-      friendlyValue: (val) =>
-        val === null || val === undefined
-          ? vi ? 'Chưa có dữ liệu' : 'Waiting'
-          : val >= 600
-          ? vi ? `Kém · Chỉ số ${val}` : `Poor · Level ${val}`
-          : val >= 380
-          ? vi ? `Trung bình · Chỉ số ${val}` : `Moderate · Level ${val}`
-          : vi ? `Trong lành · Chỉ số ${val}` : `Fresh · Level ${val}`,
+      friendlyValue: (val, th) => {
+        if (val === null || val === undefined) return vi ? 'Chưa có dữ liệu' : 'Waiting';
+        const crit = th?.configuration?.criticalThreshold ?? 600;
+        const warn = th?.configuration?.warningThreshold ?? 380;
+        const statusLabel =
+          val >= crit
+            ? vi ? 'Không khí kém' : 'Poor air quality'
+            : val >= warn
+            ? vi ? 'Trung bình' : 'Moderate'
+            : vi ? 'Trong lành' : 'Fresh';
+        return `${val} ${vi ? 'Chỉ số đo' : 'Reading'} · ${statusLabel}`;
+      },
     },
   ];
 
@@ -246,7 +254,7 @@ export const SensorSafetyScreen: React.FC<SensorSafetyScreenProps> = ({
               readingStatus === 'LIVE'
                 ? { text: vi ? 'Đang đo trực tiếp' : 'Live', bg: colors.successSoft, fg: colors.successDark }
                 : readingStatus === 'STALE'
-                ? { text: vi ? 'Dữ liệu cũ' : 'Stale', bg: colors.warningSoft, fg: colors.warningDark }
+                ? { text: vi ? 'Dữ liệu cũ' : 'Older', bg: colors.warningSoft, fg: colors.warningDark }
                 : { text: vi ? 'Chưa có tín hiệu' : 'Waiting', bg: colors.surfaceMuted, fg: colors.textMuted };
 
             return (
@@ -255,7 +263,7 @@ export const SensorSafetyScreen: React.FC<SensorSafetyScreenProps> = ({
                   <View style={[styles.iconBox, { backgroundColor: item.accentBg }]}>{item.icon}</View>
                   <View style={{ flex: 1 }}>
                     <Text style={styles.cardTitle}>{item.title}</Text>
-                    <Text style={styles.cardValue}>{item.friendlyValue(item.reading?.value)}</Text>
+                    <Text style={styles.cardValue}>{item.friendlyValue(item.reading?.value, th)}</Text>
                   </View>
                   <View style={[styles.badgePill, { backgroundColor: badge.bg }]}>
                     <Text style={[styles.badgeText, { color: badge.fg }]}>{badge.text}</Text>
