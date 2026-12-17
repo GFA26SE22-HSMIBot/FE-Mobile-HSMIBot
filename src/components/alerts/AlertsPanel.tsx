@@ -29,7 +29,7 @@ import {
   X,
 } from 'lucide-react-native';
 import { AlertItem, AlertMediaItem, alertApi } from '../../services/alertApi';
-import { formatAlertSource, sanitizeAlertMessage } from '../../services/alertDisplay';
+import { alertAreaLabel, formatAlertSource, sanitizeAlertMessage } from '../../services/alertDisplay';
 import { featureAccessMessage, isHousePolicyDenied, type AccessState } from '../../services/houseAccess';
 import { formatDateTime } from '../../utils/dateTime';
 import { AlertsListSkeleton } from '../common/Skeleton';
@@ -275,6 +275,36 @@ export const AlertsPanel: React.FC<AlertsPanelProps> = ({
 
   const lastGasRefresh = useRef(gasRefreshSignal);
   const selectedAlertId = selected?.id;
+  const pendingAreaIds = [...new Set([...items, ...(selected ? [selected] : [])]
+    .filter(alert => alert.locationStatus === 'PENDING').map(alert => alert.id))].join(',');
+  useEffect(() => {
+    if (!houseId || !pendingAreaIds) return;
+    let active = true;
+    let timer: ReturnType<typeof setTimeout>;
+    const refreshAreas = async () => {
+      const updates = await Promise.allSettled(pendingAreaIds.split(',').map(id => alertApi.getAlert(Number(id))));
+      if (!active) return;
+      const areas = new Map(updates.flatMap(result => result.status === 'fulfilled' && result.value.locationStatus !== 'PENDING'
+        ? [[result.value.id, result.value] as const] : []));
+      const applyArea = (alert: AlertItem) => {
+        const update = areas.get(alert.id);
+        return alert.locationStatus !== 'PENDING' || !update ? alert : {
+          ...alert,
+          message: update.message,
+          zoneNameSnapshot: update.zoneNameSnapshot,
+          locationStatus: update.locationStatus,
+          location: update.location,
+        };
+      };
+      if (areas.size) {
+        setItems(current => current.map(applyArea));
+        setSelected(current => current ? applyArea(current) : current);
+      }
+      timer = setTimeout(refreshAreas, 3000);
+    };
+    timer = setTimeout(refreshAreas, 3000);
+    return () => { active = false; clearTimeout(timer); };
+  }, [houseId, pendingAreaIds]);
   useEffect(() => {
     if (lastGasRefresh.current === gasRefreshSignal) return;
     lastGasRefresh.current = gasRefreshSignal;
@@ -547,12 +577,13 @@ export const AlertsPanel: React.FC<AlertsPanelProps> = ({
             </View>
 
             <Text style={styles.detailMessage}>{sanitizeAlertMessage(selected, vi)}</Text>
+            {alertAreaLabel(selected, vi) && <Text style={styles.meta}>{alertAreaLabel(selected, vi)}</Text>}
 
             <View style={styles.metaGrid}>
               <View style={styles.metaChip}>
                 <Clock size={13} color="#64748B" />
                 <Text style={styles.metaChipText}>
-                  {formatDateTime(selected.createdAt, vi)}
+                  {formatDateTime(selected.firstDetectedAt || selected.createdAt, vi)}
                 </Text>
               </View>
               <View style={styles.metaChip}>
@@ -703,6 +734,7 @@ export const AlertsPanel: React.FC<AlertsPanelProps> = ({
             const meta = severityMeta(item.severity);
             const isCriticalUnread = item.severity?.toUpperCase() === 'CRITICAL' && !item.readAt;
             const thumbUri = mediaAccess === 'allowed' ? listThumbnails[item.id] : undefined;
+            const area = alertAreaLabel(item, vi);
             return (
               <Pressable
                 onPress={() => void openDetail(item)}
@@ -732,8 +764,9 @@ export const AlertsPanel: React.FC<AlertsPanelProps> = ({
                     <Text style={styles.message} numberOfLines={2}>
                       {sanitizeAlertMessage(item, vi)}
                     </Text>
+                    {area && <Text style={styles.meta}>{area}</Text>}
                     <Text style={styles.meta}>
-                      {formatDateTime(item.createdAt, vi)} · {formatAlertSource(item.source, vi)}
+                      {formatDateTime(item.firstDetectedAt || item.createdAt, vi)} · {formatAlertSource(item.source, vi)}
                     </Text>
                   </View>
                 </View>

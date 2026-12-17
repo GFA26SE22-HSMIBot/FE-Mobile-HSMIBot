@@ -115,7 +115,7 @@ import { colors } from './src/theme/tokens';
 import { ToastProvider, toast } from './src/components/common/ToastHost';
 import { runtimeApi } from './src/services/runtimeApi';
 import { alertApi, AlertItem } from './src/services/alertApi';
-import { sanitizeAlertMessage } from './src/services/alertDisplay';
+import { alertAreaLabel, sanitizeAlertMessage } from './src/services/alertDisplay';
 import { parseBackendDate } from './src/utils/dateTime';
 import {
   googleAndroidRedirectUri,
@@ -632,10 +632,12 @@ function MobileApp() {
 
           if (Platform.OS !== 'web') {
             for (const alert of incoming.values()) {
+              const message = sanitizeAlertMessage(alert, isVIRef.current);
+              const area = alertAreaLabel(alert, isVIRef.current);
               void Notifications.scheduleNotificationAsync({
                 content: {
                   title: alert.title,
-                  body: sanitizeAlertMessage(alert, isVIRef.current),
+                  body: area && !message.includes(area) ? `${message}\n${area}` : message,
                   sound: 'default',
                   data: { alertId: alert.id },
                 },
@@ -3049,6 +3051,9 @@ function MobileApp() {
               <Text style={styles.liveAlertMsg} numberOfLines={1}>
                 {sanitizeAlertMessage(incomingBannerAlert, isVI)}
               </Text>
+              {alertAreaLabel(incomingBannerAlert, isVI) && (
+                <Text style={styles.liveAlertMsg} numberOfLines={1}>{alertAreaLabel(incomingBannerAlert, isVI)}</Text>
+              )}
             </View>
             <TouchableOpacity
               onPress={() => setIncomingBannerAlert(null)}

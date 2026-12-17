@@ -3,6 +3,22 @@ export interface AlertDisplayInput {
   category?: unknown;
   title?: unknown;
   message?: unknown;
+  zoneNameSnapshot?: string | null;
+  locationStatus?: string | null;
+  location?: { zoneName?: string | null } | null;
+}
+
+export function alertAreaLabel(alert: AlertDisplayInput, vi: boolean): string | null {
+  switch (alert.locationStatus) {
+    case 'PENDING': return vi ? 'Đang xác định khu vực…' : 'Finding the area…';
+    case 'TRANSITION': return vi ? 'Giữa hai khu vực' : 'Between areas';
+    case 'UNNAMED': return vi ? 'Ngoài khu vực đã thiết lập' : 'Outside configured areas';
+    case 'UNKNOWN': return vi ? 'Khu vực chưa xác định' : 'Area unknown';
+  }
+  const name = alert.zoneNameSnapshot?.trim() || alert.location?.zoneName?.trim();
+  if (name && alert.locationStatus === 'ESTIMATED') return vi ? `Khu vực ước tính: ${name}` : `Estimated area: ${name}`;
+  return name || (alert.locationStatus && !isStrangerAlert(alert)
+    ? (vi ? 'Khu vực chưa xác định' : 'Area unknown') : null);
 }
 
 const UNKNOWN_LOCATION_CLAUSE_PATTERNS: RegExp[] = [
