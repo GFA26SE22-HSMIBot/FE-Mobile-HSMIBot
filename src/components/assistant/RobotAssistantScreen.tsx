@@ -571,35 +571,37 @@ export const RobotAssistantScreen: React.FC<RobotAssistantScreenProps> = ({
         )}
 
         {/* Composer Bar */}
-        <View style={styles.composerBar}>
-          <TextInput
-            value={inputText}
-            onChangeText={setInputText}
-            editable={!sending && Boolean(houseId)}
-            placeholder={
-              vi ? 'Ví dụ: Đi kiểm tra phòng khách...' : 'Example: Check the living room...'
-            }
-            placeholderTextColor={colors.textLight}
-            style={styles.composerInput}
-            multiline
-            maxLength={500}
-          />
-          <TouchableOpacity
-            disabled={!houseId || sending || !inputText.trim()}
-            onPress={() => void dispatchCommand(inputText)}
-            style={[
-              styles.sendBtn,
-              (!houseId || sending || !inputText.trim()) && styles.disabledBtn,
-            ]}
-            accessibilityLabel={vi ? 'Gửi lệnh' : 'Send'}
-          >
-            {sending ? (
-              <ActivityIndicator size="small" color={colors.white} />
-            ) : (
-              <Send size={18} color={colors.white} />
-            )}
-          </TouchableOpacity>
-        </View>
+        {canUseAssistant && (
+          <View style={styles.composerBar}>
+            <TextInput
+              value={inputText}
+              onChangeText={setInputText}
+              editable={!sending && Boolean(houseId)}
+              placeholder={
+                vi ? 'Ví dụ: Đi kiểm tra phòng khách...' : 'Example: Check the living room...'
+              }
+              placeholderTextColor={colors.textLight}
+              style={styles.composerInput}
+              multiline
+              maxLength={500}
+            />
+            <TouchableOpacity
+              disabled={!houseId || sending || !inputText.trim()}
+              onPress={() => void dispatchCommand(inputText)}
+              style={[
+                styles.sendBtn,
+                (!houseId || sending || !inputText.trim()) && styles.disabledBtn,
+              ]}
+              accessibilityLabel={vi ? 'Gửi lệnh' : 'Send'}
+            >
+              {sending ? (
+                <ActivityIndicator size="small" color={colors.white} />
+              ) : (
+                <Send size={18} color={colors.white} />
+              )}
+            </TouchableOpacity>
+          </View>
+        )}
       </KeyboardAvoidingView>
 
       {/* Left History Drawer (Max 7 -> Show More button disappears +10 -> Infinite Scroll) */}

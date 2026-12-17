@@ -49,7 +49,11 @@ export const accountApi = {
 
     const resJson = await res.json().catch(() => null);
     if (!res.ok) {
-      throw new Error(resJson?.message || 'Không thể lấy thông tin tài khoản.');
+      const err = new Error(
+        resJson?.message || 'Không thể lấy thông tin tài khoản.'
+      ) as Error & { status?: number };
+      err.status = res.status;
+      throw err;
     }
 
     const account = resJson.data as BackendAccount;

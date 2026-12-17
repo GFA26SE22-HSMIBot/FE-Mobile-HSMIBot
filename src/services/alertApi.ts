@@ -134,9 +134,16 @@ export const alertApi = {
     const data = json && typeof json === 'object' && 'data' in json ? json.data : json;
     return Array.isArray(data) ? data : [];
   },
-  async fetchMediaDataUri(mediaId: number, fallbackMime = 'image/jpeg'): Promise<string | null> {
-    // 1. Try lightweight thumbnail or raw content endpoint first
-    for (const path of [`/api/media/${mediaId}/content`, `/api/media/${mediaId}/thumbnail`]) {
+  async fetchMediaDataUri(
+    mediaId: number,
+    fallbackMime = 'image/jpeg',
+    preferThumbnail = false
+  ): Promise<string | null> {
+    // Try thumbnail first for list previews, or full content first for detail inspection.
+    const paths = preferThumbnail
+      ? [`/api/media/${mediaId}/thumbnail`, `/api/media/${mediaId}/content`]
+      : [`/api/media/${mediaId}/content`, `/api/media/${mediaId}/thumbnail`];
+    for (const path of paths) {
       const res = await authApi.authFetch(path, { method: 'GET' }).catch(() => null);
       if (res && res.ok) {
         const mime = res.headers.get('content-type') || fallbackMime;

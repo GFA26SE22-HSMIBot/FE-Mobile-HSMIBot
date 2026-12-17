@@ -132,8 +132,12 @@ export const AlertsPanel: React.FC<AlertsPanelProps> = ({
 
     pending.forEach((it) => loadedThumbRef.current.add(it.id));
 
-    void Promise.all(
-      pending.map(async (it) => {
+    const queue = [...pending];
+    const workerCount = Math.min(3, queue.length);
+    const workers = Array.from({ length: workerCount }, async () => {
+      while (!cancelled && queue.length > 0) {
+        const it = queue.shift();
+        if (!it) break;
         try {
           const fromList = Array.isArray(it.evidence)
             ? it.evidence.find(
@@ -165,16 +169,26 @@ export const AlertsPanel: React.FC<AlertsPanelProps> = ({
               mime = fromDetail.contentType || 'image/jpeg';
             }
           }
-          if (!mediaId || cancelled) return;
-          const uri = await alertApi.fetchMediaDataUri(mediaId, mime);
+          if (!mediaId || cancelled) continue;
+          const uri = await alertApi.fetchMediaDataUri(mediaId, mime, true);
           if (uri && !cancelled) {
-            setListThumbnails((prev) => ({ ...prev, [it.id]: uri }));
+            setListThumbnails((prev) => {
+              const next = { ...prev, [it.id]: uri };
+              const keys = Object.keys(next);
+              if (keys.length > 40) {
+                for (const oldKey of keys.slice(0, keys.length - 40)) {
+                  delete next[Number(oldKey)];
+                }
+              }
+              return next;
+            });
           }
         } catch {
           // Ignore thumbnail errors in list preview
         }
-      })
-    );
+      }
+    });
+    void Promise.all(workers);
 
     return () => {
       cancelled = true;
