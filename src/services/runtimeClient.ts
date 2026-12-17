@@ -121,7 +121,7 @@ export function createRuntimeClient(transport: Transport) {
     const body = await response.json().catch(() => null);
     if (!response.ok) {
       const messages: Record<string, string> = {
-        WORKFLOW_ENDPOINT_NOT_FOUND: 'Một điểm đến trong kịch bản chưa sẵn sàng trên bản đồ hiện tại. Vui lòng kiểm tra lại kịch bản trên trang Web.',
+        WORKFLOW_ENDPOINT_NOT_FOUND: 'Một điểm đến trong quy trình chưa sẵn sàng trên bản đồ hiện tại. Vui lòng kiểm tra lại quy trình trên trang Web.',
         MISSION_PAUSE_UNSUPPORTED: 'Chưa hỗ trợ tạm dừng hoặc tiếp tục chuyến tuần tra.',
         CONFIG_SYNC_IN_PROGRESS: 'Robot đang cập nhật cài đặt mới. Vui lòng đợi vài giây rồi thử lại.',
         NAVIGATION_DISABLED: 'Chế độ di chuyển tự động hiện đang tắt.',
@@ -159,7 +159,7 @@ export function createRuntimeClient(transport: Transport) {
     routePreview: (house: number, workflowId: number, signal?: AbortSignal) => request<RoutePreview>(`/api/houses/${house}/workflows/${workflowId}/route-preview`, { signal }),
     async events(house: number, page = 0, signal?: AbortSignal) { return toPage<MissionEvent>(await request(`/api/houses/${house}/mission-events?page=${page}&size=30&sort=occurredAt,desc`, { signal })); },
     createMission(house: number, body: { robotId: number; workflowId: number; name: string; type: string; priority?: number }, idempotencyKey: string) {
-      if (!Number.isSafeInteger(body.robotId) || body.robotId <= 0 || !Number.isSafeInteger(body.workflowId) || body.workflowId <= 0 || !body.name.trim() || !idempotencyKey) throw new Error('Vui lòng chọn Robot, kịch bản đang hoạt động và nhập tên nhiệm vụ.');
+      if (!Number.isSafeInteger(body.robotId) || body.robotId <= 0 || !Number.isSafeInteger(body.workflowId) || body.workflowId <= 0 || !body.name.trim() || !idempotencyKey) throw new Error('Vui lòng chọn Robot, quy trình đang hoạt động và nhập tên nhiệm vụ.');
       const init = write('POST', { robotId: body.robotId, workflowId: body.workflowId, name: body.name.trim(), type: body.type, priority: body.priority ?? 0, triggerType: 'MANUAL' });
       return request<Mission>(`/api/houses/${house}/missions`, { ...init, headers: { ...init.headers, 'Idempotency-Key': idempotencyKey } });
     },
