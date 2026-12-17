@@ -2326,12 +2326,17 @@ function MobileApp() {
       animationType="fade"
       onRequestClose={() => { if (!isAuthLoading) setShowGoogleModal(false); }}
     >
-      <TouchableOpacity 
+      <KeyboardAvoidingView
         style={styles.modalOverlay}
-        activeOpacity={1}
-        onPress={() => !isAuthLoading && setShowGoogleModal(false)}
+        behavior="padding"
+        keyboardVerticalOffset={Platform.OS === 'ios' ? 12 : (StatusBar.currentHeight ?? 24)}
       >
-        <TouchableOpacity activeOpacity={1} style={styles.actionModalCard}>
+        <TouchableOpacity
+          style={StyleSheet.absoluteFill}
+          activeOpacity={1}
+          onPress={() => !isAuthLoading && setShowGoogleModal(false)}
+        />
+        <View style={styles.actionModalCard}>
           <View style={styles.modalHeader}>
             <View style={styles.modalHeaderTitleGroup}>
               <View style={[styles.langModalIconBox, { backgroundColor: '#EEF2FF' }]}>
@@ -2383,8 +2388,8 @@ function MobileApp() {
               <Text style={styles.modalPrimaryBtnText}>Xác thực & Đăng nhập</Text>
             )}
           </TouchableOpacity>
-        </TouchableOpacity>
-      </TouchableOpacity>
+        </View>
+      </KeyboardAvoidingView>
     </Modal>
   );
 
@@ -2396,12 +2401,18 @@ function MobileApp() {
       animationType="fade"
       onRequestClose={() => { if (!isSavingProfile) setShowEditProfileModal(false); }}
     >
-      <TouchableOpacity 
+      <KeyboardAvoidingView
         style={styles.modalOverlay}
-        activeOpacity={1}
-        onPress={() => !isSavingProfile && setShowEditProfileModal(false)}
+        behavior="padding"
+        keyboardVerticalOffset={Platform.OS === 'ios' ? 12 : (StatusBar.currentHeight ?? 24)}
       >
-        <TouchableOpacity activeOpacity={1} style={styles.actionModalCard}>
+        <TouchableOpacity
+          style={StyleSheet.absoluteFill}
+          activeOpacity={1}
+          onPress={() => !isSavingProfile && setShowEditProfileModal(false)}
+        />
+        <View style={[styles.actionModalCard, { maxHeight: '90%' }]}>
+          <ScrollView keyboardShouldPersistTaps="handled" bounces={false} showsVerticalScrollIndicator={false}>
           <View style={styles.modalHeader}>
             <View style={styles.modalHeaderTitleGroup}>
               <View style={[styles.langModalIconBox, { backgroundColor: '#EFF6FF' }]}>
@@ -2495,8 +2506,9 @@ function MobileApp() {
               <Text style={styles.modalPrimaryBtnText}>{isVI ? 'Lưu thay đổi' : 'Save Changes'}</Text>
             )}
           </TouchableOpacity>
-        </TouchableOpacity>
-      </TouchableOpacity>
+          </ScrollView>
+        </View>
+      </KeyboardAvoidingView>
     </Modal>
   );
 
@@ -2508,12 +2520,18 @@ function MobileApp() {
       animationType="fade"
       onRequestClose={() => { if (!isSavingPassword) setShowChangePasswordModal(false); }}
     >
-      <TouchableOpacity 
+      <KeyboardAvoidingView
         style={styles.modalOverlay}
-        activeOpacity={1}
-        onPress={() => !isSavingPassword && setShowChangePasswordModal(false)}
+        behavior="padding"
+        keyboardVerticalOffset={Platform.OS === 'ios' ? 12 : (StatusBar.currentHeight ?? 24)}
       >
-        <TouchableOpacity activeOpacity={1} style={styles.actionModalCard}>
+        <TouchableOpacity
+          style={StyleSheet.absoluteFill}
+          activeOpacity={1}
+          onPress={() => !isSavingPassword && setShowChangePasswordModal(false)}
+        />
+        <View style={[styles.actionModalCard, { maxHeight: '90%' }]}>
+          <ScrollView keyboardShouldPersistTaps="handled" bounces={false} showsVerticalScrollIndicator={false}>
           <View style={styles.modalHeader}>
             <View style={styles.modalHeaderTitleGroup}>
               <View style={[styles.langModalIconBox, { backgroundColor: '#FEF3C7' }]}>
@@ -2594,8 +2612,9 @@ function MobileApp() {
               </Text>
             )}
           </TouchableOpacity>
-        </TouchableOpacity>
-      </TouchableOpacity>
+          </ScrollView>
+        </View>
+      </KeyboardAvoidingView>
     </Modal>
   );
 
@@ -2609,7 +2628,8 @@ function MobileApp() {
     >
       <KeyboardAvoidingView
         style={styles.modalOverlay}
-        behavior={Platform.OS === 'ios' ? 'padding' : undefined}
+        behavior="padding"
+        keyboardVerticalOffset={Platform.OS === 'ios' ? 12 : (StatusBar.currentHeight ?? 24)}
       >
         <TouchableOpacity
           style={StyleSheet.absoluteFill}
@@ -2781,12 +2801,18 @@ function MobileApp() {
       animationType="fade"
       onRequestClose={() => setShowServerModal(false)}
     >
-      <TouchableOpacity 
+      <KeyboardAvoidingView
         style={styles.modalOverlay}
-        activeOpacity={1}
-        onPress={() => setShowServerModal(false)}
+        behavior="padding"
+        keyboardVerticalOffset={Platform.OS === 'ios' ? 12 : (StatusBar.currentHeight ?? 24)}
       >
-        <TouchableOpacity activeOpacity={1} style={styles.serverModalCard}>
+        <TouchableOpacity
+          style={StyleSheet.absoluteFill}
+          activeOpacity={1}
+          onPress={() => setShowServerModal(false)}
+        />
+        <View style={[styles.serverModalCard, { maxHeight: '90%' }]}>
+          <ScrollView keyboardShouldPersistTaps="handled" bounces={false} showsVerticalScrollIndicator={false}>
           <View style={styles.modalHeader}>
             <View style={styles.modalHeaderTitleGroup}>
               <View style={[styles.langModalIconBox, { backgroundColor: '#EFF6FF' }]}>
@@ -2928,8 +2954,9 @@ function MobileApp() {
               <Text style={styles.serverSaveBtnText}>{isVI ? 'Lưu' : 'Save'}</Text>
             </TouchableOpacity>
           </View>
-        </TouchableOpacity>
-      </TouchableOpacity>
+          </ScrollView>
+        </View>
+      </KeyboardAvoidingView>
     </Modal>
   );
 
@@ -2953,7 +2980,8 @@ function MobileApp() {
       <SafeAreaView style={styles.container}>
         <StatusBar barStyle="dark-content" />
         <KeyboardAvoidingView 
-          behavior={Platform.OS === 'ios' ? 'padding' : undefined}
+          behavior="padding"
+          keyboardVerticalOffset={Platform.OS === 'ios' ? 12 : (StatusBar.currentHeight ?? 24)}
           style={{ flex: 1 }}
         >
           {authScreen === 'login' && renderLoginScreen()}
@@ -3501,7 +3529,11 @@ function MobileApp() {
         animationType="fade"
         onRequestClose={() => { if (!isRenamingMember) setRenameMemberTarget(null); }}
       >
-        <View style={styles.modalOverlay}>
+        <KeyboardAvoidingView
+        style={styles.modalOverlay}
+        behavior="padding"
+        keyboardVerticalOffset={Platform.OS === 'ios' ? 12 : (StatusBar.currentHeight ?? 24)}
+      >
           <View style={styles.actionModalCard}>
             <Text style={styles.modalTitle}>{isVI ? 'Đổi tên thành viên' : 'Rename Member'}</Text>
             <TextInput
@@ -3527,7 +3559,7 @@ function MobileApp() {
               )}
             </TouchableOpacity>
           </View>
-        </View>
+        </KeyboardAvoidingView>
       </Modal>
       <Modal
         visible={showInviteMemberModal}
@@ -3535,7 +3567,11 @@ function MobileApp() {
         animationType="fade"
         onRequestClose={() => { if (!isInvitingMember) setShowInviteMemberModal(false); }}
       >
-        <View style={styles.modalOverlay}>
+        <KeyboardAvoidingView
+        style={styles.modalOverlay}
+        behavior="padding"
+        keyboardVerticalOffset={Platform.OS === 'ios' ? 12 : (StatusBar.currentHeight ?? 24)}
+      >
           <View style={styles.actionModalCard}>
             <Text style={styles.modalTitle}>{isVI ? 'Mời thành viên' : 'Invite Member'}</Text>
             <Text style={styles.modalDesc}>{isVI ? 'Nhập email để gửi lời mời tham gia nhà.' : 'Enter an email to send a house invitation.'}</Text>
@@ -3563,7 +3599,7 @@ function MobileApp() {
               )}
             </TouchableOpacity>
           </View>
-        </View>
+        </KeyboardAvoidingView>
       </Modal>
       {showBlockingOutage && (
         <MobileServerUnavailableOverlay

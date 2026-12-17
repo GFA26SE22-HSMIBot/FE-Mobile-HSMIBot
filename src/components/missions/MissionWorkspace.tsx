@@ -4,11 +4,14 @@ import {
   AppState,
   FlatList,
   Image,
+  KeyboardAvoidingView,
   Linking,
   Modal,
+  Platform,
   Pressable,
   RefreshControl,
   ScrollView,
+  StatusBar,
   StyleSheet,
   Text,
   TextInput,
@@ -679,7 +682,11 @@ function HouseWorkspace({
       animationType="slide"
       onRequestClose={() => setShowCreateModal(false)}
     >
-      <View style={styles.modalOverlay}>
+      <KeyboardAvoidingView
+        style={styles.modalOverlay}
+        behavior="padding"
+        keyboardVerticalOffset={Platform.OS === 'ios' ? 12 : (StatusBar.currentHeight ?? 24)}
+      >
         <View style={styles.modalCard}>
           <View style={styles.modalHeader}>
             <Text style={styles.modalTitle}>
@@ -693,7 +700,11 @@ function HouseWorkspace({
             </TouchableOpacity>
           </View>
 
-          <ScrollView style={{ maxHeight: 420 }} contentContainerStyle={{ gap: 12 }}>
+          <ScrollView
+            style={{ maxHeight: 420 }}
+            contentContainerStyle={{ gap: 12 }}
+            keyboardShouldPersistTaps="handled"
+          >
             <View style={{ gap: 6 }}>
               <Text style={styles.heading}>{c.name}</Text>
               <TextInput
@@ -779,7 +790,7 @@ function HouseWorkspace({
             )}
           </TouchableOpacity>
         </View>
-      </View>
+      </KeyboardAvoidingView>
     </Modal>
   );
 

@@ -183,6 +183,32 @@ export const MemberListSkeleton: React.FC<{ count?: number }> = ({ count = 3 }) 
   </View>
 );
 
+export const AssistantMessagesSkeleton: React.FC<{ rows?: number }> = ({ rows = 4 }) => (
+  <View style={styles.pagePad}>
+    {Array.from({ length: rows }).map((_, k) => {
+      const isUser = k % 2 === 1;
+      return (
+        <View
+          key={k}
+          style={[
+            styles.rowGap10,
+            {
+              justifyContent: isUser ? 'flex-end' : 'flex-start',
+              alignItems: 'flex-end',
+            },
+          ]}
+        >
+          {!isUser && <Skeleton width={28} height={28} borderRadius={10} />}
+          <View style={[styles.card, { width: isUser ? '62%' : '76%', gap: 6, padding: 12 }]}>
+            <Skeleton width="88%" height={13} />
+            <Skeleton width={isUser ? '55%' : '68%'} height={13} />
+          </View>
+        </View>
+      );
+    })}
+  </View>
+);
+
 const styles = StyleSheet.create({
   pagePad: { padding: 14, gap: 12 },
   card: {
