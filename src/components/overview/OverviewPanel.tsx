@@ -307,7 +307,7 @@ export const OverviewPanel: React.FC<OverviewPanelProps> = ({
             : 'Locked'
           : vi
           ? 'Chọn & chạy'
-          : 'Run routines',
+          : 'Run workflows',
       icon: <Route size={20} color="#7C3AED" />,
       iconBg: '#F3E8FF',
       locked: missionRunAccess === 'denied' && historyAccess === 'denied',
@@ -556,7 +556,7 @@ export const OverviewPanel: React.FC<OverviewPanelProps> = ({
                           vi,
                         )}${formatMissionActor(latestMission, vi) ? ` · ${formatMissionActor(latestMission, vi)}` : ''}`
                       : vi
-                      ? 'Nhấn để chọn kịch bản tuần tra cho Robot'
+                      ? 'Nhấn để chọn quy trình tuần tra cho Robot'
                       : 'Tap to start a home patrol'}
                   </Text>
                 </View>

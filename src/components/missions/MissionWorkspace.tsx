@@ -837,7 +837,7 @@ function HouseWorkspace({
           >
             {canRunMission ? <Plus size={14} color="#FFFFFF" /> : <Lock size={13} color="#FFFFFF" />}
             <Text style={styles.headerActionText}>
-              {vi ? 'Chạy kịch bản' : 'New Patrol'}
+              {vi ? 'Chạy quy trình' : 'Run Workflow'}
             </Text>
           </TouchableOpacity>
         </View>
@@ -927,7 +927,7 @@ function HouseWorkspace({
               >
                 {canRunMission ? <Play size={16} color="#FFFFFF" /> : <Lock size={15} color="#FFFFFF" />}
                 <Text style={styles.primaryModalBtnText}>
-                  {vi ? 'Tạo chuyến tuần tra từ kịch bản này' : 'Schedule Patrol from Routine'}
+                  {vi ? 'Tạo chuyến tuần tra từ quy trình này' : 'Schedule Patrol from Workflow'}
                 </Text>
               </TouchableOpacity>
             </>
@@ -1360,12 +1360,12 @@ function HouseWorkspace({
           <View style={styles.patrolIntroBanner}>
             <View style={{ flex: 1 }}>
               <Text style={styles.patrolIntroTitle}>
-                {vi ? 'Chọn kịch bản để Robot đi tuần tra' : 'Choose a routine to patrol your home'}
+                {vi ? 'Chọn quy trình để Robot đi tuần tra' : 'Choose a workflow to patrol your home'}
               </Text>
               <Text style={styles.patrolIntroSub}>
                 {vi
-                  ? 'Chạm vào một kịch bản để xem lộ trình, hoặc tạo nhanh chuyến tuần tra.'
-                  : 'Tap a routine to preview its path, or create a patrol trip right away.'}
+                  ? 'Chạm vào một quy trình để xem lộ trình, hoặc tạo nhanh chuyến tuần tra.'
+                  : 'Tap a workflow to preview its path, or create a patrol trip right away.'}
               </Text>
             </View>
             <TouchableOpacity
