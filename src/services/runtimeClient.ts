@@ -138,6 +138,11 @@ export function createRuntimeClient(transport: Transport) {
     stepTypes: (signal?: AbortSignal) => request<StepType[]>('/api/step-types', { signal }),
     robots: (house: number, signal?: AbortSignal) => request<Robot[]>(`/api/houses/${house}/robots`, { signal }),
     robotStatuses: (house: number, signal?: AbortSignal) => request<RobotStatus[]>(`/api/houses/${house}/robots/status`, { signal }),
+    async drivingMission(house: number, robot: number, signal: AbortSignal) {
+      const result = await request<{activeMission: Mission | null}>(
+        `/api/houses/${house}/robots/${robot}/teleop/preflight`, { signal });
+      return result.activeMission;
+    },
     async missions(
       house: number,
       page = 0,

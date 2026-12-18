@@ -1,3 +1,6 @@
+import { watchHouseEvents } from './src/services/houseEvents';
+import { configureBackgroundAlerts, alertCursor, notifyAlert } from './src/services/backgroundAlerts';
+import { PasswordRecovery } from './src/components/auth/PasswordRecovery';
 import React, { useState, useEffect, useRef, useCallback } from 'react';
 import * as WebBrowser from 'expo-web-browser';
 import * as Google from 'expo-auth-session/providers/google';
@@ -24,6 +27,7 @@ import {
   ActivityIndicator,
   Animated,
   Easing,
+  BackHandler,
   AppState
 } from 'react-native';
 import { SafeAreaProvider, SafeAreaView } from 'react-native-safe-area-context';
@@ -113,7 +117,8 @@ import { SensorSafetyScreen } from './src/components/settings/SensorSafetyScreen
 import { AvatarPickerModal } from './src/components/profile/AvatarPickerModal';
 import { colors } from './src/theme/tokens';
 import { ToastProvider, toast } from './src/components/common/ToastHost';
-import { runtimeApi } from './src/services/runtimeApi';
+import { useRobotSnapshot } from './src/components/overview/useRobotSnapshot';
+import { useNetworkState } from 'expo-network';
 import { alertApi, AlertItem } from './src/services/alertApi';
 import { sanitizeAlertMessage } from './src/services/alertDisplay';
 import { parseBackendDate } from './src/utils/dateTime';
@@ -128,7 +133,6 @@ WebBrowser.maybeCompleteAuthSession();
 
 Notifications.setNotificationHandler({
   handleNotification: async () => ({
-    shouldShowAlert: true,
     shouldPlaySound: true,
     shouldSetBadge: true,
     shouldShowBanner: true,
@@ -182,6 +186,7 @@ function MobileApp() {
   const [isAuthLoading, setIsAuthLoading] = useState<boolean>(false);
 
   // Login Form States
+  const [recovering, setRecovering] = useState(false);
   const [loginEmail, setLoginEmail] = useState<string>('');
   const [loginPassword, setLoginPassword] = useState<string>('');
   const [showLoginPassword, setShowLoginPassword] = useState<boolean>(false);
@@ -208,7 +213,6 @@ function MobileApp() {
   const [userAccount, setUserAccount] = useState<BackendAccount | null>(null);
   const [activeTab, setActiveTab] = useState<MobileTab>('overview');
   const [unreadAlertsCount, setUnreadAlertsCount] = useState<number>(0);
-  const [robotConnected, setRobotConnected] = useState<boolean>(false);
   const [inDetailScreen, setInDetailScreen] = useState<boolean>(false);
   const [subScreen, setSubScreen] = useState<'none' | 'assistant' | 'sensors'>('none');
   const [markAllAlertSignal, setMarkAllAlertSignal] = useState<number>(0);
@@ -356,6 +360,37 @@ function MobileApp() {
     });
   }, []);
 
+  useEffect(() => {
+    if (isAuthenticated || authScreen !== 'login') {
+      setLoginPassword('');
+      setShowLoginPassword(false);
+    }
+    if (authScreen !== 'register') {
+      setRegPassword('');
+      setRegConfirmPassword('');
+      setShowRegPassword(false);
+    }
+    if (authScreen !== 'verify_otp') setOtpCode('');
+  }, [isAuthenticated, authScreen]);
+
+  useEffect(() => {
+    if (showChangePasswordModal) return;
+    setCurrentPwd('');
+    setNewPwd('');
+    setConfirmNewPwd('');
+  }, [showChangePasswordModal]);
+
+  useEffect(() => {
+    const sub = BackHandler.addEventListener('hardwareBackPress', () => {
+      if (!isAuthenticated && authScreen !== 'login') setAuthScreen('login');
+      else if (isAuthenticated && subScreen !== 'none') setSubScreen('none');
+      else if (isAuthenticated && !inDetailScreen && activeTab !== 'overview') selectTab('overview');
+      else return false;
+      return true;
+    });
+    return () => sub.remove();
+  }, [activeTab, subScreen, authScreen, isAuthenticated, inDetailScreen]);
+
   const applyAccount = (account: BackendAccount) => {
     const profile = accountToMobileUser(account);
     setUserAccount(account);
@@ -404,7 +439,6 @@ function MobileApp() {
       lastSeenAlertIdRef.current = null;
       setIncomingBannerAlert(null);
       setUnreadAlertsCount(0);
-      setRobotConnected(false);
       setSubScreen('none');
     }
     setSelectedHouse(house);
@@ -498,33 +532,50 @@ function MobileApp() {
     return () => sub.remove();
   }, []);
 
-  useEffect(() => {
-    const houseId = displayedHouseId;
-    if (!isAuthenticated || !houseId) {
-      setRobotConnected(false);
-      return;
-    }
-    if (!appActive || backendConn.unavailable) return;
-    let cancelled = false;
-    const checkRobot = async () => {
-      try {
-        const list = await runtimeApi.robotStatuses(houseId);
-        if (!cancelled && selectedHouseIdRef.current === houseId) {
-          setRobotConnected(list.some((r) => Boolean(r.online)));
-        }
-      } catch {
-        if (!cancelled && selectedHouseIdRef.current === houseId) setRobotConnected(false);
-      }
-    };
-    void checkRobot();
-    const timer = setInterval(() => void checkRobot(), 8000);
-    return () => {
-      cancelled = true;
-      clearInterval(timer);
-    };
-  }, [displayedHouseId, isAuthenticated, appActive, backendConn.unavailable]);
+  const {snapshot, refresh: refreshRobot, known: robotKnown, online: robotConnected} =
+    useRobotSnapshot(isAuthenticated ? displayedHouseId : null, appActive && !backendConn.unavailable);
+  const network = useNetworkState();
+  const phoneOffline = network.isConnected === false || network.isInternetReachable === false;
 
-  // YouTube/Facebook-style Live In-App Alert Banner when Robot sends a new alert
+  // Android's permission activity can pause and resume the app. Never launch
+  // it from a polling effect that restarts on resume or network recovery.
+  const notificationsInitialized = useRef(false);
+  useEffect(() => {
+    if (Platform.OS === 'web' || notificationsInitialized.current || !isAuthenticated ||
+        !displayedHouseId || !appActive || historyAccess !== 'allowed') return;
+    notificationsInitialized.current = true;
+    void (async () => {
+      if (Platform.OS === 'android') {
+        await Notifications.setNotificationChannelAsync('hsmibot-alerts', {
+          name: 'HSMIBot Alerts',
+          importance: Notifications.AndroidImportance.HIGH,
+        });
+      }
+      const permission = await Notifications.getPermissionsAsync();
+      if (permission.status === 'undetermined' && permission.canAskAgain) {
+        await Notifications.requestPermissionsAsync();
+      }
+    })().catch(() => {
+      // Keep in-app alerts working when system notifications are unavailable.
+      notificationsInitialized.current = false;
+    });
+  }, [isAuthenticated, displayedHouseId, appActive, historyAccess]);
+
+  const pollAlertsRef = useRef<(() => void) | null>(null);
+  useEffect(() => {
+    if (!isAuthenticated || !displayedHouseId || !appActive || backendConn.unavailable) return;
+    return watchHouseEvents(displayedHouseId, role === 'member', historyAccess === 'allowed',
+      retryAccess, () => pollAlertsRef.current?.());
+  }, [isAuthenticated, displayedHouseId, appActive, role, historyAccess, retryAccess, backendConn.unavailable]);
+
+  useEffect(() => {
+    if (!isAuthReady) return;
+    const context = isAuthenticated && userAccount && displayedHouseId && historyAccess === 'allowed'
+      ? {accountId:userAccount.accountId, houseId:displayedHouseId, server:getApiBaseUrl(), vi:isVI} : null;
+    void configureBackgroundAlerts(context).catch(() => {});
+  }, [isAuthReady, isAuthenticated, userAccount?.accountId, displayedHouseId, historyAccess, isVI]);
+
+  // In-app alerts
   useEffect(() => {
     const houseId = displayedHouseId;
     if (!isAuthenticated || !houseId || historyAccess === 'denied') {
@@ -533,24 +584,7 @@ function MobileApp() {
       setUnreadAlertsCount(0);
       return;
     }
-    if (historyAccess !== 'allowed' || !appActive || backendConn.unavailable) return;
-
-    if (Platform.OS !== 'web') {
-      void (async () => {
-        try {
-          await Notifications.requestPermissionsAsync();
-          if (Platform.OS === 'android') {
-            await Notifications.setNotificationChannelAsync('hsmibot-alerts', {
-              name: 'HSMIBot Alerts',
-              importance: Notifications.AndroidImportance.HIGH,
-              // Expo uses the Android system sound when the channel omits this option.
-            });
-          }
-        } catch {
-          // Ignore permission setup errors in unsupported environments
-        }
-      })();
-    }
+    if (!userAccount || historyAccess !== 'allowed' || !appActive || backendConn.unavailable) return;
 
     let cancelled = false;
     let polling = false;
@@ -586,26 +620,20 @@ function MobileApp() {
           setGasAlertRefreshSignal(signal => signal + 1);
         }
         gasStatuses = new Map(gasAlerts.map(alert => [alert.id, alert.status]));
-        const newest = res.content[0];
-        if (!newest) {
-          if (lastSeenAlertIdRef.current === null) lastSeenAlertIdRef.current = 0;
-          return;
-        }
-
-        if (lastSeenAlertIdRef.current === null) {
-          lastSeenAlertIdRef.current = newest.id;
-          return;
-        }
-
-        const previousAlertId = lastSeenAlertIdRef.current;
+        const latest = Math.max(0, ...res.content.map(a => a.id));
+        const persisted = await alertCursor({ accountId:userAccount.accountId, houseId,
+          server:getApiBaseUrl(), vi:isVIRef.current }, latest).catch(() => null);
+        if (cancelled || selectedHouseIdRef.current !== houseId) return;
+        const previous = Math.max(persisted ?? 0, lastSeenAlertIdRef.current ?? 0);
+        const firstLoad = persisted === null && lastSeenAlertIdRef.current === null;
+        lastSeenAlertIdRef.current = Math.max(previous, latest);
+        if (firstLoad) return;
         const incoming = new Map<number, AlertItem>();
-        lastSeenAlertIdRef.current = Math.max(previousAlertId, ...res.content.map(alert => alert.id));
-        if (newest.id > previousAlertId) {
-          incoming.set(newest.id, newest);
+        for (const alert of res.content) {
+          if (alert.id > previous) incoming.set(alert.id, alert);
         }
         for (const alert of gasAlerts) {
           if (alert.status !== 'OPEN') continue;
-          if (alert.id > previousAlertId) incoming.set(alert.id, alert);
           const lastChange = alert.severityHistory?.at(-1);
           if (!lastChange?.previousSeverity) continue;
           const changedAt = Date.parse(lastChange.changedAt);
@@ -632,15 +660,7 @@ function MobileApp() {
 
           if (Platform.OS !== 'web') {
             for (const alert of incoming.values()) {
-              void Notifications.scheduleNotificationAsync({
-                content: {
-                  title: alert.title,
-                  body: sanitizeAlertMessage(alert, isVIRef.current),
-                  sound: 'default',
-                  data: { alertId: alert.id },
-                },
-                trigger: null,
-              }).catch(() => {});
+              void notifyAlert(alert, isVIRef.current).catch(() => {});
             }
           }
 
@@ -654,14 +674,16 @@ function MobileApp() {
       }
     };
 
+    pollAlertsRef.current = pollAlerts;
     void pollAlerts();
     const timer = setInterval(() => void pollAlerts(), 6000);
     return () => {
       cancelled = true;
       clearInterval(timer);
+      pollAlertsRef.current = null;
       if (bannerTimerRef.current) clearTimeout(bannerTimerRef.current);
     };
-  }, [bannerAnim, displayedHouseId, historyAccess, isAuthenticated, appActive, backendConn.unavailable]);
+  }, [userAccount?.accountId, bannerAnim, displayedHouseId, historyAccess, isAuthenticated, appActive, backendConn.unavailable]);
 
   const handleRetryBackendConnection = useCallback(async () => {
     if (reconnectingBackendRef.current) return;
@@ -682,6 +704,13 @@ function MobileApp() {
 
   const handleRetryBackendRef = useRef(handleRetryBackendConnection);
   handleRetryBackendRef.current = handleRetryBackendConnection;
+  const wasOffline = useRef(false);
+  useEffect(() => {
+    if (wasOffline.current && !phoneOffline && appActive && isAuthenticated && backendConn.unavailable) {
+      void handleRetryBackendRef.current();
+    }
+    wasOffline.current = phoneOffline;
+  }, [phoneOffline, appActive, isAuthenticated, backendConn.unavailable]);
 
   useEffect(() => {
     if (!isAuthenticated || !appActive || !backendConn.unavailable) {
@@ -1433,6 +1462,18 @@ function MobileApp() {
   };
 
   const performLocalLogout = useCallback(async (options?: { skipApi?: boolean }) => {
+    setLoginPassword('');
+    setShowLoginPassword(false);
+    setLoginEmail('');
+    setOtpEmail('');
+    setOtpCode('');
+    setGoogleIdTokenInput('');
+    setShowChangePasswordModal(false);
+    setShowEditProfileModal(false);
+    setUserAccount(null);
+    setSubScreen('none');
+    void configureBackgroundAlerts(null).catch(() => {});
+    void Notifications.dismissAllNotificationsAsync().catch(() => {});
     houseSessionRef.current += 1;
     houseLoadSeqRef.current += 1;
     if (options?.skipApi) {
@@ -1496,6 +1537,7 @@ function MobileApp() {
       case 'overview':
         return (
           <OverviewPanel
+            snapshot={snapshot} refreshRobot={refreshRobot} robotKnown={robotKnown}
             key={displayedHouseId}
             userName={userName}
             house={selectedHouse}
@@ -1527,6 +1569,7 @@ function MobileApp() {
             historyAccess={historyAccess}
             mediaAccess={mediaAccess}
             teleopAccess={teleopAccess}
+            missionRunAccess={missionRunAccess}
             onRetryAccess={retryAccess}
             onOpenStrangerAlert={async (ev) => {
               const hid = selectedHouse?.house.houseId;
@@ -1984,7 +2027,7 @@ function MobileApp() {
         <View style={styles.inputGroup}>
           <View style={styles.inputLabelRow}>
             <Text style={styles.inputLabel}>{t('auth.passwordLabel')}</Text>
-            <TouchableOpacity onPress={() => Alert.alert(t('auth.forgotPasswordAlertTitle'), t('auth.forgotPasswordAlertMsg'))}>
+            <TouchableOpacity disabled={isAuthLoading} onPress={() => { setLoginPassword(''); setShowLoginPassword(false); setRecovering(true); }}>
               <Text style={styles.forgotPassText}>{t('auth.forgotPassword')}</Text>
             </TouchableOpacity>
           </View>
@@ -2988,6 +3031,12 @@ function MobileApp() {
           {authScreen === 'register' && renderRegisterScreen()}
           {authScreen === 'verify_otp' && renderOtpScreen()}
         </KeyboardAvoidingView>
+        {recovering && <PasswordRecovery vi={isVI} initialEmail={loginEmail}
+          onClose={() => setRecovering(false)} onSuccess={email => {
+            setRecovering(false);
+            setLoginEmail(email);
+            Alert.alert(isVI ? 'Đã đổi mật khẩu' : 'Password reset', isVI ? 'Bạn có thể đăng nhập bằng mật khẩu mới.' : 'Sign in with your new password.');
+          }} />}
         {renderLanguageModal()}
       </SafeAreaView>
     );
@@ -3015,6 +3064,7 @@ function MobileApp() {
         />
       ) : subScreen === 'sensors' ? (
         <SensorSafetyScreen
+          key={displayedHouseId} snapshot={snapshot} refreshRobot={refreshRobot} robotKnown={robotKnown}
           house={selectedHouse}
           historyAccess={historyAccess}
           robotConnected={robotConnected}
@@ -3131,7 +3181,7 @@ function MobileApp() {
                   { color: robotConnected ? '#15803D' : '#B91C1C' },
                 ]}
               >
-                {robotConnected ? (isVI ? 'Sẵn sàng' : 'Ready') : isVI ? 'Ngoại tuyến' : 'Offline'}
+                {!robotKnown && displayedHouseId ? (isVI ? 'Đang kiểm tra' : 'Checking') : robotConnected ? (isVI ? 'Trực tuyến' : 'Online') : isVI ? 'Ngoại tuyến' : 'Offline'}
               </Text>
             </View>
           </View>
@@ -3140,7 +3190,7 @@ function MobileApp() {
 
       {/* Level 1 Slim Connectivity Banner during brief network drops */}
       {showBannerOutage && (
-        <MobileOfflineBanner
+        <MobileOfflineBanner phoneOffline={phoneOffline}
           lang={isVI ? 'vi' : 'en'}
           reconnecting={reconnectingBackend}
           onRetry={() => void handleRetryBackendConnection()}
@@ -3602,7 +3652,7 @@ function MobileApp() {
         </KeyboardAvoidingView>
       </Modal>
       {showBlockingOutage && (
-        <MobileServerUnavailableOverlay
+        <MobileServerUnavailableOverlay phoneOffline={phoneOffline}
           reason={backendConn.reason}
           lang={isVI ? 'vi' : 'en'}
           reconnecting={reconnectingBackend}

@@ -10,6 +10,7 @@ import { Bot, CloudOff, LogOut, RefreshCw, WifiOff } from 'lucide-react-native';
 import type { MobileOutageReason } from '../../services/backendConnectivity';
 
 export interface MobileOfflineBannerProps {
+  phoneOffline: boolean;
   lang: 'vi' | 'en';
   reconnecting: boolean;
   onRetry: () => void;
@@ -20,6 +21,7 @@ export interface MobileOfflineBannerProps {
  */
 export const MobileOfflineBanner: React.FC<MobileOfflineBannerProps> = ({
   lang,
+  phoneOffline,
   reconnecting,
   onRetry,
 }) => {
@@ -29,7 +31,7 @@ export const MobileOfflineBanner: React.FC<MobileOfflineBannerProps> = ({
       <View style={styles.bannerLeft}>
         <WifiOff size={15} color="#D97706" />
         <Text style={styles.bannerText} numberOfLines={1}>
-          {isVI ? 'Mất kết nối tạm thời' : 'Temporary connection issue'}
+          {phoneOffline ? (isVI ? 'Điện thoại mất mạng' : 'Phone offline') : isVI ? 'Mất kết nối tạm thời' : 'Temporary connection issue'}
         </Text>
       </View>
       <TouchableOpacity
@@ -50,6 +52,7 @@ export const MobileOfflineBanner: React.FC<MobileOfflineBannerProps> = ({
 
 export interface MobileServerUnavailableOverlayProps {
   reason: MobileOutageReason | null;
+  phoneOffline: boolean;
   lang: 'vi' | 'en';
   reconnecting: boolean;
   countdownSeconds: number;
@@ -64,6 +67,7 @@ export interface MobileServerUnavailableOverlayProps {
 export const MobileServerUnavailableOverlay: React.FC<MobileServerUnavailableOverlayProps> = ({
   reason,
   lang,
+  phoneOffline,
   reconnecting,
   countdownSeconds,
   onRetry,
@@ -71,31 +75,16 @@ export const MobileServerUnavailableOverlay: React.FC<MobileServerUnavailableOve
   onChangeLanguage,
 }) => {
   const isVI = lang === 'vi';
-  const isServerOutage = reason !== 'network_error';
-
-  const badgeText = isServerOutage
-    ? isVI
-      ? 'Tạm gián đoạn dịch vụ'
-      : 'Service temporarily unavailable'
-    : isVI
-      ? 'Mất kết nối mạng'
-      : 'Connection interrupted';
-
-  const titleText = isServerOutage
-    ? isVI
-      ? 'Máy chủ tạm thời không phản hồi'
-      : 'Server temporarily unavailable'
-    : isVI
-      ? 'Không thể kết nối tới máy chủ'
-      : 'Unable to reach the server';
-
-  const descText = isServerOutage
-    ? isVI
-      ? 'Thành thật xin lỗi quý khách vì sự bất tiện này. Hệ thống hiện đang bảo trì hoặc tạm thời gián đoạn kết nối. Quý khách vui lòng đợi trong giây lát — ứng dụng sẽ tự động mở lại ngay khi máy chủ sẵn sàng.'
-      : 'We sincerely apologize for the inconvenience. Our service is temporarily undergoing maintenance or experiencing a brief connection interruption. Please wait a moment — the app will automatically resume once the service is ready.'
-    : isVI
-      ? 'Xin lỗi vì sự gián đoạn này. Không thể kết nối tới hệ thống lúc này. Quý khách vui lòng kiểm tra Wi-Fi hoặc mạng di động (4G/5G) và thử lại.'
-      : 'We apologize for the interruption. Unable to reach the service right now. Please check your Wi-Fi or mobile data connection and try again.';
+  const isServerOutage = !phoneOffline && reason !== 'network_error';
+  const badgeText = phoneOffline ? (isVI ? 'Mất kết nối mạng' : 'No internet connection')
+    : (isVI ? 'Tạm gián đoạn dịch vụ' : 'Service interrupted');
+  const titleText = phoneOffline ? (isVI ? 'Điện thoại đang mất mạng' : 'Your phone is offline')
+    : (isVI ? 'Chưa kết nối được với máy chủ' : 'Unable to reach the server');
+  const descText = phoneOffline
+    ? (isVI ? 'Hãy kiểm tra Wi-Fi hoặc dữ liệu di động. Ứng dụng sẽ tự kết nối lại khi có mạng.'
+      : 'Check Wi-Fi or mobile data. The app will reconnect when you are online.')
+    : (isVI ? 'Ứng dụng sẽ tự thử lại. Bạn cũng có thể thử kết nối lại ngay bây giờ.'
+      : 'The app will retry automatically. You can also try again now.');
 
   const statusText = reconnecting
     ? isVI

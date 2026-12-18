@@ -23,6 +23,12 @@ type ConnectivityListener = (state: MobileConnectivityState) => void;
 
 let currentState: MobileConnectivityState = INITIAL_STATE;
 const listeners = new Set<ConnectivityListener>();
+const FAILURE_GRACE_MS = 2_000;
+const PROBE_TIMEOUT_MS = 5_000;
+type BackendProbe = (signal: AbortSignal) => Promise<Response>;
+let pendingFailure: ReturnType<typeof setTimeout> | undefined;
+let pendingGatewayStatus: number | null = null;
+let observation = 0;
 
 function emitState(): void {
   listeners.forEach((listener) => {
@@ -64,8 +70,75 @@ export function isGatewayOutageResponse(res: Pick<Response, 'status' | 'headers'
   return false;
 }
 
-export function isAbortError(err: unknown): boolean {
-  return Boolean(err && typeof err === 'object' && 'name' in err && (err as { name?: string }).name === 'AbortError');
+export function isAbortError(err: unknown, signal?: AbortSignal | null): boolean {
+  // Expo on Android can reject with a plain Error even on controller.abort().
+  if (signal?.aborted) return true;
+  if (!err || typeof err !== 'object') return false;
+  if ('name' in err && err.name === 'AbortError') return true;
+  return err instanceof Error && /^fetch failed: Fetch request has been cancell?ed$/i.test(err.message);
+}
+
+function finishObservation(): void {
+  observation++;
+  clearTimeout(pendingFailure);
+  pendingFailure = undefined;
+  pendingGatewayStatus = null;
+}
+
+// Parallel requests from one screen load are one observation. A working
+// response during the grace period cancels it without disturbing the UI.
+function scheduleFailure(probe?: BackendProbe, gatewayStatus?: number): void {
+  if (gatewayStatus !== undefined) pendingGatewayStatus = gatewayStatus;
+  if (pendingFailure !== undefined) return;
+  const version = observation;
+  pendingFailure = setTimeout(async () => {
+    // One endpoint may be down while the rest of the app is healthy.
+    // Verify independently, without replaying the user's original request.
+    if (probe && !currentState.unavailable) {
+      const controller = new AbortController();
+      const timeout = setTimeout(() => controller.abort(), PROBE_TIMEOUT_MS);
+      try {
+        const response = await probe(controller.signal);
+        if (version !== observation) return;
+        if (!isGatewayOutageResponse(response)) {
+          reportBackendReachable();
+          return;
+        }
+        pendingGatewayStatus = response.status;
+      } catch {
+        // The independent request also failed or timed out.
+      } finally {
+        clearTimeout(timeout);
+      }
+    }
+    if (version !== observation) return;
+    const status = pendingGatewayStatus;
+    finishObservation();
+    if (status !== null) reportServerOutage(status);
+    else reportNetworkFailure();
+  }, FAILURE_GRACE_MS);
+}
+
+export async function fetchWithConnectivity(url: string, init?: RequestInit, probe?: BackendProbe): Promise<Response> {
+  const version = observation;
+  try {
+    const res = await fetch(url, init);
+    if (init?.signal?.aborted) return res;
+    if (isGatewayOutageResponse(res)) {
+      if (version === observation) scheduleFailure(probe, res.status);
+    } else if (res.status !== 401) {
+      reportBackendReachable();
+    }
+    return res;
+  } catch (err) {
+    if (isAbortError(err, init?.signal)) {
+      if (err instanceof Error && err.name === 'AbortError') throw err;
+      throw Object.assign(new Error('Request aborted'), { name: 'AbortError' });
+    }
+    // An older, slower failure must not reverse a more recent recovery.
+    if (version === observation) scheduleFailure(probe);
+    throw err;
+  }
 }
 
 export function reportServerOutage(statusCode: number | null = null): void {
@@ -112,12 +185,14 @@ export function reportNetworkFailure(): void {
 }
 
 export function reportBackendReachable(): void {
+  finishObservation();
   if (!currentState.unavailable && currentState.consecutiveFailures === 0) return;
   currentState = INITIAL_STATE;
   emitState();
 }
 
 export function resetBackendConnectivityForTest(): void {
+  finishObservation();
   currentState = INITIAL_STATE;
   listeners.clear();
 }

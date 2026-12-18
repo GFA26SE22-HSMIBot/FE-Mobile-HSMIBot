@@ -1,6 +1,7 @@
 import React, { useCallback, useEffect, useRef, useState } from 'react';
 import {
   ActivityIndicator,
+  BackHandler,
   Animated,
   Easing,
   FlatList,
@@ -122,6 +123,7 @@ export const AlertsPanel: React.FC<AlertsPanelProps> = ({
 
   useEffect(() => {
     if (mediaAccess !== 'allowed') {
+      setPreviewPhoto(null);
       loadedThumbRef.current.clear();
       setListThumbnails({});
       return;
@@ -285,6 +287,15 @@ export const AlertsPanel: React.FC<AlertsPanelProps> = ({
       }).catch(() => {});
     }
   }, [fetchPage, gasRefreshSignal, selectedAlertId]);
+
+  useEffect(() => {
+    if (!selectedAlertId) return;
+    const sub = BackHandler.addEventListener('hardwareBackPress', () => {
+      setSelected(null);
+      return true;
+    });
+    return () => sub.remove();
+  }, [selectedAlertId]);
 
   const loadMore = () => {
     if (loading || loadingMore || refreshing) return;
@@ -627,8 +638,8 @@ export const AlertsPanel: React.FC<AlertsPanelProps> = ({
         </ScrollView>
 
         <ZoomableImageModal
-          visible={Boolean(previewPhoto)}
-          uri={previewPhoto?.uri ?? null}
+          visible={mediaAccess === 'allowed' && Boolean(previewPhoto)}
+          uri={mediaAccess === 'allowed' ? previewPhoto?.uri ?? null : null}
           title={previewPhoto?.title}
           lang={lang}
           onClose={() => setPreviewPhoto(null)}

@@ -22,7 +22,8 @@
       ],
       "adaptiveIcon": {
         "backgroundColor": "#090d16"
-      }
+      },
+      "allowBackup": false
     },
     "plugins": [
       [
@@ -44,7 +45,10 @@
             "com.google.android.googlequicksearchbox"
           ]
         }
-      ]
+      ],
+      "expo-secure-store",
+      "expo-background-task",
+      "./plugins/withAndroidBackgroundWork"
     ]
   }
 }

@@ -1,3 +1,5 @@
+import type { RobotSnapshot } from '../overview/useRobotSnapshot';
+import { readingState } from '../../services/sensorFreshness';
 import React, { useCallback, useEffect, useState } from 'react';
 import {
   AppState,
@@ -30,7 +32,7 @@ import { toast } from '../common/ToastHost';
 import { alertApi } from '../../services/alertApi';
 import { OverviewSkeleton } from '../common/Skeleton';
 import { runtimeApi } from '../../services/runtimeApi';
-import { Mission, Robot, RobotStatus } from '../../services/runtimeClient';
+import { Mission, Robot } from '../../services/runtimeClient';
 import { cardShadow, colors, radius } from '../../theme/tokens';
 
 const ACTIVE_RUNNING_MISSION_STATUSES = new Set([
@@ -44,6 +46,9 @@ export type OverviewTargetTab = 'stream' | 'workflow' | 'alerts';
 
 interface OverviewPanelProps {
   userName: string;
+  snapshot?: RobotSnapshot;
+  refreshRobot: () => Promise<void>;
+  robotKnown: boolean;
   house: HouseDetail | null;
   houses: HouseDetail[];
   houseLoading?: boolean;
@@ -72,6 +77,7 @@ function getGreeting(vi: boolean): string {
 export const OverviewPanel: React.FC<OverviewPanelProps> = ({
   userName,
   house,
+  snapshot, refreshRobot, robotKnown,
   houses,
   houseLoading = false,
   liveAccess,
@@ -92,8 +98,10 @@ export const OverviewPanel: React.FC<OverviewPanelProps> = ({
   const firstName = (userName || '').trim().split(/\s+/).slice(-1)[0] || (vi ? 'bạn' : 'there');
 
   const [robots, setRobots] = useState<Robot[]>([]);
-  const [statuses, setStatuses] = useState<RobotStatus[]>([]);
-  const [activeRunningMission, setActiveRunningMission] = useState<Mission | null>(null);
+  const statuses = snapshot?.statuses ?? [];
+  const currentRobot = React.useRef<number | undefined>(undefined);
+  currentRobot.current = (statuses.find(s => s.online) ?? statuses[0])?.robotId;
+  const [running, setActiveRunningMission] = useState<Mission | null>(null);
   const [loading, setLoading] = useState<boolean>(true);
   const [refreshing, setRefreshing] = useState<boolean>(false);
   const [foreground, setForeground] = useState<boolean>(AppState.currentState !== 'background');
@@ -107,7 +115,6 @@ export const OverviewPanel: React.FC<OverviewPanelProps> = ({
     async (pull = false, signal?: AbortSignal) => {
       if (!houseId) {
         setRobots([]);
-        setStatuses([]);
         setActiveRunningMission(null);
         setLoading(false);
         setRefreshing(false);
@@ -115,9 +122,9 @@ export const OverviewPanel: React.FC<OverviewPanelProps> = ({
       }
       if (pull) setRefreshing(true);
       try {
-        const [robotsRes, statusRes, missionsRes, alertsRes] = await Promise.allSettled([
+        const [robotsRes, _, missionsRes, alertsRes] = await Promise.allSettled([
           runtimeApi.robots(houseId, signal),
-          runtimeApi.robotStatuses(houseId, signal),
+          pull ? refreshRobot() : Promise.resolve(),
           historyAccess === 'allowed' ? runtimeApi.missions(houseId, 0, signal) : Promise.resolve(null),
           historyAccess === 'allowed'
             ? alertApi.listAlerts({ houseId, unread: true, page: 0, size: 1, sort: 'createdAt,desc' })
@@ -126,13 +133,10 @@ export const OverviewPanel: React.FC<OverviewPanelProps> = ({
         if (signal?.aborted) return;
 
         if (robotsRes.status === 'fulfilled') setRobots(robotsRes.value || []);
-        if (statusRes.status === 'fulfilled') setStatuses(statusRes.value || []);
         if (missionsRes.status === 'fulfilled') {
           const missionRows = missionsRes.value?.content ?? [];
           const targetRobotId =
-            (statusRes.status === 'fulfilled'
-              ? (statusRes.value?.find((s) => s.online) ?? statusRes.value?.[0])?.robotId
-              : null) ??
+            currentRobot.current ??
             (robotsRes.status === 'fulfilled' ? robotsRes.value?.[0]?.robotId : null) ??
             null;
           const running =
@@ -154,29 +158,33 @@ export const OverviewPanel: React.FC<OverviewPanelProps> = ({
         }
       }
     },
-    [houseId, historyAccess, onUnreadCountChange],
+    [houseId, historyAccess, onUnreadCountChange, refreshRobot],
   );
 
   useEffect(() => {
+    if (historyAccess !== 'allowed') setActiveRunningMission(null);
     if (!foreground) return;
     const controller = new AbortController();
     setLoading(true);
-    void loadData(false, controller.signal);
-    const timer = setInterval(() => {
-      void loadData(false, controller.signal);
-    }, 5000);
+    let timer: ReturnType<typeof setTimeout>;
+    const refresh = async () => {
+      await loadData(false, controller.signal);
+      if (!controller.signal.aborted) timer = setTimeout(refresh, 5000);
+    };
+    void refresh();
     return () => {
       controller.abort();
-      clearInterval(timer);
+      clearTimeout(timer);
     };
-  }, [loadData, foreground]);
+  }, [loadData, foreground, historyAccess]);
 
   const primaryStatus = statuses.find((s) => s.online) ?? statuses[0] ?? null;
   const primaryRobot = robots.find((r) => r.robotId === primaryStatus?.robotId) ?? robots[0] ?? null;
   const envRaw = primaryStatus?.environment;
   const env = envRaw ? (envRaw.readings ?? envRaw) : null;
 
-  const isOnline = Boolean(primaryStatus?.online);
+  const activeRunningMission = historyAccess === 'allowed' && running?.robotId === primaryStatus?.robotId ? running : null;
+  const isOnline = robotKnown && Boolean(primaryStatus?.online);
   const isMapping = isOnline && String(primaryStatus?.mode?.mode || '').toUpperCase() === 'MAPPING';
   const isPatrolling =
     isOnline &&
@@ -188,7 +196,7 @@ export const OverviewPanel: React.FC<OverviewPanelProps> = ({
       ? Math.max(0, Math.min(100, Math.round(rawBattery)))
       : null;
 
-  const robotStateLabel = !isOnline
+  const robotStateLabel = !robotKnown ? (vi ? "Đang kiểm tra" : "Checking") : !isOnline
     ? vi
       ? 'Ngoại tuyến'
       : 'Offline'
@@ -212,7 +220,7 @@ export const OverviewPanel: React.FC<OverviewPanelProps> = ({
     ? '#2563EB'
     : '#10B981';
 
-  const robotStateSub = !isOnline
+  const robotStateSub = !robotKnown ? (vi ? "Đang cập nhật trạng thái robot" : "Updating robot status") : !isOnline
     ? vi
       ? 'Chưa có kết nối tới robot'
       : 'Robot is currently offline'
@@ -298,8 +306,8 @@ export const OverviewPanel: React.FC<OverviewPanelProps> = ({
   ];
 
   const statusBadge = (status?: string) => {
-    if (status === 'LIVE') return { text: vi ? 'Ổn định' : 'Live', bg: colors.successSoft, fg: colors.successDark };
-    if (status === 'STALE') return { text: vi ? 'Chưa mới' : 'Older', bg: colors.warningSoft, fg: colors.warningDark };
+    if (status === 'LIVE') return { text: vi ? 'Đang đo' : 'Live', bg: colors.successSoft, fg: colors.successDark };
+    if (status === 'STALE') return { text: vi ? 'Dữ liệu cũ' : 'Older', bg: colors.warningSoft, fg: colors.warningDark };
     return { text: vi ? 'Đang chờ' : 'Waiting', bg: colors.surfaceMuted, fg: colors.textMuted };
   };
 
@@ -506,7 +514,7 @@ export const OverviewPanel: React.FC<OverviewPanelProps> = ({
 
               <View style={styles.sensorGrid}>
                 {sensorCards.map((card) => {
-                  const badge = statusBadge(card.status);
+                  const badge = statusBadge(readingState(card.status, primaryStatus, snapshot?.fetchedAt ?? 0, Date.now()));
                   return (
                     <Pressable
                       key={card.key}
@@ -577,7 +585,7 @@ export const OverviewPanel: React.FC<OverviewPanelProps> = ({
                         { color: isOnline ? colors.successDark : colors.textMuted },
                       ]}
                     >
-                      {isOnline ? (vi ? 'Trực tuyến' : 'Online') : vi ? 'Ngoại tuyến' : 'Offline'}
+                      {!robotKnown ? (vi ? 'Đang kiểm tra' : 'Checking') : isOnline ? (vi ? 'Trực tuyến' : 'Online') : vi ? 'Ngoại tuyến' : 'Offline'}
                     </Text>
                   </View>
                 </View>

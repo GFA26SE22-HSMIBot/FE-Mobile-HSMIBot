@@ -1,3 +1,5 @@
+import type { RobotSnapshot } from '../overview/useRobotSnapshot';
+import { readingState } from '../../services/sensorFreshness';
 import React, { useCallback, useEffect, useState } from 'react';
 import {
   ActivityIndicator,
@@ -22,13 +24,15 @@ import { HouseDetail } from '../../services/houseApi';
 import { type AccessState } from '../../services/houseAccess';
 import { alertApi, AlertItem } from '../../services/alertApi';
 import { sanitizeAlertMessage } from '../../services/alertDisplay';
-import { runtimeApi } from '../../services/runtimeApi';
-import { EnvironmentReading, RobotStatus } from '../../services/runtimeClient';
+import { EnvironmentReading } from '../../services/runtimeClient';
 import { sensorApi, SensorMetricCatalogItem, SensorThresholdItem } from '../../services/sensorApi';
 import { cardShadow, colors, radius } from '../../theme/tokens';
 import { formatDateTime } from '../../utils/dateTime';
 
 interface SensorSafetyScreenProps {
+  snapshot?: RobotSnapshot;
+  refreshRobot: () => Promise<void>;
+  robotKnown: boolean;
   house: HouseDetail | null;
   historyAccess: AccessState;
   robotConnected: boolean;
@@ -53,6 +57,7 @@ function matchAlertForMetric(alerts: AlertItem[], key: MetricKey): AlertItem | n
 
 export const SensorSafetyScreen: React.FC<SensorSafetyScreenProps> = ({
   house,
+  snapshot, refreshRobot, robotKnown,
   historyAccess,
   robotConnected,
   lang,
@@ -61,7 +66,7 @@ export const SensorSafetyScreen: React.FC<SensorSafetyScreenProps> = ({
   const vi = lang === 'vi';
   const houseId = house?.house.houseId ?? null;
 
-  const [status, setStatus] = useState<RobotStatus | null>(null);
+  const status = snapshot?.statuses.find(s => s.online) ?? snapshot?.statuses[0] ?? null;
   const [thresholds, setThresholds] = useState<SensorThresholdItem[]>([]);
   const [metrics, setMetrics] = useState<Record<string, SensorMetricCatalogItem>>({});
   const [alerts, setAlerts] = useState<AlertItem[]>([]);
@@ -78,8 +83,8 @@ export const SensorSafetyScreen: React.FC<SensorSafetyScreenProps> = ({
       if (isRefresh) setRefreshing(true);
       else setLoading(true);
       try {
-        const [statusRes, thresholdRes, metricRes, alertRes] = await Promise.allSettled([
-          runtimeApi.robotStatuses(houseId, signal),
+        const [_, thresholdRes, metricRes, alertRes] = await Promise.allSettled([
+          isRefresh ? refreshRobot() : Promise.resolve(),
           sensorApi.getThresholds(houseId, signal),
           sensorApi.getMetrics(houseId, signal),
           historyAccess === 'allowed'
@@ -87,10 +92,6 @@ export const SensorSafetyScreen: React.FC<SensorSafetyScreenProps> = ({
             : Promise.resolve(null),
         ]);
         if (signal?.aborted) return;
-        if (statusRes.status === 'fulfilled') {
-          const list = statusRes.value || [];
-          setStatus(list.find((s) => s.online) ?? list[0] ?? null);
-        }
         if (thresholdRes.status === 'fulfilled') setThresholds(thresholdRes.value);
         if (metricRes.status === 'fulfilled') setMetrics(metricRes.value);
         if (alertRes.status === 'fulfilled' && alertRes.value) {
@@ -103,14 +104,15 @@ export const SensorSafetyScreen: React.FC<SensorSafetyScreenProps> = ({
         }
       }
     },
-    [houseId, historyAccess],
+    [houseId, historyAccess, refreshRobot],
   );
 
   useEffect(() => {
+    if (historyAccess !== 'allowed') setAlerts([]);
     const controller = new AbortController();
     void loadData(false, controller.signal);
     return () => controller.abort();
-  }, [loadData]);
+  }, [loadData, historyAccess]);
 
   const envRaw = status?.environment;
   const env = envRaw ? (envRaw.readings ?? envRaw) : null;
@@ -200,7 +202,7 @@ export const SensorSafetyScreen: React.FC<SensorSafetyScreenProps> = ({
           </Text>
           <Text style={styles.headerSub} numberOfLines={1}>
             {house?.house.houseName || ''} ·{' '}
-            {robotConnected ? (vi ? 'Đang kết nối' : 'Connected') : vi ? 'Ngoại tuyến' : 'Offline'}
+            {!robotKnown ? (vi ? 'Đang kiểm tra' : 'Checking') : robotConnected ? (vi ? 'Đang kết nối' : 'Connected') : vi ? 'Ngoại tuyến' : 'Offline'}
           </Text>
         </View>
         <TouchableOpacity
@@ -231,6 +233,13 @@ export const SensorSafetyScreen: React.FC<SensorSafetyScreenProps> = ({
           </Text>
         </View>
 
+        {houseId != null && snapshot && (
+          <Text style={styles.headerSub}>
+            {envRaw?.receivedAt ? (vi ? 'Nhận số đo lúc ' : 'Readings received ')
+              : (vi ? 'Kiểm tra lúc ' : 'Last checked ')}
+            {formatDateTime(envRaw?.receivedAt || new Date(snapshot.fetchedAt).toISOString(), vi)}
+          </Text>
+        )}
         {!houseId ? (
           <View style={styles.emptyCard}>
             <Text style={styles.emptyText}>
@@ -249,7 +258,7 @@ export const SensorSafetyScreen: React.FC<SensorSafetyScreenProps> = ({
             const th = thresholdFor(item.key);
             const catalog = metrics[item.key];
             const relatedAlert = historyAccess === 'allowed' ? matchAlertForMetric(alerts, item.key) : null;
-            const readingStatus = item.reading?.status;
+            const readingStatus = readingState(item.reading?.status, status, snapshot?.fetchedAt ?? 0, Date.now());
             const badge =
               readingStatus === 'LIVE'
                 ? { text: vi ? 'Đang đo trực tiếp' : 'Live', bg: colors.successSoft, fg: colors.successDark }
