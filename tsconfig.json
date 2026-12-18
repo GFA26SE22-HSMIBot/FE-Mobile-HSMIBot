@@ -4,6 +4,13 @@
     "strict": true
   },
   "include": [
-    "App.tsx"
+    "App.tsx",
+    "src/**/*.ts",
+    "src/**/*.tsx"
+  ],
+  "exclude": [
+    "src/screens/**",
+    "src/index.ts",
+    "src/components/navigation/**"
   ]
 }

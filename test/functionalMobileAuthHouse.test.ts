@@ -227,7 +227,7 @@ test('TC_3_3_43 | Enforce House Access Policies and Member Permissions | Identif
   assert.match(accessMessage('unavailable', false), /Could not check/);
 });
 
-test('TC_3_3_44 | Configure Away Mode Settings | Normalize UTC timestamps without trailing Z into Vietnam local date display', () => {
+test('Mobile date display | Normalize UTC timestamps without trailing Z into Vietnam local date display', () => {
   const parsed = parseBackendDate('2026-11-27T03:23:40');
   assert.ok(parsed instanceof Date);
   assert.equal(parsed?.toISOString(), '2026-11-27T03:23:40.000Z');

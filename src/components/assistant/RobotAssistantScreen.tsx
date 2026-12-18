@@ -24,6 +24,9 @@ import {
   MessageSquarePlus,
   Mic,
   MicOff,
+  Volume2,
+  VolumeX,
+  Square,
   PanelLeft,
   Search,
   Send,
@@ -79,6 +82,7 @@ import {
   formatVoiceIntentLabel,
   formatVoiceStatusLabel,
   getLocalDayKey,
+  localAssistantReply,
   mergeVoiceTranscriptIntoDraft,
   normalizeVoiceTranscript,
   PendingCommandContext,
@@ -86,6 +90,7 @@ import {
   toggleLocationSelection,
   voiceControlStatus,
 } from './assistantCommandHelpers';
+import { useReplyVoice } from './useReplyVoice';
 
 function formatAssistantReply(raw: string, vi: boolean): string {
   const cleaned = raw
@@ -101,6 +106,7 @@ function formatAssistantReply(raw: string, vi: boolean): string {
 }
 
 interface ChatMessageView {
+  playbackId?: string;
   id: string;
   sender: 'USER' | 'ASSISTANT';
   text: string;
@@ -204,6 +210,7 @@ export const RobotAssistantScreen: React.FC<RobotAssistantScreenProps> = ({
 
   // History drawer state (7 -> Show More button disappears +10 -> infinite scroll)
   const [historyOpen, setHistoryOpen] = useState(false);
+  const replyVoice = useReplyVoice(vi, !!houseId && canUseAssistant && !historyOpen);
   const [searchQuery, setSearchQuery] = useState('');
   const [visibleCount, setVisibleCount] = useState(INITIAL_HISTORY_LIMIT);
   const [hasClickedShowMore, setHasClickedShowMore] = useState(false);
@@ -213,6 +220,8 @@ export const RobotAssistantScreen: React.FC<RobotAssistantScreenProps> = ({
   const scrollRef = useRef<any>(null);
   const composerRef = useRef<any>(null);
   const loadMoreTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const voiceDraft = useRef(false);
+  const receivingVoice = useRef(false);
   const voiceDraftBaseRef = useRef('');
   const speechErrorRef = useRef(false);
 
@@ -250,10 +259,12 @@ export const RobotAssistantScreen: React.FC<RobotAssistantScreenProps> = ({
 
   useSpeechRecognitionEvent('result', (event) => {
     if (!mountedRef.current) return;
+    if (!receivingVoice.current) return;
     const rawTranscript = String(event?.results?.[0]?.transcript ?? '').trim();
     if (!rawTranscript) return;
     const normalized = normalizeVoiceTranscript(rawTranscript, vi);
     if (!normalized) return;
+    voiceDraft.current = true;
     setInputText(mergeVoiceTranscriptIntoDraft(voiceDraftBaseRef.current, normalized));
   });
 
@@ -282,6 +293,8 @@ export const RobotAssistantScreen: React.FC<RobotAssistantScreenProps> = ({
       return;
     }
 
+    await replyVoice.stop();
+    if (!mountedRef.current) return;
     if (!isSpeechRecognitionAvailable()) {
       const msg = formatSpeechErrorMessage('service-not-allowed', vi);
       speechErrorRef.current = true;
@@ -306,6 +319,7 @@ export const RobotAssistantScreen: React.FC<RobotAssistantScreenProps> = ({
     speechErrorRef.current = false;
     setSpeechError(false);
     setMicPermissionBlocked(false);
+    receivingVoice.current = true;
     voiceDraftBaseRef.current = inputText.trim();
     Keyboard.dismiss();
     try {
@@ -445,6 +459,7 @@ export const RobotAssistantScreen: React.FC<RobotAssistantScreenProps> = ({
   // Draft New Chat mode (like Web & ChatGPT): clears active view without creating an empty server row.
   const handleNewConversation = () => {
     if (!houseId || sending) return;
+    void replyVoice.stop();
     setActiveConversation(null);
     setMessages([]);
     setPendingContext(null);
@@ -576,13 +591,18 @@ export const RobotAssistantScreen: React.FC<RobotAssistantScreenProps> = ({
   const dispatchCommand = async (
     rawText: string,
     explicitContinuation?: CommandContinuation,
+    inputType: 'VOICE' | 'TEXT' = 'TEXT',
   ) => {
     const trimmed = rawText.trim();
-    if (!houseId || !trimmed || sending) return;
+    if (!houseId || !canUseAssistant || !trimmed || sending || loadingConversation || bootstrapping) return;
+    if (isListening) stopSpeechRecognition();
+    receivingVoice.current = false;
+    void replyVoice.stop();
 
     let effectiveTranscript = trimmed;
     let userDisplayText = explicitContinuation?.displayText ?? trimmed;
     let continuation = explicitContinuation;
+    let localReply: string | null = null;
 
     if (!continuation) {
       const followUp = resolveTextFollowUp(trimmed, pendingContext, vi);
@@ -590,17 +610,8 @@ export const RobotAssistantScreen: React.FC<RobotAssistantScreenProps> = ({
         toast.warning(followUp.message, vi ? 'Trợ lý Robot' : 'Assistant');
         return;
       }
-      if (followUp.kind === 'cancelled_locally') {
-        const nowIso = new Date().toISOString();
-        setInputText('');
-        setPendingContext(null);
-        setMessages((prev) => [
-          ...prev,
-          { id: `local-u-${Date.now()}`, sender: 'USER', text: trimmed, inputType: 'TEXT', createdAt: nowIso },
-          { id: `local-a-${Date.now() + 1}`, sender: 'ASSISTANT', text: followUp.message, inputType: 'TEXT', createdAt: nowIso },
-        ]);
-        return;
-      }
+      if (followUp.kind === 'cancelled_locally') localReply = followUp.message;
+      if (followUp.kind === 'new_command') localReply = localAssistantReply(trimmed, vi);
       if (followUp.kind === 'continue') {
         effectiveTranscript = followUp.transcript;
         continuation = followUp.continuation;
@@ -614,7 +625,7 @@ export const RobotAssistantScreen: React.FC<RobotAssistantScreenProps> = ({
       id: userMsgId,
       sender: 'USER',
       text: userDisplayText,
-      inputType: 'TEXT',
+      inputType,
       createdAt: new Date().toISOString(),
       commandTranscript: effectiveTranscript,
       correlationId,
@@ -622,9 +633,20 @@ export const RobotAssistantScreen: React.FC<RobotAssistantScreenProps> = ({
 
     setSending(true);
     setPendingContext(null);
-    setProcessingLabel(vi ? 'Đang phân tích yêu cầu…' : 'Analyzing request…');
-    if (!explicitContinuation) setInputText('');
+    setProcessingLabel(localReply ? '' : vi ? 'Đang phân tích yêu cầu…' : 'Analyzing request…');
+    if (!explicitContinuation) { voiceDraft.current = false; setInputText(''); }
     setMessages((prev) => [...prev, userMsg]);
+
+    // Show conversational replies immediately. Only the chat history is saved.
+    // Never send this text to the robot command or position endpoints.
+    if (localReply) {
+      const response: ChatMessageView = {
+        id: `reply-${correlationId}`, sender: 'ASSISTANT', text: localReply,
+        inputType: 'TEXT', createdAt: new Date().toISOString(),
+      };
+      setMessages(prev => [...prev, response]);
+      void replyVoice.read(response.id, response.text);
+    }
 
     let convId = activeConversation?.id ?? null;
     try {
@@ -640,7 +662,7 @@ export const RobotAssistantScreen: React.FC<RobotAssistantScreenProps> = ({
         .appendMessage(houseId, convId, {
           sender: 'USER',
           text: userDisplayText,
-          inputType: 'TEXT',
+          inputType,
           metadata: {
             commandTranscript: effectiveTranscript,
             selectedOptionId: continuation?.selectedOptionId ?? null,
@@ -659,6 +681,15 @@ export const RobotAssistantScreen: React.FC<RobotAssistantScreenProps> = ({
           }
         })
         .catch(() => null);
+
+      if (localReply) {
+        await userPersistPromise;
+        await assistantApi.appendMessage(houseId, convId, {
+          sender: 'ASSISTANT', text: localReply, inputType: 'TEXT', metadata: { correlationId },
+        });
+        void refreshHistoryList();
+        return;
+      }
 
       let progressMsgId: string | null = null;
       const localizationRequestIds: string[] = [];
@@ -863,7 +894,7 @@ export const RobotAssistantScreen: React.FC<RobotAssistantScreenProps> = ({
           // supplementary position info
         }
       }
-      if (locationRobotId) {
+      if (locationRobotId && result.status === 'ACCEPTED' && result.intent !== 'SPEAK_TEXT') {
         try {
           const statuses = await runtimeApi.robotStatuses(houseId);
           const robotStatus = statuses.find((s) => s.robotId === locationRobotId);
@@ -918,6 +949,8 @@ export const RobotAssistantScreen: React.FC<RobotAssistantScreenProps> = ({
         const exists = prev.some((m) => m.id === assistantMsgId);
         return exists ? prev.map((m) => (m.id === assistantMsgId ? assistantMsg : m)) : [...prev, assistantMsg];
       });
+      setProcessingLabel('');
+      void replyVoice.read(assistantMsgId, finalReplyText);
       if (result.intent === 'SPEAK_TEXT') {
         setSpeechDrafts((prev) => ({ ...prev, [assistantMsgId]: result.speechText ?? '' }));
       }
@@ -957,7 +990,7 @@ export const RobotAssistantScreen: React.FC<RobotAssistantScreenProps> = ({
         .then((saved) => {
           if (mountedRef.current && saved.messages?.[0]) {
             const persisted = mapConversationMessage(saved.messages[0]);
-            setMessages((prev) => prev.map((m) => (m.id === assistantMsgId ? persisted : m)));
+            setMessages((prev) => prev.map((m) => (m.id === assistantMsgId ? { ...persisted, playbackId: assistantMsgId } : m)));
             if (result.intent === 'SPEAK_TEXT') {
               setSpeechDrafts((prev) => ({
                 ...prev,
@@ -972,6 +1005,11 @@ export const RobotAssistantScreen: React.FC<RobotAssistantScreenProps> = ({
     } catch (err: any) {
       if (err?.message === 'ABORTED' || !mountedRef.current) return;
       const denied = isHousePolicyDenied(err);
+      if (localReply) {
+        if (denied) onRetryAccess();
+        else toast.info(vi ? 'Chưa lưu được cuộc trò chuyện.' : 'Could not save the conversation.');
+        return;
+      }
       const errMsg = denied
         ? featureAccessMessage('robotCommand', 'denied', vi)
         : describeMissionError(err?.message, vi) ||
@@ -990,6 +1028,8 @@ export const RobotAssistantScreen: React.FC<RobotAssistantScreenProps> = ({
         correlationId,
       };
       setMessages((prev) => [...prev, failedMsg]);
+      setProcessingLabel('');
+      if (!denied) void replyVoice.read(failedMsgId, errMsg);
       if (convId) {
         await assistantApi
           .appendMessage(houseId, convId, {
@@ -1437,14 +1477,25 @@ export const RobotAssistantScreen: React.FC<RobotAssistantScreenProps> = ({
         </View>
 
         {canUseAssistant ? (
-          <TouchableOpacity
-            onPress={handleNewConversation}
-            disabled={!houseId || sending}
-            style={[styles.newChatBtn, (!houseId || sending) && styles.disabledBtn]}
-            accessibilityLabel={vi ? 'Cuộc trò chuyện mới' : 'New chat'}
-          >
-            <MessageSquarePlus size={18} color={colors.primary} />
-          </TouchableOpacity>
+          <View style={styles.headerLeft}>
+            <TouchableOpacity
+              onPress={replyVoice.toggle}
+              style={replyVoice.enabled ? styles.newChatBtn : styles.headerIconBtn}
+              accessibilityRole="switch"
+              accessibilityState={{ checked: replyVoice.enabled }}
+              accessibilityLabel={vi ? 'Tự động đọc câu trả lời' : 'Read replies aloud'}
+            >
+              {replyVoice.enabled ? <Volume2 size={18} color={colors.primary} /> : <VolumeX size={18} color={colors.textMuted} />}
+            </TouchableOpacity>
+            <TouchableOpacity
+              onPress={handleNewConversation}
+              disabled={!houseId || sending}
+              style={[styles.newChatBtn, (!houseId || sending) && styles.disabledBtn]}
+              accessibilityLabel={vi ? 'Cuộc trò chuyện mới' : 'New chat'}
+            >
+              <MessageSquarePlus size={18} color={colors.primary} />
+            </TouchableOpacity>
+          </View>
         ) : (
           <View style={styles.headerIconBtn} />
         )}
@@ -1523,6 +1574,8 @@ export const RobotAssistantScreen: React.FC<RobotAssistantScreenProps> = ({
                 const dayDivider =
                   dayKey && dayKey !== prevDayKey ? formatDayDividerLabel(msg.createdAt, vi) : '';
                 const isLatestMessage = idx === messages.length - 1;
+                const playbackId = msg.playbackId ?? msg.id;
+                const playing = replyVoice.playing === playbackId;
                 const badge = msg.commandStage ? stageBadgeStyle(msg.commandStage) : null;
 
                 return (
@@ -1574,7 +1627,7 @@ export const RobotAssistantScreen: React.FC<RobotAssistantScreenProps> = ({
 
                         {!isUser && renderVoiceCard(msg, isLatestMessage)}
 
-                        {Boolean(msg.commandError) && (
+                        {Boolean(msg.commandError && msg.commandError !== msg.text) && (
                           <Text style={styles.commandErrorText}>
                             {vi ? 'Lỗi gửi lệnh: ' : 'Command error: '}
                             {msg.commandError}
@@ -1582,6 +1635,22 @@ export const RobotAssistantScreen: React.FC<RobotAssistantScreenProps> = ({
                         )}
 
                         <View style={styles.bubbleMetaFooter}>
+                          {!isUser && !(sending && isLatestMessage && processingLabel) && (
+                            <TouchableOpacity
+                              style={styles.replayBtn}
+                              hitSlop={6}
+                              disabled={isListening}
+                              accessibilityRole="button"
+                              accessibilityLabel={playing ? (vi ? 'Dừng đọc' : 'Stop reading') : (vi ? 'Nghe câu trả lời' : 'Play reply')}
+                              onPress={() => playing ? void replyVoice.stop() : void replyVoice.read(playbackId, msg.text, true)}
+                            >
+                              {playing ? <Square size={12} fill={colors.primary} color={colors.primary} />
+                                : <Volume2 size={15} color={isListening ? colors.textLight : colors.primary} />}
+                              <Text style={[styles.replayLabel, isListening && styles.disabledBtn]}>
+                                {playing ? (vi ? 'Dừng đọc' : 'Stop') : (vi ? 'Nghe lại' : 'Listen')}
+                              </Text>
+                            </TouchableOpacity>
+                          )}
                           {msg.inputType === 'VOICE' && (
                             <View style={styles.voiceOriginTag}>
                               <Mic size={10} color={isUser ? '#E0F2FE' : '#0284C7'} />
@@ -1606,7 +1675,7 @@ export const RobotAssistantScreen: React.FC<RobotAssistantScreenProps> = ({
               })
             )}
 
-            {sending && (
+            {sending && !!processingLabel && (
               <View style={[styles.bubbleRow, styles.bubbleRowBot]}>
                 <View style={styles.botAvatar}>
                   <Bot size={15} color={colors.primary} />
@@ -1702,6 +1771,7 @@ export const RobotAssistantScreen: React.FC<RobotAssistantScreenProps> = ({
                 ref={composerRef}
                 value={inputText}
                 onChangeText={(txt) => {
+                  if (!txt.trim()) voiceDraft.current = false;
                   setInputText(txt);
                   if (isListening) voiceDraftBaseRef.current = txt;
                 }}
@@ -1723,8 +1793,7 @@ export const RobotAssistantScreen: React.FC<RobotAssistantScreenProps> = ({
               <TouchableOpacity
                 disabled={!houseId || sending || !inputText.trim()}
                 onPress={() => {
-                  if (isListening) stopSpeechRecognition();
-                  void dispatchCommand(inputText);
+                  void dispatchCommand(inputText, undefined, voiceDraft.current ? 'VOICE' : 'TEXT');
                 }}
                 style={[
                   styles.sendBtn,
@@ -1951,7 +2020,7 @@ const styles = StyleSheet.create({
     backgroundColor: colors.surface,
     borderBottomWidth: 1,
     borderBottomColor: colors.border,
-    gap: 10,
+    gap: 6,
   },
   headerLeft: { flexDirection: 'row', alignItems: 'center', gap: 6 },
   headerIconBtn: {
@@ -1966,7 +2035,7 @@ const styles = StyleSheet.create({
   headerTitle: { fontSize: 15.5, fontWeight: '800', color: colors.text },
   headerStatusRow: { flexDirection: 'row', alignItems: 'center', gap: 5, marginTop: 2 },
   statusDot: { width: 7, height: 7, borderRadius: 4 },
-  headerSub: { fontSize: 11, fontWeight: '600', color: colors.textMuted },
+  headerSub: { flexShrink: 1, fontSize: 11, fontWeight: '600', color: colors.textMuted },
   newChatBtn: {
     width: 36,
     height: 36,
@@ -2229,6 +2298,8 @@ const styles = StyleSheet.create({
     fontWeight: '600',
     color: '#BE123C',
   },
+  replayBtn: {flexDirection: 'row', alignItems: 'center', gap: 5, minHeight: 30, marginRight: 'auto'},
+  replayLabel: {fontSize: 11.5, color: colors.primary, fontWeight: '600'},
   bubbleMetaFooter: {
     flexDirection: 'row',
     alignItems: 'center',

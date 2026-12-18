@@ -1,3 +1,8 @@
+import { CancelMissionButton } from '../missions/CancelMissionButton';
+import { canManageMission, cancellable } from '../missions/missionGuards';
+import type { Mission } from '../../services/runtimeClient';
+import { authStorage } from '../../services/authStorage';
+import { authApi } from '../../services/authApi';
 import React, { useCallback, useEffect, useRef, useState } from 'react';
 import {
   ActivityIndicator,
@@ -50,6 +55,7 @@ interface StreamPanelProps {
   historyAccess: AccessState;
   mediaAccess: AccessState;
   teleopAccess: AccessState;
+  missionRunAccess: AccessState;
   onRetryAccess: () => void;
 }
 
@@ -71,6 +77,7 @@ export const StreamPanel: React.FC<StreamPanelProps> = ({
   historyAccess,
   mediaAccess,
   teleopAccess,
+  missionRunAccess,
   onRetryAccess,
 }) => {
   const vi = lang === 'vi';
@@ -80,7 +87,11 @@ export const StreamPanel: React.FC<StreamPanelProps> = ({
   const canReadHistory = historyAccess === 'allowed';
   const canViewEvidence = canReadHistory && mediaAccess === 'allowed';
 
+  const [activity, setActivity] = useState<Mission | null>(null);
+  const [activityRevision, refreshActivity] = React.useReducer((n: number) => n + 1, 0);
+  const retryStream = useRef(false);
   const [robotId, setRobotId] = useState<number | null>(null);
+  const current = activity?.robotId === robotId ? activity : null;
   const [robotStatus, setRobotStatus] = useState<RobotStatus | null>(null);
   const [streaming, setStreaming] = useState<boolean>(false);
   const [connecting, setConnecting] = useState<boolean>(false);
@@ -97,6 +108,7 @@ export const StreamPanel: React.FC<StreamPanelProps> = ({
   const [foreground, setForeground] = useState<boolean>(AppState.currentState !== 'background');
 
   const { width: winW, height: winH } = useWindowDimensions();
+  const streamingRobot = useRef<number | null>(null);
   const streamAbortRef = useRef<AbortController | null>(null);
   const objectUrlRef = useRef<string | null>(null);
   const connectedToastRef = useRef<boolean>(false);
@@ -123,6 +135,7 @@ export const StreamPanel: React.FC<StreamPanelProps> = ({
 
   const stopStream = useCallback(() => {
     streamAbortRef.current?.abort();
+    streamingRobot.current = null;
     streamAbortRef.current = null;
     if (Platform.OS === 'web' && objectUrlRef.current && typeof URL !== 'undefined') {
       URL.revokeObjectURL(objectUrlRef.current);
@@ -158,7 +171,7 @@ export const StreamPanel: React.FC<StreamPanelProps> = ({
 
   useEffect(() => {
     if (!canReadHistory) setFaceEvents(null);
-    if (!canViewEvidence) setEvidenceUris({});
+    if (!canViewEvidence) { setPreviewPhoto(null); setEvidenceUris({}); }
   }, [canReadHistory, canViewEvidence]);
 
   const loadMetadata = useCallback(
@@ -176,6 +189,11 @@ export const StreamPanel: React.FC<StreamPanelProps> = ({
             if (signal.aborted) return;
             const robots = robotsRes.status === 'fulfilled' ? robotsRes.value : [];
             const statuses = statusesRes.status === 'fulfilled' ? statusesRes.value : [];
+            const pinned = streamingRobot.current;
+            if (pinned !== null) {
+              setRobotStatus(statuses.find(s => s.robotId === pinned) ?? null);
+              return;
+            }
             const primaryStatus = statuses.find((status) => status.online) ?? statuses[0] ?? null;
             setRobotStatus(primaryStatus);
             setRobotId(primaryStatus?.robotId ?? robots[0]?.robotId ?? null);
@@ -233,7 +251,38 @@ export const StreamPanel: React.FC<StreamPanelProps> = ({
     };
   }, [canViewLive, canReadHistory, foreground, houseId, loadMetadata]);
 
+  useEffect(() => {
+    if (!robotId || !houseId || !foreground || !canViewLive ||
+        (teleopAccess !== 'allowed' && missionRunAccess !== 'allowed')) {
+      setActivity(null);
+      return;
+    }
+    const ctrl = new AbortController();
+    let timer: ReturnType<typeof setTimeout>;
+    const read = async () => {
+      try {
+        let active: Mission | null = null;
+        if (teleopAccess === 'allowed') {
+          active = await runtimeApi.drivingMission(houseId, robotId, ctrl.signal);
+        } else if (canReadHistory) {
+          const list = await runtimeApi.missions(houseId, 0, ctrl.signal, {robotId, size: 50});
+          active = list.content.find(m => ['RUNNING','PAUSED','CANCEL_REQUESTED','RECONCILING'].includes(m.status))
+            ?? list.content.find(m => m.status === 'QUEUED') ?? null;
+        }
+        if (!ctrl.signal.aborted) setActivity(active);
+      } catch (e) {
+        if (ctrl.signal.aborted) return;
+        setActivity(null);
+        if (isHousePolicyDenied(e)) onRetryAccess();
+      }
+      if (!ctrl.signal.aborted) timer = setTimeout(read, 4000);
+    };
+    void read();
+    return () => { ctrl.abort(); clearTimeout(timer); };
+  }, [robotId, houseId, foreground, canViewLive, canReadHistory, teleopAccess, missionRunAccess, activityRevision, onRetryAccess]);
+
   const startStream = async () => {
+    retryStream.current = false;
     if (!canViewLive) return;
     if (!robotId) {
       setStreamError(vi ? 'Ngôi nhà chưa được kết nối Robot.' : 'No Robot assigned to this house.');
@@ -245,6 +294,7 @@ export const StreamPanel: React.FC<StreamPanelProps> = ({
     setStreaming(true);
 
     const controller = new AbortController();
+    streamingRobot.current = robotId;
     streamAbortRef.current = controller;
 
     try {
@@ -325,6 +375,7 @@ export const StreamPanel: React.FC<StreamPanelProps> = ({
           ? t('permissions.live.denied')
           : rawMsg || (vi ? 'Mất kết nối camera trực tiếp.' : 'Camera stream disconnected.');
         setStreamError(msg);
+        streamingRobot.current = null;
         setStreaming(false);
         setConnecting(false);
         toast.error(msg, vi ? 'Camera' : 'Camera');
@@ -334,6 +385,7 @@ export const StreamPanel: React.FC<StreamPanelProps> = ({
   };
 
   const handleNativeLive = useCallback(() => {
+    retryStream.current = false;
     setConnecting(false);
     if (!connectedToastRef.current) {
       connectedToastRef.current = true;
@@ -345,11 +397,28 @@ export const StreamPanel: React.FC<StreamPanelProps> = ({
   }, [vi]);
 
   const handleNativeError = useCallback(
-    (msg: string, code?: string) => {
+    async (msg: string, code?: string) => {
+      if (code === 'UNAUTHORIZED' && !retryStream.current) {
+        retryStream.current = true;
+        const request = streamAbortRef.current;
+        setConnecting(true);
+        try {
+          const latest = await authStorage.getAccessToken();
+          const token = latest && latest !== nativeStreamConfig?.token ? latest : await authApi.refresh();
+          if (request && !request.signal.aborted && request === streamAbortRef.current) {
+            setNativeStreamConfig(current => current && { ...current, token });
+          }
+          return;
+        } catch {
+          if (!request || request.signal.aborted || request !== streamAbortRef.current) return;
+          msg = vi ? 'Hãy mở lại camera để kết nối.' : 'Please reopen the camera.';
+        }
+      }
       const denied = code === 'HOUSE_POLICY_DENIED';
       const displayMsg = denied
         ? t('permissions.live.denied')
         : describeMissionError(msg, vi) || (vi ? 'Mất kết nối camera trực tiếp.' : 'Camera stream disconnected.');
+      streamingRobot.current = null;
       setStreamError(displayMsg);
       setStreaming(false);
       setConnecting(false);
@@ -357,7 +426,7 @@ export const StreamPanel: React.FC<StreamPanelProps> = ({
       toast.error(displayMsg, vi ? 'Camera' : 'Camera');
       if (denied) onRetryAccess();
     },
-    [onRetryAccess, t, vi],
+    [onRetryAccess, t, vi, nativeStreamConfig?.token],
   );
 
   const renderVideoSurface = (isFs: boolean) => {
@@ -372,6 +441,7 @@ export const StreamPanel: React.FC<StreamPanelProps> = ({
             zoom={zoom}
             lang={vi ? 'vi' : 'en'}
             onLive={handleNativeLive}
+            onReconnecting={() => setConnecting(true)}
             onFps={() => {}}
             onError={handleNativeError}
           />
@@ -541,13 +611,22 @@ export const StreamPanel: React.FC<StreamPanelProps> = ({
                   </View>
                 )}
 
+                {current && house && canManageMission(house.membership, missionRunAccess === 'allowed', current) && (
+                  cancellable(current) ? (
+                    <CancelMissionButton key={current.id} mission={current} vi={vi} onDenied={onRetryAccess}
+                      onUpdated={updated => { setActivity(updated); refreshActivity(); }} />
+                  ) : ['CANCEL_REQUESTED', 'RECONCILING'].includes(current.status) ? (
+                    <Text style={{color: '#475569', textAlign: 'center'}}>{vi ? 'Đang chờ Robot xác nhận…' : 'Waiting for the robot…'}</Text>
+                  ) : null
+                )}
                 {/* Compact Teleop right below Camera — Pattern 1: Hide when TELEOP is not allowed */}
                 {teleopAccess === 'allowed' && (
                   <CompactTeleopPad
                     houseId={houseId}
                     robotId={robotId}
-                    robotOnline={Boolean(robotStatus?.online)}
-                    robotBusy={Boolean(robotStatus?.navigation?.armed)}
+                    robotOnline={foreground && !connecting && Boolean(robotStatus?.online)}
+                    key={robotId}
+                    robotBusy={Boolean(robotStatus?.navigation?.armed || (current && current.status !== 'QUEUED' && current.status !== 'CANCELLED'))}
                     lang={lang}
                     onPolicyDenied={onRetryAccess}
                   />
@@ -555,96 +634,93 @@ export const StreamPanel: React.FC<StreamPanelProps> = ({
               </>
             )}
 
-            <View style={styles.sectionHeader}>
-              <Text style={styles.sectionTitle}>
-                {vi ? 'Sự kiện gần đây' : 'Recent Events'}
-              </Text>
-            </View>
+            {canReadHistory && (
+              <>
+                <View style={styles.sectionHeader}>
+                  <Text style={styles.sectionTitle}>
+                    {vi ? 'Sự kiện gần đây' : 'Recent Events'}
+                  </Text>
+                </View>
 
-            {historyAccess !== 'allowed' ? (
-              <HouseAccessNotice
-                state={historyAccess}
-                vi={vi}
-                message={t(`permissions.history.${historyAccess}`)}
-                onRetry={onRetryAccess}
-              />
-            ) : faceEvents === null ? (
-              <View style={styles.emptyCard}>
-                <ActivityIndicator color={colors.primary} />
-                <Text style={styles.emptyText}>{t('recognitionLoading')}</Text>
-              </View>
-            ) : faceEvents === 'unavailable' ? (
-              <View style={styles.emptyCard}>
-                <Text style={styles.emptyText}>{t('recognitionUnavailable')}</Text>
-              </View>
-            ) : faceEvents.length === 0 ? (
-              <View style={styles.emptyCard}>
-                <UserCheck size={24} color={colors.textLight} />
-                <Text style={styles.emptyText}>
-                  {vi ? 'Chưa ghi nhận sự kiện nhận diện nào gần đây.' : 'No recent recognition events yet.'}
-                </Text>
-              </View>
-            ) : (
-              faceEvents.map((ev) => {
-                const isUnknown = ev.status === 'UNKNOWN';
-                const isKnown = ev.status === 'KNOWN' || ev.status === 'VISITOR';
-                const pillBg = isUnknown ? colors.dangerSoft : isKnown ? colors.successSoft : colors.warningSoft;
-                const pillFg = isUnknown ? colors.dangerDark : isKnown ? colors.successDark : colors.warningDark;
-                const statusLabel =
-                  ev.status === 'UNKNOWN'
-                    ? vi ? 'Người lạ' : 'Stranger'
-                    : ev.status === 'KNOWN'
-                    ? vi ? 'Người nhà' : 'Family'
-                    : ev.status === 'VISITOR'
-                    ? vi ? 'Khách quen' : 'Visitor'
-                    : vi ? 'Chưa rõ' : 'Unverified';
-                const photoUri = canViewEvidence ? evidenceUris[ev.eventId] : undefined;
-                const displayTitle = ev.displayName || (isUnknown ? (vi ? 'Người lạ' : 'Unknown') : statusLabel);
-
-                return (
-                  <View key={ev.eventId} style={styles.eventCard}>
-                    <Pressable
-                      onPress={() => onOpenStrangerAlert?.(ev)}
-                      style={({ pressed }) => [
-                        styles.eventRow,
-                        pressed && styles.eventRowPressed,
-                      ]}
-                      accessibilityRole="button"
-                      accessibilityLabel={displayTitle}
-                    >
-                      <View style={[styles.eventIcon, { backgroundColor: pillBg }]}>
-                        {isUnknown ? <ShieldAlert size={16} color={pillFg} /> : <UserCheck size={16} color={pillFg} />}
-                      </View>
-                      <View style={{ flex: 1 }}>
-                        <View style={styles.eventTop}>
-                          <Text style={styles.eventName}>
-                            {displayTitle}
-                          </Text>
-                          <View style={[styles.statusPill, { backgroundColor: pillBg }]}>
-                            <Text style={[styles.statusPillText, { color: pillFg }]}>{statusLabel}</Text>
-                          </View>
-                        </View>
-                        <Text style={styles.eventMeta}>
-                          {formatDateTime(ev.capturedAt, vi)}
-                        </Text>
-                      </View>
-                      <ChevronRight size={16} color={colors.textLight} />
-                    </Pressable>
-                    {photoUri ? (
-                      <Pressable
-                        onPress={() => setPreviewPhoto({ uri: photoUri, title: displayTitle })}
-                        style={({ pressed }) => [pressed && styles.photoThumbPressed]}
-                      >
-                        <Image
-                          source={{ uri: photoUri }}
-                          style={styles.eventEvidenceImg}
-                          resizeMode="cover"
-                        />
-                      </Pressable>
-                    ) : null}
+                {faceEvents === null ? (
+                  <View style={styles.emptyCard}>
+                    <ActivityIndicator color={colors.primary} />
+                    <Text style={styles.emptyText}>{t('recognitionLoading')}</Text>
                   </View>
-                );
-              })
+                ) : faceEvents === 'unavailable' ? (
+                  <View style={styles.emptyCard}>
+                    <Text style={styles.emptyText}>{t('recognitionUnavailable')}</Text>
+                  </View>
+                ) : faceEvents.length === 0 ? (
+                  <View style={styles.emptyCard}>
+                    <UserCheck size={24} color={colors.textLight} />
+                    <Text style={styles.emptyText}>
+                      {vi ? 'Chưa ghi nhận sự kiện nhận diện nào gần đây.' : 'No recent recognition events yet.'}
+                    </Text>
+                  </View>
+                ) : (
+                  faceEvents.map((ev) => {
+                    const isUnknown = ev.status === 'UNKNOWN';
+                    const isKnown = ev.status === 'KNOWN' || ev.status === 'VISITOR';
+                    const pillBg = isUnknown ? colors.dangerSoft : isKnown ? colors.successSoft : colors.warningSoft;
+                    const pillFg = isUnknown ? colors.dangerDark : isKnown ? colors.successDark : colors.warningDark;
+                    const statusLabel =
+                      ev.status === 'UNKNOWN'
+                        ? vi ? 'Người lạ' : 'Stranger'
+                        : ev.status === 'KNOWN'
+                        ? vi ? 'Người nhà' : 'Family'
+                        : ev.status === 'VISITOR'
+                        ? vi ? 'Khách quen' : 'Visitor'
+                        : vi ? 'Chưa rõ' : 'Unverified';
+                    const photoUri = canViewEvidence ? evidenceUris[ev.eventId] : undefined;
+                    const displayTitle = ev.displayName || (isUnknown ? (vi ? 'Người lạ' : 'Unknown') : statusLabel);
+
+                    return (
+                      <View key={ev.eventId} style={styles.eventCard}>
+                        <Pressable
+                          onPress={() => onOpenStrangerAlert?.(ev)}
+                          style={({ pressed }) => [
+                            styles.eventRow,
+                            pressed && styles.eventRowPressed,
+                          ]}
+                          accessibilityRole="button"
+                          accessibilityLabel={displayTitle}
+                        >
+                          <View style={[styles.eventIcon, { backgroundColor: pillBg }]}>
+                            {isUnknown ? <ShieldAlert size={16} color={pillFg} /> : <UserCheck size={16} color={pillFg} />}
+                          </View>
+                          <View style={{ flex: 1 }}>
+                            <View style={styles.eventTop}>
+                              <Text style={styles.eventName}>
+                                {displayTitle}
+                              </Text>
+                              <View style={[styles.statusPill, { backgroundColor: pillBg }]}>
+                                <Text style={[styles.statusPillText, { color: pillFg }]}>{statusLabel}</Text>
+                              </View>
+                            </View>
+                            <Text style={styles.eventMeta}>
+                              {formatDateTime(ev.capturedAt, vi)}
+                            </Text>
+                          </View>
+                          <ChevronRight size={16} color={colors.textLight} />
+                        </Pressable>
+                        {photoUri ? (
+                          <Pressable
+                            onPress={() => setPreviewPhoto({ uri: photoUri, title: displayTitle })}
+                            style={({ pressed }) => [pressed && styles.photoThumbPressed]}
+                          >
+                            <Image
+                              source={{ uri: photoUri }}
+                              style={styles.eventEvidenceImg}
+                              resizeMode="cover"
+                            />
+                          </Pressable>
+                        ) : null}
+                      </View>
+                    );
+                  })
+                )}
+              </>
             )}
           </>
         )}
@@ -688,8 +764,8 @@ export const StreamPanel: React.FC<StreamPanelProps> = ({
 
       {/* 2-Finger Pinch-to-Zoom Photo Lightbox Modal */}
       <ZoomableImageModal
-        visible={Boolean(previewPhoto)}
-        uri={previewPhoto?.uri ?? null}
+        visible={canViewEvidence && Boolean(previewPhoto)}
+        uri={canViewEvidence ? previewPhoto?.uri ?? null : null}
         title={previewPhoto?.title}
         lang={lang}
         onClose={() => setPreviewPhoto(null)}

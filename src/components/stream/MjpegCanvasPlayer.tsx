@@ -8,6 +8,7 @@ interface MjpegCanvasPlayerProps {
   zoom: number;
   lang?: 'vi' | 'en';
   onLive: () => void;
+  onReconnecting: () => void;
   onFps: (fps: number) => void;
   onError: (message: string, code?: string) => void;
 }
@@ -74,6 +75,8 @@ function buildPlayerHtml(streamUrl: string, accessToken: string, lang: 'vi' | 'e
       var stopped = false;
       var controller = null;
       var frames = 0;
+      var painted = 0;
+      var lastPaint = 0;
       var everLive = false;
       var failures = 0;
       var decoding = false;
@@ -131,7 +134,7 @@ function buildPlayerHtml(streamUrl: string, accessToken: string, lang: 'vi' | 'e
                 canvas.height = bmp.height;
               }
               ctx.drawImage(bmp, 0, 0);
-              frames++;
+              frames++; painted++; lastPaint = Date.now();
               if (!everLive) {
                 everLive = true;
                 post({ type: 'live' });
@@ -162,7 +165,7 @@ function buildPlayerHtml(streamUrl: string, accessToken: string, lang: 'vi' | 'e
                 canvas.height = img.naturalHeight;
               }
               ctx.drawImage(img, 0, 0);
-              frames++;
+              frames++; painted++; lastPaint = Date.now();
               if (!everLive) {
                 everLive = true;
                 post({ type: 'live' });
@@ -223,6 +226,11 @@ function buildPlayerHtml(streamUrl: string, accessToken: string, lang: 'vi' | 'e
       async function connect() {
         if (stopped) return;
         controller = new AbortController();
+        var beforeFrames = painted;
+        lastPaint = Date.now();
+        var watchdog = setInterval(function () {
+          if (Date.now() - lastPaint > 12000) controller.abort();
+        }, 1000);
         var received = false;
         var lastErr = '';
         try {
@@ -241,21 +249,25 @@ function buildPlayerHtml(streamUrl: string, accessToken: string, lang: 'vi' | 'e
             var errJson = await res.json().catch(function () { return {}; });
             lastErr = errJson.message || MSG_CONNECT_FAILED;
             if (res.status === 401 || res.status === 403 || res.status === 404) {
-              post({ type: 'error', message: lastErr, code: errJson.code || '' });
+              post({ type: 'error', message: lastErr, code: res.status === 401 ? 'UNAUTHORIZED' : (errJson.code || '') });
               return;
             }
             throw new Error(lastErr);
           }
-          var beforeFrames = frames;
           await readMjpegFrames(res.body);
-          received = everLive || frames > beforeFrames;
-          if (received) failures = 0;
         } catch (err) {
           if (stopped) return;
-          lastErr = (err && err.message) ? err.message : MSG_LOST_LIVE;
+          lastErr = MSG_LOST_LIVE;
+        } finally {
+          clearInterval(watchdog);
         }
         if (stopped) return;
-        if (!received) failures++;
+        received = painted > beforeFrames;
+        failures = received ? 0 : failures + 1;
+        if (everLive) {
+          everLive = false;
+          post({ type: 'reconnecting' });
+        }
         if (failures >= 4) {
           post({ type: 'error', message: lastErr || MSG_LOST_STREAM });
           return;
@@ -282,6 +294,7 @@ export const MjpegCanvasPlayer: React.FC<MjpegCanvasPlayerProps> = ({
   zoom,
   lang = 'vi',
   onLive,
+  onReconnecting,
   onFps,
   onError,
 }) => {
@@ -305,6 +318,7 @@ export const MjpegCanvasPlayer: React.FC<MjpegCanvasPlayerProps> = ({
     try {
       const msg = JSON.parse(event.nativeEvent.data);
       if (msg?.type === 'live') onLive();
+      else if (msg?.type === 'reconnecting') onReconnecting();
       else if (msg?.type === 'fps' && typeof msg.fps === 'number') onFps(msg.fps);
       else if (msg?.type === 'error') {
         const fallbackErr = lang === 'en' ? 'Camera stream connection lost.' : 'Mất kết nối luồng camera.';

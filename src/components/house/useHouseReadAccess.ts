@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState } from 'react';
+import { useRef, useCallback, useEffect, useState } from 'react';
 import { AppState } from 'react-native';
 import {
   mergeHousePolicySnapshot,
@@ -9,6 +9,7 @@ import {
 import { houseApi, type MemberRole } from '../../services/houseApi';
 
 export function useHouseReadAccess(houseId: number | null, role: MemberRole | undefined, screen: string) {
+  const failedChecks = useRef(0);
   const [revision, setRevision] = useState(0);
   const [foreground, setForeground] = useState(
     AppState.currentState !== 'background' && AppState.currentState !== 'inactive',
@@ -27,7 +28,11 @@ export function useHouseReadAccess(houseId: number | null, role: MemberRole | un
     );
     return watchHouseAccess(
       (signal) => houseApi.getMyPermissions(houseId, signal),
-      (policy) => setSnapshot((previous) => mergeHousePolicySnapshot(previous, houseId, policy)),
+      (policy) => {
+        failedChecks.current = policy ? 0 : failedChecks.current + 1;
+        const stale = failedChecks.current >= 2;
+        setSnapshot((previous) => mergeHousePolicySnapshot(stale ? undefined : previous, houseId, policy));
+      },
     );
   }, [foreground, houseId, role, screen, revision]);
 

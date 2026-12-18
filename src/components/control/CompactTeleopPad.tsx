@@ -1,6 +1,7 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   ActivityIndicator,
+  AppState,
   Modal,
   PanResponder,
   Pressable,
@@ -16,7 +17,7 @@ import {
   ArrowUp,
   Gamepad2,
   Gauge,
-  OctagonAlert,
+
   X,
 } from 'lucide-react-native';
 import { teleopApi } from '../../services/teleopApi';
@@ -36,7 +37,6 @@ import {
 import { cardShadow, colors, radius } from '../../theme/tokens';
 import { toast } from '../common/ToastHost';
 import { featureAccessMessage, isHousePolicyDenied } from '../../services/houseAccess';
-import { describeMissionError } from '../missions/missionDisplay';
 
 interface CompactTeleopPadProps {
   houseId: number | null;
@@ -166,7 +166,6 @@ export const CompactTeleopPad: React.FC<CompactTeleopPadProps> = ({
 
   const [activeDir, setActiveDir] = useState<Direction | null>(null);
   const [pressedDir, setPressedDir] = useState<Direction | null>(null);
-  const [sendingStop, setSendingStop] = useState(false);
   const [sendingMove, setSendingMove] = useState(false);
   const [statusNote, setStatusNote] = useState<string>('');
 
@@ -174,6 +173,7 @@ export const CompactTeleopPad: React.FC<CompactTeleopPadProps> = ({
   const lastOfflineToastRef = useRef<number>(0);
   const sessionIdRef = useRef<string>(createSessionId());
   const seqRef = useRef<number>(1);
+  const holdRef = useRef(0);
   const timerRef = useRef<ReturnType<typeof setInterval> | null>(null);
   const mountedRef = useRef(true);
 
@@ -184,12 +184,6 @@ export const CompactTeleopPad: React.FC<CompactTeleopPadProps> = ({
       if (timerRef.current) clearInterval(timerRef.current);
     };
   }, []);
-
-  useEffect(() => {
-    sessionIdRef.current = createSessionId();
-    seqRef.current = 1;
-    setStatusNote('');
-  }, [houseId, robotId]);
 
   const vectorFor = useCallback(
     (dir: Direction): { linearX: number; angularZ: number } => {
@@ -210,22 +204,27 @@ export const CompactTeleopPad: React.FC<CompactTeleopPadProps> = ({
   const dispatchVector = useCallback(
     async (linearX: number, angularZ: number, isStop = false) => {
       if (!houseId || !robotId) return;
+      const hold = holdRef.current;
       const sequence = seqRef.current++;
       try {
-        await teleopApi.sendCommand(houseId, {
+        const response = await teleopApi.sendCommand(houseId, {
           robotId,
           sessionId: sessionIdRef.current,
           sequence,
           linearX,
           angularZ,
         });
-        if (mountedRef.current) setStatusNote('');
+        if (!response?.queued || response.robotId !== robotId || response.sequence !== sequence) throw new Error();
+        if (mountedRef.current && sequence === seqRef.current - 1) setStatusNote('');
       } catch (err: any) {
-        if (!mountedRef.current) return;
+        if (!mountedRef.current || hold !== holdRef.current) return;
+        holdRef.current++;
         const denied = isHousePolicyDenied(err);
         const msg = denied
           ? featureAccessMessage('teleop', 'denied', vi)
-          : describeMissionError(err?.message, vi) || (vi ? 'Không gửi được lệnh lái.' : 'Drive command failed.');
+          : isStop ? (vi ? 'Chưa xác nhận được lệnh dừng. Hãy kiểm tra robot.' : 'Stop not confirmed. Check the robot.')
+          : err?.status === 409 ? (vi ? 'Robot đang bận. Vui lòng thử lại sau.' : 'The robot is busy. Try again later.')
+          : (vi ? 'Không gửi được lệnh lái. Hãy kiểm tra kết nối.' : 'Drive command failed. Check your connection.');
         setStatusNote(msg);
         if (timerRef.current) {
           clearInterval(timerRef.current);
@@ -233,6 +232,12 @@ export const CompactTeleopPad: React.FC<CompactTeleopPadProps> = ({
         }
         activeDirRef.current = null;
         setActiveDir(null);
+        setPressedDir(null);
+        if (!isStop && !denied && err?.status !== 409) {
+          // A previous frame may already be in motion. Send a final zero vector.
+          void teleopApi.sendCommand(houseId, {robotId, sessionId: sessionIdRef.current,
+            sequence: seqRef.current++, linearX: 0, angularZ: 0}).catch(() => {});
+        }
         if (denied) {
           toast.warning(msg, vi ? 'Điều khiển' : 'Control');
           onPolicyDenied?.();
@@ -246,7 +251,11 @@ export const CompactTeleopPad: React.FC<CompactTeleopPadProps> = ({
 
   const startHold = (dir: Direction) => {
     setPressedDir(dir);
-    if (!houseId || !robotId || !robotOnline) {
+    if (robotBusy) {
+      toast.info(vi ? 'Hãy chờ nhiệm vụ kết thúc trước khi lái.' : 'Wait for the mission to finish before driving.');
+      return;
+    }
+    if (!houseId || !robotId || !robotOnline || AppState.currentState !== 'active') {
       const now = Date.now();
       if (now - lastOfflineToastRef.current > 2000) {
         lastOfflineToastRef.current = now;
@@ -257,8 +266,9 @@ export const CompactTeleopPad: React.FC<CompactTeleopPadProps> = ({
       }
       return;
     }
-    if (timerRef.current) clearInterval(timerRef.current);
+    if (activeDirRef.current) return;
     Vibration.vibrate(15);
+    holdRef.current++;
     activeDirRef.current = dir;
     setActiveDir(dir);
     setSendingMove(true);
@@ -280,26 +290,24 @@ export const CompactTeleopPad: React.FC<CompactTeleopPadProps> = ({
     if (activeDirRef.current) {
       activeDirRef.current = null;
       setActiveDir(null);
-      void dispatchVector(0, 0);
+      holdRef.current++;
+      void dispatchVector(0, 0, true);
     }
   };
 
-  const handleEmergencyBrake = async () => {
-    if (!houseId || !robotId) return;
-    if (timerRef.current) {
-      clearInterval(timerRef.current);
-      timerRef.current = null;
-    }
-    setActiveDir(null);
-    setSendingStop(true);
-    Vibration.vibrate(30);
-    try {
-      await dispatchVector(0, 0, true);
-      toast.info(vi ? 'Đã gửi lệnh dừng bánh Robot.' : 'Stop signal sent to robot.', vi ? 'Điều khiển' : 'Control');
-    } finally {
-      if (mountedRef.current) setSendingStop(false);
-    }
-  };
+  // End a manual hold even if Android drops the touch release event.
+  useEffect(() => {
+    sessionIdRef.current = createSessionId();
+    seqRef.current = 1;
+    const stop = () => { if (activeDirRef.current) endHold(); };
+    const sub = AppState.addEventListener('change', state => { if (state !== 'active') stop(); });
+    const blur = AppState.addEventListener('blur', stop);
+    return () => { sub.remove(); blur.remove(); stop(); };
+  }, [houseId, robotId]);
+
+  useEffect(() => {
+    if ((!robotOnline || robotBusy) && activeDirRef.current) endHold();
+  }, [robotOnline, robotBusy]);
 
   const openSpeedModal = () => {
     setDraftLinear(linearSpeed);
@@ -319,7 +327,7 @@ export const CompactTeleopPad: React.FC<CompactTeleopPadProps> = ({
     );
   };
 
-  const disabledDrive = !houseId || !robotId || !robotOnline;
+  const disabledDrive = !houseId || !robotId || !robotOnline || robotBusy;
 
   const renderDirButton = (
     dir: Direction,
@@ -328,8 +336,9 @@ export const CompactTeleopPad: React.FC<CompactTeleopPadProps> = ({
     extraStyle?: object,
   ) => (
     <Pressable
+      disabled={disabledDrive}
       onPressIn={() => startHold(dir)}
-      onPressOut={endHold}
+      onPressOut={() => { if (activeDirRef.current === dir) endHold(); }}
       android_ripple={{ color: '#64748B', borderless: false }}
       style={({ pressed }) => {
         const isHeld = pressedDir === dir || activeDir === dir || pressed;
@@ -407,25 +416,6 @@ export const CompactTeleopPad: React.FC<CompactTeleopPadProps> = ({
 
           {/* Right Side: Live state + Prominent Stop Button */}
           <View style={styles.rightColumn}>
-            <Pressable
-              disabled={!houseId || !robotId || sendingStop}
-              onPress={() => void handleEmergencyBrake()}
-              style={({ pressed }) => [
-                styles.stopBtn,
-                pressed && !sendingStop && styles.stopBtnPressed,
-                (!houseId || !robotId || sendingStop) && styles.stopBtnDisabled,
-              ]}
-            >
-              {sendingStop ? (
-                <ActivityIndicator size="small" color={colors.white} />
-              ) : (
-                <OctagonAlert size={16} color={colors.white} />
-              )}
-              <Text style={styles.stopBtnText}>
-                {sendingStop ? (vi ? 'Đang dừng...' : 'Stopping...') : vi ? 'Dừng ngay' : 'Stop'}
-              </Text>
-            </Pressable>
-
             <View style={styles.hintBox}>
               {sendingMove ? (
                 <View style={styles.sendingRow}>
@@ -686,22 +676,6 @@ const styles = StyleSheet.create({
     flex: 1,
     gap: 8,
   },
-  stopBtn: {
-    backgroundColor: colors.danger,
-    borderRadius: radius.md,
-    minHeight: 42,
-    paddingHorizontal: 12,
-    flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'center',
-    gap: 6,
-  },
-  stopBtnPressed: {
-    backgroundColor: '#B91C1C',
-    transform: [{ scale: 0.97 }],
-  },
-  stopBtnDisabled: { opacity: 0.55 },
-  stopBtnText: { fontSize: 13, fontWeight: '800', color: colors.white },
   hintBox: {
     backgroundColor: colors.surfaceSoft,
     borderRadius: radius.sm,

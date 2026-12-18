@@ -3,13 +3,7 @@ import { authStorage } from './authStorage';
 import { singleFlight } from './singleFlight';
 import { nativeAuthFetch } from './nativeAuthFetch';
 import { BackendAccount, MobileUserProfile } from '../types';
-import {
-  isAbortError,
-  isGatewayOutageResponse,
-  reportBackendReachable,
-  reportNetworkFailure,
-  reportServerOutage,
-} from './backendConnectivity';
+import { fetchWithConnectivity } from './backendConnectivity';
 
 export interface RegisterRequest {
   email: string;
@@ -105,17 +99,17 @@ async function persistAuthSession(
 
 async function safeFetch(url: string, init?: RequestInit): Promise<Response> {
   try {
-    const res = await fetch(url, init);
-    if (isGatewayOutageResponse(res)) {
-      reportServerOutage(res.status);
-    } else if (res.status !== 401) {
-      reportBackendReachable();
-    }
-    return res;
+    return await fetchWithConnectivity(url, init, (signal) => {
+      // Use the original API origin and only the session header. No refresh,
+      // persistence, or nested connectivity checks for this read-only probe.
+      const token = new Headers(init?.headers).get('Authorization');
+      const headers = new Headers({ 'X-Client-Type': 'mobile', 'Cache-Control': 'no-cache' });
+      if (token) headers.set('Authorization', token);
+      return fetch(new URL('/api/accounts/me', url).toString(), {
+        method: 'GET', credentials: 'omit', headers, signal,
+      });
+    });
   } catch (err: any) {
-    if (!isAbortError(err)) {
-      reportNetworkFailure();
-    }
     const raw = err?.message || String(err);
     if (
       raw.includes('ConnectException') ||
@@ -132,6 +126,18 @@ async function safeFetch(url: string, init?: RequestInit): Promise<Response> {
 }
 
 export const authApi = {
+  async recoverPassword(email: string, reset?: { otp: string; newPassword: string }) {
+    const action = reset ? 'reset' : 'request';
+    const res = await safeFetch(`${getApiBaseUrl()}/api/auth/email/password/${action}`, {
+      method: 'POST', credentials: 'omit',
+      headers: { 'X-Client-Type': 'mobile', 'Content-Type': 'application/json' },
+      body: JSON.stringify({ email, ...reset }),
+    });
+    if (res.status !== (reset ? 200 : 202) || !res.headers.get('content-type')?.includes('json')) {
+      throw Object.assign(new Error('Could not complete recovery'), { status: res.status });
+    }
+  },
+
   /**
    * Kiểm tra kết nối tới Backend server
    */
@@ -332,8 +338,7 @@ export const authApi = {
   refresh: singleFlight(async (): Promise<string> => {
     const refreshToken = await authStorage.getRefreshToken();
     if (!refreshToken) {
-      await authStorage.clearAll();
-      notifySessionExpired();
+      if (await authStorage.clearAll(null)) notifySessionExpired();
       throw new Error('Phiên đăng nhập đã hết hạn.');
     }
 
@@ -350,17 +355,16 @@ export const authApi = {
     const resJson = await res.json().catch(() => null);
 
     if (!res.ok) {
-      if (res.status === 401 || res.status === 403) {
-        await authStorage.clearAll();
+      if ((res.status === 401 || res.status === 403) && await authStorage.clearAll(refreshToken)) {
         notifySessionExpired();
       }
       throw new Error(resJson?.message || 'Phiên đăng nhập đã hết hạn. Vui lòng đăng nhập lại.');
     }
 
-    const { accessToken, refreshToken: newRefreshToken } = resJson.data;
-    if (accessToken) await authStorage.setAccessToken(accessToken);
-    if (newRefreshToken) await authStorage.setRefreshToken(newRefreshToken);
-
+    const { accessToken, refreshToken: newRefreshToken } = resJson?.data ?? {};
+    if (!await authStorage.rotateTokens(refreshToken, accessToken, newRefreshToken)) {
+      throw new Error('Phiên đăng nhập đã thay đổi.');
+    }
     return accessToken;
   }),
 
