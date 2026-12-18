@@ -1,3 +1,4 @@
+import { useAppTheme } from '../../theme/ThemeProvider';
 import React, { useEffect, useRef, useState } from 'react';
 import { ActivityIndicator, Modal, Pressable, StyleSheet, Text, View } from 'react-native';
 import { CircleStop } from 'lucide-react-native';
@@ -16,6 +17,8 @@ interface Props {
 
 // Key the component by mission so a confirmation never transfers to a new mission.
 export function CancelMissionButton({ mission, vi, disabled, onUpdated, onDenied }: Props) {
+  const { themed, ink } = useAppTheme();
+  const styles = themed(lightStyles);
   const [open, setOpen] = useState(false);
   const [sending, setSending] = useState(false);
   const [error, setError] = useState('');
@@ -60,7 +63,7 @@ export function CancelMissionButton({ mission, vi, disabled, onUpdated, onDenied
   return <View style={{flexGrow: 1}}>
     <Pressable accessibilityRole="button" disabled={sending || disabled} onPress={() => { setError(''); setOpen(true); }}
       style={[styles.action, styles.secondary, disabled && { opacity: 0.5 }]}>
-      <CircleStop size={17} color="#B91C1C" />
+      <CircleStop size={17} color={ink("#B91C1C")} />
       <Text style={styles.label}>{sending ? progress : label}</Text>
     </Pressable>
     <Modal transparent animationType="fade" visible={open} onRequestClose={() => { if (!pending.current) setOpen(false); }}>
@@ -75,7 +78,7 @@ export function CancelMissionButton({ mission, vi, disabled, onUpdated, onDenied
             <Text style={[styles.label, {color: 'white'}]}>{sending ? progress : vi ? 'Xác nhận hủy' : 'Confirm cancellation'}</Text>
           </Pressable>
           <Pressable accessibilityRole="button" disabled={sending} onPress={() => setOpen(false)} style={styles.action}>
-            <Text style={[styles.label, {color: '#334155'}]}>{vi ? 'Giữ nhiệm vụ' : 'Keep mission'}</Text>
+            <Text style={[styles.label, {color: ink('#334155')}]}>{vi ? 'Giữ nhiệm vụ' : 'Keep mission'}</Text>
           </Pressable>
         </View>
       </View>
@@ -83,7 +86,7 @@ export function CancelMissionButton({ mission, vi, disabled, onUpdated, onDenied
   </View>;
 }
 
-const styles = StyleSheet.create({
+const lightStyles = StyleSheet.create({
   overlay: { flex: 1, padding: 20, justifyContent: 'center', alignItems: 'center', backgroundColor: 'rgba(15,23,42,0.55)' },
   dialog: { width: '100%', maxWidth: 420, borderRadius: 22, backgroundColor: 'white', padding: 20, gap: 12 },
   title: { fontSize: 19, fontWeight: '800', color: '#0F172A' },

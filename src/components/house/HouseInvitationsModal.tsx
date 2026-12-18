@@ -1,3 +1,4 @@
+import { useAppTheme } from '../../theme/ThemeProvider';
 import React, { useEffect, useState } from 'react';
 import {
   ActivityIndicator,
@@ -50,6 +51,8 @@ export const HouseInvitationsModal: React.FC<HouseInvitationsModalProps> = ({
   onRevoke,
   onInvite,
 }) => {
+  const { themed, ink, surface } = useAppTheme();
+  const styles = themed(lightStyles);
   const vi = lang === 'vi';
   const showSentTab = Boolean(canManage && house);
   const [activeSection, setActiveSection] = useState<'received' | 'sent'>('received');
@@ -83,7 +86,7 @@ export const HouseInvitationsModal: React.FC<HouseInvitationsModalProps> = ({
               </Text>
             </View>
             <TouchableOpacity style={styles.close} onPress={onClose}>
-              <X size={20} color="#475569" />
+              <X size={20} color={ink("#475569")} />
             </TouchableOpacity>
           </View>
 
@@ -125,7 +128,7 @@ export const HouseInvitationsModal: React.FC<HouseInvitationsModalProps> = ({
             <ScrollView contentContainerStyle={styles.list} showsVerticalScrollIndicator={false}>
               {activeList.length === 0 ? (
                 <View style={styles.emptyBox}>
-                  <Mail size={28} color="#94A3B8" />
+                  <Mail size={28} color={ink("#94A3B8")} />
                   <Text style={styles.empty}>
                     {activeSection === 'received'
                       ? vi
@@ -142,14 +145,14 @@ export const HouseInvitationsModal: React.FC<HouseInvitationsModalProps> = ({
                   return (
                     <View key={inv.invitationId} style={styles.invCard}>
                       <View style={styles.invTopRow}>
-                        <View style={[styles.avatar, { backgroundColor: '#EFF6FF' }]}>
-                          <Home size={18} color="#2563EB" />
+                        <View style={[styles.avatar, { backgroundColor: surface('#EFF6FF') }]}>
+                          <Home size={18} color={ink("#2563EB")} />
                         </View>
                         <View style={{ flex: 1 }}>
                           <Text style={styles.invTitle}>{inv.houseName}</Text>
                           <Text style={styles.invEmail}>{inv.invitedEmail}</Text>
                           <View style={styles.metaRow}>
-                            <Clock size={11} color="#64748B" />
+                            <Clock size={11} color={ink("#64748B")} />
                             <Text style={styles.invMeta}>
                               {vi ? 'Hết hạn: ' : 'Expires: '}
                               {formatDateTime(inv.expiresAt, vi)}
@@ -180,10 +183,10 @@ export const HouseInvitationsModal: React.FC<HouseInvitationsModalProps> = ({
                           disabled={isBusy}
                         >
                           {rowBusy ? (
-                            <ActivityIndicator size="small" color="#DC2626" />
+                            <ActivityIndicator size="small" color={ink("#DC2626")} />
                           ) : (
                             <>
-                              <X size={14} color="#DC2626" />
+                              <X size={14} color={ink("#DC2626")} />
                               <Text style={styles.dangerBtnText}>{vi ? 'Từ chối' : 'Decline'}</Text>
                             </>
                           )}
@@ -198,8 +201,8 @@ export const HouseInvitationsModal: React.FC<HouseInvitationsModalProps> = ({
                   return (
                     <View key={inv.invitationId} style={styles.invCard}>
                       <View style={styles.invTopRow}>
-                        <View style={[styles.avatar, { backgroundColor: '#F3E8FF' }]}>
-                          <Mail size={18} color="#7C3AED" />
+                        <View style={[styles.avatar, { backgroundColor: surface('#F3E8FF') }]}>
+                          <Mail size={18} color={ink("#7C3AED")} />
                         </View>
                         <View style={{ flex: 1 }}>
                           <Text style={styles.invTitle}>{inv.invitedEmail}</Text>
@@ -207,7 +210,7 @@ export const HouseInvitationsModal: React.FC<HouseInvitationsModalProps> = ({
                             {formatInvitationStatus(inv.status, inv.emailDeliveryStatus, vi)}
                           </Text>
                           <View style={styles.metaRow}>
-                            <Clock size={11} color="#64748B" />
+                            <Clock size={11} color={ink("#64748B")} />
                             <Text style={styles.invMeta}>
                               {vi ? 'Hết hạn: ' : 'Expires: '}
                               {formatDateTime(inv.expiresAt, vi)}
@@ -222,10 +225,10 @@ export const HouseInvitationsModal: React.FC<HouseInvitationsModalProps> = ({
                           disabled={isBusy}
                         >
                           {rowBusy ? (
-                            <ActivityIndicator size="small" color="#2563EB" />
+                            <ActivityIndicator size="small" color={ink("#2563EB")} />
                           ) : (
                             <>
-                              <Send size={13} color="#2563EB" />
+                              <Send size={13} color={ink("#2563EB")} />
                               <Text style={styles.resendBtnText}>{vi ? 'Gửi lại' : 'Resend'}</Text>
                             </>
                           )}
@@ -236,10 +239,10 @@ export const HouseInvitationsModal: React.FC<HouseInvitationsModalProps> = ({
                           disabled={isBusy}
                         >
                           {rowBusy ? (
-                            <ActivityIndicator size="small" color="#DC2626" />
+                            <ActivityIndicator size="small" color={ink("#DC2626")} />
                           ) : (
                             <>
-                              <Trash2 size={13} color="#DC2626" />
+                              <Trash2 size={13} color={ink("#DC2626")} />
                               <Text style={styles.dangerBtnText}>{vi ? 'Thu hồi' : 'Revoke'}</Text>
                             </>
                           )}
@@ -255,16 +258,16 @@ export const HouseInvitationsModal: React.FC<HouseInvitationsModalProps> = ({
           <View style={styles.footer}>
             <TouchableOpacity style={[styles.secondaryButton, loading && styles.btnDisabled]} onPress={onRefresh} disabled={loading}>
               {loading ? (
-                <ActivityIndicator size="small" color="#334155" />
+                <ActivityIndicator size="small" color={ink("#334155")} />
               ) : (
-                <RefreshCw size={14} color="#334155" />
+                <RefreshCw size={14} color={ink("#334155")} />
               )}
               <Text style={styles.secondaryText}>{vi ? 'Làm mới' : 'Refresh'}</Text>
             </TouchableOpacity>
             {showSentTab && (
               <TouchableOpacity style={styles.secondaryButton} onPress={onInvite}>
-                <Mail size={14} color="#2563EB" />
-                <Text style={[styles.secondaryText, { color: '#2563EB' }]}>
+                <Mail size={14} color={ink("#2563EB")} />
+                <Text style={[styles.secondaryText, { color: ink('#2563EB') }]}>
                   {vi ? 'Mời mới' : 'Invite'}
                 </Text>
               </TouchableOpacity>
@@ -279,7 +282,7 @@ export const HouseInvitationsModal: React.FC<HouseInvitationsModalProps> = ({
   );
 };
 
-const styles = StyleSheet.create({
+const lightStyles = StyleSheet.create({
   overlay: { flex: 1, backgroundColor: 'rgba(15,23,42,0.6)', justifyContent: 'flex-end' },
   card: {
     backgroundColor: '#FFF',

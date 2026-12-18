@@ -1,3 +1,4 @@
+import { useAppTheme } from '../../theme/ThemeProvider';
 import { useKeyboardTop } from '../common/useKeyboardTop';
 import React, { useEffect, useRef, useState } from 'react';
 import { ActivityIndicator, KeyboardAvoidingView, Modal, Platform, Pressable, ScrollView, StyleSheet, Text, TextInput, View } from 'react-native';
@@ -11,6 +12,8 @@ interface Props {
 }
 
 export function PasswordRecovery({ vi, initialEmail, onClose, onSuccess }: Props) {
+  const { themed, ink } = useAppTheme();
+  const styles = themed(lightStyles);
   const keyboardTop = useKeyboardTop(true);
   const [email, setEmail] = useState(initialEmail);
   const [sent, setSent] = useState(false);
@@ -64,18 +67,18 @@ export function PasswordRecovery({ vi, initialEmail, onClose, onSuccess }: Props
             : `If your account uses a password, check ${address} and your spam folder for the code.`)
           : (vi ? 'Nhập email bạn dùng để đăng nhập. Nếu bạn chỉ dùng Google, hãy chọn Tiếp tục với Google.' : 'Enter your sign-in email. If you only use Google, choose Continue with Google instead.')}</Text>
         {!sent ? <TextInput style={styles.field} value={email} onChangeText={setEmail} editable={!busy}
-          keyboardType="email-address" autoCapitalize="none" autoCorrect={false} placeholder="Email" placeholderTextColor="#64748B" /> : <>
-          <TextInput style={styles.field} keyboardType="number-pad" placeholder={vi ? 'Mã gồm 6 chữ số' : 'Six-digit code'} placeholderTextColor="#64748B"
+          keyboardType="email-address" autoCapitalize="none" autoCorrect={false} placeholder="Email" placeholderTextColor={ink("#64748B")} /> : <>
+          <TextInput style={styles.field} keyboardType="number-pad" placeholder={vi ? 'Mã gồm 6 chữ số' : 'Six-digit code'} placeholderTextColor={ink("#64748B")}
             value={otp} editable={!busy} onChangeText={s => setOtp(s.replace(/\D/g, '').slice(0,6))} />
           <TextInput style={styles.field} secureTextEntry value={password} editable={!busy} onChangeText={setPassword}
-            placeholder={vi ? 'Mật khẩu mới (từ 8 ký tự)' : 'New password (8+ characters)'} placeholderTextColor="#64748B" />
+            placeholder={vi ? 'Mật khẩu mới (từ 8 ký tự)' : 'New password (8+ characters)'} placeholderTextColor={ink("#64748B")} />
           <TextInput style={styles.field} secureTextEntry value={repeat} editable={!busy} onChangeText={setRepeat}
-            placeholder={vi ? 'Nhập lại mật khẩu mới' : 'Repeat new password'} placeholderTextColor="#64748B" />
+            placeholder={vi ? 'Nhập lại mật khẩu mới' : 'Repeat new password'} placeholderTextColor={ink("#64748B")} />
           <Pressable disabled={busy || !!cooldown} onPress={() => void submit(false)}><Text style={styles.link}>
             {vi ? 'Gửi lại mã' : 'Resend code'}{cooldown > 0 ? ` (${cooldown}s)` : ''}
           </Text></Pressable>
         </>}
-        {!!error && <Text accessibilityLiveRegion="polite" style={{color:'#B91C1C'}}>{error}</Text>}
+        {!!error && <Text accessibilityLiveRegion="polite" style={{color:ink('#B91C1C')}}>{error}</Text>}
         <Pressable style={styles.primary} disabled={busy} onPress={() => void submit(sent)}>
           {busy ? <ActivityIndicator color="white"/> : <Text style={{color:'white',fontWeight:'700'}}>{sent ? (vi ? 'Đổi mật khẩu' : 'Reset password') : (vi ? 'Gửi mã xác nhận' : 'Send code')}</Text>}
         </Pressable>
@@ -85,7 +88,7 @@ export function PasswordRecovery({ vi, initialEmail, onClose, onSuccess }: Props
   </Modal>;
 }
 
-const styles = StyleSheet.create({
+const lightStyles = StyleSheet.create({
   overlay: {flex:1,justifyContent:'flex-end',backgroundColor:'rgba(15,23,42,0.5)'},
   sheet:{flexGrow:0,maxHeight:'95%',borderTopLeftRadius:24,borderTopRightRadius:24,backgroundColor:'white'},
   content:{padding:22,paddingBottom:32,gap:14},

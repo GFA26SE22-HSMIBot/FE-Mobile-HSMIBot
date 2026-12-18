@@ -1,3 +1,4 @@
+import { useAppTheme } from '../../theme/ThemeProvider';
 import React, { createContext, useCallback, useContext, useEffect, useRef, useState } from 'react';
 import { Animated, Easing, StyleSheet, Text, TouchableOpacity, View } from 'react-native';
 import { AlertTriangle, CheckCircle2, Info, X, XCircle } from 'lucide-react-native';
@@ -5,6 +6,7 @@ import { AlertTriangle, CheckCircle2, Info, X, XCircle } from 'lucide-react-nati
 export type ToastType = 'success' | 'error' | 'info' | 'warning';
 
 export interface ToastOptions {
+  replaceKey?: string;
   type?: ToastType;
   title?: string;
   message: string;
@@ -13,6 +15,7 @@ export interface ToastOptions {
 
 interface ToastItem {
   id: string;
+  replaceKey?: string;
   type: ToastType;
   title?: string;
   message: string;
@@ -92,6 +95,8 @@ const ToastCard: React.FC<{ item: ToastItem; onDismiss: (id: string) => void }> 
   item,
   onDismiss,
 }) => {
+  const { themed, surface, edge, ink } = useAppTheme();
+  const styles = themed(lightStyles);
   const opacity = useRef(new Animated.Value(0)).current;
   const translateX = useRef(new Animated.Value(28)).current;
   const scale = useRef(new Animated.Value(0.95)).current;
@@ -158,24 +163,24 @@ const ToastCard: React.FC<{ item: ToastItem; onDismiss: (id: string) => void }> 
       style={[
         styles.toast,
         {
-          backgroundColor: theme.bg,
-          borderColor: theme.border,
-          borderLeftColor: theme.accent,
+          backgroundColor: surface(theme.bg),
+          borderColor: edge(theme.border),
+          borderLeftColor: edge(theme.accent),
           opacity,
           transform: [{ translateX }, { scale }],
         },
       ]}
     >
-      <View style={[styles.iconWrap, { backgroundColor: theme.iconBg }]}>
-        <Icon size={16} color={theme.accent} />
+      <View style={[styles.iconWrap, { backgroundColor: surface(theme.iconBg) }]}>
+        <Icon size={16} color={ink(theme.accent)} />
       </View>
       <View style={styles.body}>
         {!!item.title && (
-          <Text style={[styles.title, { color: theme.title }]} numberOfLines={1}>
+          <Text style={[styles.title, { color: ink(theme.title) }]} numberOfLines={1}>
             {item.title}
           </Text>
         )}
-        <Text style={[styles.message, { color: theme.text }]} numberOfLines={3}>
+        <Text style={[styles.message, { color: ink(theme.text) }]} numberOfLines={3}>
           {item.message}
         </Text>
       </View>
@@ -185,7 +190,7 @@ const ToastCard: React.FC<{ item: ToastItem; onDismiss: (id: string) => void }> 
         hitSlop={{ top: 8, bottom: 8, left: 8, right: 8 }}
         style={styles.closeBtn}
       >
-        <X size={14} color="#64748B" />
+        <X size={14} color={ink("#64748B")} />
       </TouchableOpacity>
     </Animated.View>
   );
@@ -195,6 +200,8 @@ export const ToastProvider: React.FC<{
   children: React.ReactNode;
   bottomOffset?: number;
 }> = ({ children, bottomOffset = 92 }) => {
+  const { themed } = useAppTheme();
+  const styles = themed(lightStyles);
   const [toasts, setToasts] = useState<ToastItem[]>([]);
 
   const dismiss = useCallback((id: string) => {
@@ -205,7 +212,12 @@ export const ToastProvider: React.FC<{
     const id = `${Date.now()}-${Math.random().toString(36).slice(2, 7)}`;
     const type: ToastType = options.type ?? 'info';
     const duration = options.duration ?? (type === 'error' ? 4200 : 3200);
-    setToasts((prev) => [...prev.slice(-2), { id, type, title: options.title, message: options.message, duration }]);
+    setToasts((prev) => {
+      const remaining = options.replaceKey
+        ? prev.filter(item => item.replaceKey !== options.replaceKey)
+        : prev;
+      return [...remaining.slice(-2), { ...options, id, type, duration }];
+    });
   }, []);
 
   useEffect(() => {
@@ -231,7 +243,7 @@ export const ToastProvider: React.FC<{
   );
 };
 
-const styles = StyleSheet.create({
+const lightStyles = StyleSheet.create({
   root: {
     flex: 1,
   },

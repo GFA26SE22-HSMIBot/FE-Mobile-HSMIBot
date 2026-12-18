@@ -1,3 +1,4 @@
+import { useAppTheme } from '../../theme/ThemeProvider';
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   ActivityIndicator,
@@ -78,6 +79,8 @@ const SpeedSlider: React.FC<SpeedSliderProps> = ({
   accentColor,
   onChange,
 }) => {
+  const { themed, ink, edge } = useAppTheme();
+  const sliderStyles = themed(lightSliderStyles);
   const trackWidthRef = useRef(1);
   const startRatioRef = useRef(0);
   const onChangeRef = useRef(onChange);
@@ -116,7 +119,7 @@ const SpeedSlider: React.FC<SpeedSliderProps> = ({
     <View style={sliderStyles.wrap}>
       <View style={sliderStyles.labelRow}>
         <Text style={sliderStyles.label}>{label}</Text>
-        <Text style={[sliderStyles.valText, { color: accentColor }]}>{valueText}</Text>
+        <Text style={[sliderStyles.valText, { color: ink(accentColor) }]}>{valueText}</Text>
       </View>
 
       <View
@@ -135,7 +138,7 @@ const SpeedSlider: React.FC<SpeedSliderProps> = ({
             sliderStyles.thumb,
             {
               left: `${pct}%`,
-              borderColor: accentColor,
+              borderColor: edge(accentColor),
             },
           ]}
         />
@@ -157,6 +160,8 @@ export const CompactTeleopPad: React.FC<CompactTeleopPadProps> = ({
   lang,
   onPolicyDenied,
 }) => {
+  const { themed, ink } = useAppTheme();
+  const styles = themed(lightStyles);
   const vi = lang === 'vi';
   const [linearSpeed, setLinearSpeed] = useState<number>(DEFAULT_LINEAR_SPEED);
   const [angularSpeed, setAngularSpeed] = useState<number>(DEFAULT_ANGULAR_SPEED);
@@ -339,7 +344,7 @@ export const CompactTeleopPad: React.FC<CompactTeleopPadProps> = ({
       disabled={disabledDrive}
       onPressIn={() => startHold(dir)}
       onPressOut={() => { if (activeDirRef.current === dir) endHold(); }}
-      android_ripple={{ color: '#64748B', borderless: false }}
+      android_ripple={{ color: ink('#64748B'), borderless: false }}
       style={({ pressed }) => {
         const isHeld = pressedDir === dir || activeDir === dir || pressed;
         return [
@@ -353,7 +358,7 @@ export const CompactTeleopPad: React.FC<CompactTeleopPadProps> = ({
     >
       {({ pressed }) => {
         const isHeld = pressedDir === dir || activeDir === dir || pressed;
-        return <IconComponent size={19} color={isHeld ? '#0F172A' : colors.text} />;
+        return <IconComponent size={19} color={ink(isHeld ? '#0F172A' : colors.text)} />;
       }}
     </Pressable>
   );
@@ -364,7 +369,7 @@ export const CompactTeleopPad: React.FC<CompactTeleopPadProps> = ({
         <View style={styles.headerRow}>
           <View style={styles.titleWrap}>
             <View style={styles.iconBadge}>
-              <Gamepad2 size={15} color={colors.primary} />
+              <Gamepad2 size={15} color={ink(colors.primary)} />
             </View>
             <View style={{ flex: 1 }}>
               <Text style={styles.title}>{vi ? 'Điều khiển di chuyển' : 'Manual Drive'}</Text>
@@ -396,7 +401,7 @@ export const CompactTeleopPad: React.FC<CompactTeleopPadProps> = ({
             ]}
             accessibilityLabel={vi ? 'Điều chỉnh tốc độ' : 'Adjust speed'}
           >
-            <Gauge size={17} color={colors.primaryDark} />
+            <Gauge size={17} color={ink(colors.primaryDark)} />
             <Text style={styles.speedBadgeText}>{linearSpeed.toFixed(2)}</Text>
           </Pressable>
         </View>
@@ -419,7 +424,7 @@ export const CompactTeleopPad: React.FC<CompactTeleopPadProps> = ({
             <View style={styles.hintBox}>
               {sendingMove ? (
                 <View style={styles.sendingRow}>
-                  <ActivityIndicator size="small" color={colors.primary} />
+                  <ActivityIndicator size="small" color={ink(colors.primary)} />
                   <Text style={styles.hintText}>{vi ? 'Đang gửi lệnh...' : 'Sending...'}</Text>
                 </View>
               ) : (
@@ -447,7 +452,7 @@ export const CompactTeleopPad: React.FC<CompactTeleopPadProps> = ({
             <View style={styles.modalHeader}>
               <View style={styles.modalTitleGroup}>
                 <View style={styles.modalIconBox}>
-                  <Gauge size={18} color={colors.primary} />
+                  <Gauge size={18} color={ink(colors.primary)} />
                 </View>
                 <View style={{ flex: 1 }}>
                   <Text style={styles.modalTitle}>
@@ -465,7 +470,7 @@ export const CompactTeleopPad: React.FC<CompactTeleopPadProps> = ({
                 style={({ pressed }) => [styles.closeBtn, pressed && styles.closeBtnPressed]}
                 accessibilityLabel={vi ? 'Đóng' : 'Close'}
               >
-                <X size={18} color={colors.textSub} />
+                <X size={18} color={ink(colors.textSub)} />
               </Pressable>
             </View>
 
@@ -530,7 +535,7 @@ export const CompactTeleopPad: React.FC<CompactTeleopPadProps> = ({
   );
 };
 
-const sliderStyles = StyleSheet.create({
+const lightSliderStyles = StyleSheet.create({
   wrap: {
     gap: 8,
   },
@@ -588,7 +593,7 @@ const sliderStyles = StyleSheet.create({
   },
 });
 
-const styles = StyleSheet.create({
+const lightStyles = StyleSheet.create({
   card: {
     backgroundColor: colors.surface,
     borderRadius: radius.lg,

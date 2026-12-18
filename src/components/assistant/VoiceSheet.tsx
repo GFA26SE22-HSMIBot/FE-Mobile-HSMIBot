@@ -1,3 +1,4 @@
+import { useAppTheme } from '../../theme/ThemeProvider';
 import React, { useEffect, useRef, useState } from 'react';
 import { Alert, Modal, Pressable, ScrollView, StyleSheet, Switch, Text, View } from 'react-native';
 import { Bot, Check, Download, Flower2, Minus, Moon, Play, Plus, RotateCcw, Square, Trash2, UserRound, Volume2, X, Zap } from 'lucide-react-native';
@@ -17,16 +18,18 @@ function Adjust({ label, value, step, low, high, display, onChange }: {
   label: string; value: number; step: number; low: number; high: number;
   display: string; onChange: (value: number) => void;
 }) {
+  const { themed, ink } = useAppTheme();
+  const s = themed(lightStyles);
   return <View style={s.adjust}>
     <Text style={s.label}>{label}</Text>
     <Pressable accessibilityRole="button" accessibilityLabel={label + ' −'} hitSlop={4} disabled={value <= low}
       style={s.small} onPress={() => onChange(Math.max(low, +(value - step).toFixed(2)))}>
-      <Minus size={17} color={value <= low ? colors.textLight : colors.primary}/>
+      <Minus size={17} color={ink(value <= low ? colors.textLight : colors.primary)}/>
     </Pressable>
     <Text style={s.value}>{display}</Text>
     <Pressable accessibilityRole="button" accessibilityLabel={label + ' +'} hitSlop={4} disabled={value >= high}
       style={s.small} onPress={() => onChange(Math.min(high, +(value + step).toFixed(2)))}>
-      <Plus size={17} color={value >= high ? colors.textLight : colors.primary}/>
+      <Plus size={17} color={ink(value >= high ? colors.textLight : colors.primary)}/>
     </Pressable>
   </View>;
 }
@@ -34,6 +37,8 @@ function Adjust({ label, value, step, low, high, display, onChange }: {
 export function VoiceSheet({ vi, voice, onClose }: {
   vi: boolean; voice: ReturnType<typeof useReplyVoice>; onClose: () => void;
 }) {
+  const { themed, ink } = useAppTheme();
+  const s = themed(lightStyles);
   const [draft, setDraft] = useState(voice.settings);
   const [progress, setProgress] = useState(-2);
   const [busy, setBusy] = useState(false);
@@ -123,18 +128,18 @@ export function VoiceSheet({ vi, voice, onClose }: {
     return <View key={id} style={[s.row, selected && s.selected]}>
       <Pressable accessibilityRole="radio" accessibilityState={{ checked: selected }} style={s.choose}
         onPress={() => { if (!selected) change(preset(id, draft.enabled)); }}>
-        <View style={[s.avatar, { backgroundColor: tints[id] + '13' }]}>
-          {React.createElement(icon, { size: 18, color: tints[id] })}
+        <View style={[s.avatar, { backgroundColor: ink(tints[id]) + '13' }]}>
+          {React.createElement(icon, { size: 18, color: ink(tints[id]) })}
         </View>
         <View style={{ flex: 1 }}>
           <Text style={s.name}>{title}</Text>
           <Text style={s.caption}>{styles[id].description[lang]}</Text>
         </View>
-        {selected && <Check size={17} color={colors.primary} strokeWidth={3}/>}
+        {selected && <Check size={17} color={ink(colors.primary)} strokeWidth={3}/>}
       </Pressable>
       <Pressable accessibilityRole="button" accessibilityLabel={(active ? t('Dừng', 'Stop') : t('Nghe thử', 'Preview')) + ' ' + title}
         onPress={() => void preview(id)} style={s.play}>
-        {active ? <Square size={13} color={colors.primary} fill={colors.primary}/> : <Play size={14} color={colors.primary} fill={colors.primary}/>}
+        {active ? <Square size={13} color={ink(colors.primary)} fill={colors.primary}/> : <Play size={14} color={ink(colors.primary)} fill={colors.primary}/>}
         <Text style={s.playText}>{active ? t('Dừng', 'Stop') : t('Nghe thử', 'Preview')}</Text>
       </Pressable>
     </View>;
@@ -147,7 +152,7 @@ export function VoiceSheet({ vi, voice, onClose }: {
         <View style={s.handle}/>
         <View style={s.top}>
           <Text style={s.heading}>{t('Giọng đọc trợ lý', 'Assistant voice')}</Text>
-          <Pressable style={s.small} onPress={close} accessibilityLabel={t('Đóng', 'Close')}><X size={20} color={colors.textSub}/></Pressable>
+          <Pressable style={s.small} onPress={close} accessibilityLabel={t('Đóng', 'Close')}><X size={20} color={ink(colors.textSub)}/></Pressable>
         </View>
         <ScrollView contentContainerStyle={s.body} showsVerticalScrollIndicator={false}>
           <View style={s.adjust}>
@@ -160,7 +165,7 @@ export function VoiceSheet({ vi, voice, onClose }: {
             <Text style={s.name}>Gói giọng tiếng Việt</Text>
             <Text style={s.info}>Ba phong cách Anime, giọng HSMIBot và hai giọng tự nhiên. Tải một lần để nghe ngoại tuyến.</Text>
             <Pressable onPress={download} disabled={downloading || progress === -2} style={s.download}>
-              <Download size={16} color={colors.primary}/>
+              <Download size={16} color={ink(colors.primary)}/>
               <Text style={s.actionText}>{downloading ? 'Đang tải ' + progress + '%' : 'Tải gói giọng · 14,3 MB'}</Text>
             </Pressable>
           </View>}
@@ -171,13 +176,13 @@ export function VoiceSheet({ vi, voice, onClose }: {
           <Adjust label={t('Cao độ', 'Pitch')} value={draft.pitch} low={-4} high={4} step={1}
             display={(draft.pitch > 0 ? '+' : '') + draft.pitch} onChange={pitch => change({ ...draft, pitch })}/>
           {installed && vi && <Pressable onPress={remove} disabled={busy} style={s.remove}>
-            <Trash2 size={15} color={colors.textMuted}/><Text style={s.caption}>Xóa gói giọng · 14,3 MB</Text>
+            <Trash2 size={15} color={ink(colors.textMuted)}/><Text style={s.caption}>Xóa gói giọng · 14,3 MB</Text>
           </Pressable>}
         </ScrollView>
         {!!error && <Text style={s.error}>{error}</Text>}
         <View style={s.footer}>
           <Pressable onPress={() => change(preset('system'))} style={s.reset}>
-            <RotateCcw size={15} color={colors.textSub}/><Text style={s.resetText}>{t('Đặt lại', 'Reset')}</Text>
+            <RotateCcw size={15} color={ink(colors.textSub)}/><Text style={s.resetText}>{t('Đặt lại', 'Reset')}</Text>
           </Pressable>
           <Pressable onPress={save} disabled={busy} style={s.save}>
             <Text style={s.saveText}>{t('Lưu lựa chọn', 'Save voice')}</Text>
@@ -188,7 +193,7 @@ export function VoiceSheet({ vi, voice, onClose }: {
   </Modal>;
 }
 
-const s = StyleSheet.create({
+const lightStyles = StyleSheet.create({
   backdrop: { flex: 1, justifyContent: 'flex-end', backgroundColor: 'rgba(15,23,42,0.45)' },
   sheet: { backgroundColor: 'white', maxHeight: '94%', borderTopLeftRadius: 24, borderTopRightRadius: 24, paddingTop: 9, alignSelf: 'center', width: '100%', maxWidth: 540 },
   handle: { alignSelf: 'center', height: 4, width: 36, borderRadius: 3, backgroundColor: colors.borderStrong },

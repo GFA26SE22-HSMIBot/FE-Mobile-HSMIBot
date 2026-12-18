@@ -1,3 +1,4 @@
+import { useAppTheme } from '../../theme/ThemeProvider';
 import React from 'react';
 import {
   ActivityIndicator,
@@ -45,6 +46,8 @@ export const HouseMembersModal: React.FC<HouseMembersModalProps> = ({
   onLeave,
   onInvite,
 }) => {
+  const { themed, ink } = useAppTheme();
+  const styles = themed(lightStyles);
   const { t, isVI } = useAppTranslation('common');
   return (
     <Modal visible={visible} transparent animationType="slide" onRequestClose={onClose}>
@@ -57,7 +60,7 @@ export const HouseMembersModal: React.FC<HouseMembersModalProps> = ({
                 {house?.house.houseName || 'House'} · {t('houseMembers.count', { count: members.length })}
               </Text>
             </View>
-            <TouchableOpacity style={styles.close} onPress={onClose}><X size={20} color="#475569" /></TouchableOpacity>
+            <TouchableOpacity style={styles.close} onPress={onClose}><X size={20} color={ink("#475569")} /></TouchableOpacity>
           </View>
 
           {loading ? <MemberListSkeleton /> : (
@@ -65,7 +68,7 @@ export const HouseMembersModal: React.FC<HouseMembersModalProps> = ({
               {members.length === 0 ? <Text style={styles.empty}>{t('houseMembers.empty')}</Text> : members.map((member) => (
                 <View key={member.houseMemberId} style={styles.memberRow}>
                   <View style={[styles.avatar, member.role === 'OWNER' ? styles.ownerAvatar : styles.memberAvatar]}>
-                    {member.role === 'OWNER' ? <Crown size={18} color="#1D4ED8" /> : <UserRound size={18} color="#7C3AED" />}
+                    {member.role === 'OWNER' ? <Crown size={18} color={ink("#1D4ED8")} /> : <UserRound size={18} color={ink("#7C3AED")} />}
                   </View>
                   <View style={{ flex: 1 }}>
                     <Text style={styles.memberName}>{member.displayName}</Text>
@@ -73,7 +76,7 @@ export const HouseMembersModal: React.FC<HouseMembersModalProps> = ({
                       {member.role === 'OWNER' ? t('houseMembers.owner') : t('houseMembers.member')} · {formatMemberStatus(member.status, isVI)}
                     </Text>
                   </View>
-                  {member.status === 'ACTIVE' && <CheckCircle2 size={17} color="#16A34A" />}
+                  {member.status === 'ACTIVE' && <CheckCircle2 size={17} color={ink("#16A34A")} />}
                   {canManage && member.role !== 'OWNER' && (
                     <View style={styles.actions}>
                       <TouchableOpacity
@@ -87,7 +90,7 @@ export const HouseMembersModal: React.FC<HouseMembersModalProps> = ({
                         onPress={() => onRemove(member)}
                       >
                         {removingMemberId === member.houseMemberId ? (
-                          <ActivityIndicator size="small" color="#DC2626" />
+                          <ActivityIndicator size="small" color={ink("#DC2626")} />
                         ) : (
                           <Text style={styles.removeText}>{t('houseMembers.remove')}</Text>
                         )}
@@ -103,7 +106,7 @@ export const HouseMembersModal: React.FC<HouseMembersModalProps> = ({
             {canManage && <TouchableOpacity style={styles.secondaryButton} onPress={onInvite}><Text style={styles.secondaryText}>{t('houseMembers.invite')}</Text></TouchableOpacity>}
             {!canManage && (
               <TouchableOpacity style={[styles.leaveButton, leaving && { opacity: 0.65 }]} disabled={leaving} onPress={onLeave}>
-                {leaving ? <ActivityIndicator size="small" color="#DC2626" /> : <Text style={styles.leaveText}>{t('houseMembers.leave')}</Text>}
+                {leaving ? <ActivityIndicator size="small" color={ink("#DC2626")} /> : <Text style={styles.leaveText}>{t('houseMembers.leave')}</Text>}
               </TouchableOpacity>
             )}
             <TouchableOpacity style={styles.primaryButton} onPress={onClose}><Text style={styles.primaryText}>{t('houseMembers.close')}</Text></TouchableOpacity>
@@ -114,7 +117,7 @@ export const HouseMembersModal: React.FC<HouseMembersModalProps> = ({
   );
 };
 
-const styles = StyleSheet.create({
+const lightStyles = StyleSheet.create({
   overlay: { flex: 1, backgroundColor: 'rgba(15,23,42,0.6)', justifyContent: 'flex-end' },
   card: { backgroundColor: '#FFF', borderTopLeftRadius: 28, borderTopRightRadius: 28, maxHeight: '82%', padding: 20 },
   header: { flexDirection: 'row', alignItems: 'center', marginBottom: 14 },
