@@ -22,3 +22,9 @@
 Sau khi người dùng chấp nhận lời mời, Mobile chọn ngay nhà vừa tham gia và dùng vai trò thành viên Backend trả về. Mobile ghi nhớ nhà đã chọn theo tài khoản và máy chủ, rồi đối chiếu với danh sách nhà khi vào lại ứng dụng.
 
 Với thành viên, Mobile đọc `GET /api/houses/{houseId}/access-policy` theo nhà đang xem khi đổi màn hình hoặc quay lại ứng dụng, rồi kiểm tra lại khoảng 5 giây một lần trong lúc ứng dụng đang mở. Các yêu cầu đang chờ được hủy khi chuyển nhà hoặc đưa ứng dụng xuống nền. Camera, lịch sử và tệp bằng chứng có thông báo riêng khi đang kiểm tra quyền, bị từ chối hoặc tải quyền thất bại. Backend tiếp tục kiểm tra quyền trên từng yêu cầu dữ liệu.
+
+## Giao diện theo thiết bị
+
+`src/theme/ThemeProvider.tsx` đọc khóa `hsmibot.appearance.v1` của AsyncStorage trước khi hiển thị ứng dụng. Giá trị hợp lệ là `light` và `dark`. Nếu không đọc được, ứng dụng dùng giao diện sáng. Khi người dùng đổi giao diện, React cập nhật tại chỗ và đồng bộ với `Appearance.setColorScheme` trên nền tảng hỗ trợ. Không cần thay đổi API hay cơ sở dữ liệu.
+
+`src/theme/palette.ts` tách màu chữ, nền và đường viền. `themed` giữ nguyên bộ kiểu sáng và lưu bản tối tương ứng trong WeakMap. Với màu động dùng `ink`, `surface`, `edge` từ `useAppTheme()`. Giữ nền sáng tại lớp chứa ảnh của `MissionRouteMap` để vùng trong suốt quanh tường không nhận màu nền tối. Thông báo đổi giao diện có cùng `replaceKey` để chỉ hiện lựa chọn gần nhất.

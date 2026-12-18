@@ -9,3 +9,7 @@ version = '1.0.0'
 android {
   namespace "com.hsmibot.replyspeech"
 }
+
+dependencies {
+  implementation 'com.microsoft.onnxruntime:onnxruntime-android:1.25.1'
+}

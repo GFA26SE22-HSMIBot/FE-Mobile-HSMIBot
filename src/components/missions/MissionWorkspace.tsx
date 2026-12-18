@@ -1,3 +1,4 @@
+import { useAppTheme } from '../../theme/ThemeProvider';
 import { useKeyboardTop } from '../common/useKeyboardTop';
 import { CancelMissionButton } from './CancelMissionButton';
 import { canManageMission, selectedWorkflow } from './missionGuards';
@@ -87,9 +88,11 @@ interface Props {
 }
 
 export function MissionWorkspace(props: Props) {
+  const { themed, surface } = useAppTheme();
+  const styles = themed(lightStyles);
   const c = copy[props.lang];
   return (
-    <View style={{ flex: 1, backgroundColor: '#F4F6F9' }}>
+    <View style={{ flex: 1, backgroundColor: surface('#F4F6F9') }}>
       {props.house ? (
         <HouseWorkspace
           houseId={props.house.house.houseId}
@@ -138,6 +141,8 @@ function HouseWorkspace({
   workflowManageAccess: AccessState;
   onRetryAccess: () => void;
 }) {
+  const { themed, surface, ink } = useAppTheme();
+  const styles = themed(lightStyles);
   void workflowManageAccess; // Mobile hides workflow/schedule authoring; enforced by Backend WORKFLOW_MANAGE.
   const c = copy[lang];
   const vi = lang === 'vi';
@@ -657,7 +662,7 @@ function HouseWorkspace({
                 const badgeColor = TARGET_STATUS_COLORS[seqStatus] ?? TARGET_STATUS_COLORS.PLANNED;
                 return (
                   <View key={t.seq} style={styles.routeTargetRow}>
-                    <View style={[styles.routeSeqBadge, { backgroundColor: badgeColor }]}>
+                    <View style={[styles.routeSeqBadge, { backgroundColor: surface(badgeColor) }]}>
                       <Text style={styles.routeSeqBadgeText}>{t.seq}</Text>
                     </View>
                     <Text style={[styles.stepSub, { flex: 1 }]}>
@@ -717,7 +722,7 @@ function HouseWorkspace({
               onPress={() => setShowCreateModal(false)}
               style={styles.modalCloseBtn}
             >
-              <X size={18} color="#475569" />
+              <X size={18} color={ink("#475569")} />
             </TouchableOpacity>
           </View>
 
@@ -733,7 +738,7 @@ function HouseWorkspace({
                 accessibilityLabel={c.name}
                 value={name}
                 placeholder={modalWorkflow?.name || (vi ? 'Nhập tên nhiệm vụ...' : 'Enter mission name...')}
-                placeholderTextColor="#94A3B8"
+                placeholderTextColor={ink("#94A3B8")}
                 maxLength={255}
                 onChangeText={setName}
                 style={styles.input}
@@ -809,7 +814,7 @@ function HouseWorkspace({
             <TouchableOpacity onPress={() => setWorkflowAttempt(v => v + 1)} style={{paddingVertical: 5}}>
               <Text style={styles.error}>{vi ? 'Chưa tải được quy trình. Chạm để thử lại.' : 'Unable to load workflow. Tap to retry.'}</Text>
             </TouchableOpacity>
-          ) : <ActivityIndicator color="#2563EB" />)}
+          ) : <ActivityIndicator color={ink("#2563EB")} />)}
           <TouchableOpacity
             style={[styles.primaryModalBtn, (!canCreate || busy) && styles.disabled]}
             disabled={!canCreate || !canRunMission || busy}
@@ -879,7 +884,7 @@ function HouseWorkspace({
             style={styles.backBtn}
             activeOpacity={0.8}
           >
-            <ArrowLeft size={18} color="#0F172A" />
+            <ArrowLeft size={18} color={ink("#0F172A")} />
             <Text style={styles.backBtnText}>{vi ? 'Quay lại' : 'Back'}</Text>
           </TouchableOpacity>
           <TouchableOpacity
@@ -942,9 +947,9 @@ function HouseWorkspace({
                 activeOpacity={0.85}
               >
                 {previewLoading ? (
-                  <ActivityIndicator size="small" color="#1D4ED8" />
+                  <ActivityIndicator size="small" color={ink("#1D4ED8")} />
                 ) : (
-                  <Route size={16} color="#1D4ED8" />
+                  <Route size={16} color={ink("#1D4ED8")} />
                 )}
                 <Text style={styles.routeOutlineBtnText}>
                   {previewLoading
@@ -1003,12 +1008,12 @@ function HouseWorkspace({
             style={styles.backBtn}
             activeOpacity={0.8}
           >
-            <ArrowLeft size={18} color="#0F172A" />
+            <ArrowLeft size={18} color={ink("#0F172A")} />
             <Text style={styles.backBtnText}>{vi ? 'Quay lại' : 'Back'}</Text>
           </TouchableOpacity>
           {statusMeta && (
-            <View style={[styles.statusPill, { backgroundColor: statusMeta.bg }]}>
-              <Text style={[styles.statusPillText, { color: statusMeta.fg }]}>
+            <View style={[styles.statusPill, { backgroundColor: surface(statusMeta.bg) }]}>
+              <Text style={[styles.statusPillText, { color: ink(statusMeta.fg) }]}>
                 {statusMeta.label}
               </Text>
             </View>
@@ -1033,7 +1038,7 @@ function HouseWorkspace({
                   const isSched = trig === 'SCHEDULE' || trig === 'SCHEDULED';
                   return (
                     <View style={styles.actorMetaRow}>
-                      {isSched ? <Clock size={13} color="#475569" /> : <User size={13} color="#475569" />}
+                      {isSched ? <Clock size={13} color={ink("#475569")} /> : <User size={13} color={ink("#475569")} />}
                       <Text style={styles.actorMetaText}>
                         {vi ? 'Người thực hiện: ' : 'Triggered by: '}
                         {actor}
@@ -1189,7 +1194,7 @@ function HouseWorkspace({
               onPress={() => setShowMissionFilterModal(false)}
               style={styles.modalCloseBtn}
             >
-              <X size={18} color="#475569" />
+              <X size={18} color={ink("#475569")} />
             </TouchableOpacity>
           </View>
 
@@ -1227,7 +1232,7 @@ function HouseWorkspace({
               style={styles.resetFilterBtn}
               onPress={() => setDraftMissionStatus('ALL')}
             >
-              <RotateCcw size={15} color="#475569" />
+              <RotateCcw size={15} color={ink("#475569")} />
               <Text style={styles.resetFilterText}>{vi ? 'Đặt lại' : 'Reset'}</Text>
             </TouchableOpacity>
             <TouchableOpacity
@@ -1264,7 +1269,7 @@ function HouseWorkspace({
                 setPage(0);
                 setReload((x) => x + 1);
               }}
-              tintColor="#2563EB"
+              tintColor={ink("#2563EB")}
             />
           }
           onEndReached={() => {
@@ -1306,7 +1311,7 @@ function HouseWorkspace({
             missionItems.length > 0 ? (
               <View style={styles.footerLoader}>
                 {missionLoadingMore ? (
-                  <ActivityIndicator size="small" color="#2563EB" />
+                  <ActivityIndicator size="small" color={ink("#2563EB")} />
                 ) : page + 1 < missionTotalPages && !missionInfiniteEnabled ? (
                   <TouchableOpacity
                     onPress={() => {
@@ -1341,8 +1346,8 @@ function HouseWorkspace({
                   <Text style={styles.cardTitle} numberOfLines={1}>
                     {m.name}
                   </Text>
-                  <View style={[styles.statusPill, { backgroundColor: st.bg }]}>
-                    <Text style={[styles.statusPillText, { color: st.fg }]}>{st.label}</Text>
+                  <View style={[styles.statusPill, { backgroundColor: surface(st.bg) }]}>
+                    <Text style={[styles.statusPillText, { color: ink(st.fg) }]}>{st.label}</Text>
                   </View>
                 </View>
                 <Text style={styles.stepSub}>
@@ -1387,7 +1392,7 @@ function HouseWorkspace({
               setRefreshing(true);
               setReload((x) => x + 1);
             }}
-            tintColor="#2563EB"
+            tintColor={ink("#2563EB")}
           />
         }
       >
@@ -1437,7 +1442,7 @@ function HouseWorkspace({
             <Text style={styles.cardTitle} numberOfLines={1}>
               {w.name}
             </Text>
-            <ChevronRight size={18} color="#94A3B8" />
+            <ChevronRight size={18} color={ink("#94A3B8")} />
           </Pressable>
         ))}
 
@@ -1461,7 +1466,7 @@ function HouseWorkspace({
   );
 }
 
-const styles = StyleSheet.create({
+const lightStyles = StyleSheet.create({
   container: { flex: 1, backgroundColor: '#F4F6F9' },
   content: { padding: 16, gap: 10, paddingBottom: 35 },
   patrolIntroBanner: {

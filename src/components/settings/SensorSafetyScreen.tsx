@@ -1,3 +1,4 @@
+import { useAppTheme } from '../../theme/ThemeProvider';
 import type { RobotSnapshot } from '../overview/useRobotSnapshot';
 import { readingState } from '../../services/sensorFreshness';
 import React, { useCallback, useEffect, useState } from 'react';
@@ -63,6 +64,8 @@ export const SensorSafetyScreen: React.FC<SensorSafetyScreenProps> = ({
   lang,
   onBack,
 }) => {
+  const { themed, ink, surface } = useAppTheme();
+  const styles = themed(lightStyles);
   const vi = lang === 'vi';
   const houseId = house?.house.houseId ?? null;
 
@@ -131,7 +134,7 @@ export const SensorSafetyScreen: React.FC<SensorSafetyScreenProps> = ({
       title: vi ? 'Nhiệt độ trong nhà' : 'Indoor Temperature',
       reading: env?.temperatureC,
       unitLabel: '°C',
-      icon: <Thermometer size={20} color="#D97706" />,
+      icon: <Thermometer size={20} color={ink("#D97706")} />,
       accentBg: '#FEF3C7',
       friendlyValue: (val) => (val !== null && val !== undefined ? `${val}°C` : '-- °C'),
     },
@@ -140,7 +143,7 @@ export const SensorSafetyScreen: React.FC<SensorSafetyScreenProps> = ({
       title: vi ? 'Độ ẩm không khí' : 'Air Humidity',
       reading: env?.humidityPct,
       unitLabel: '%',
-      icon: <Droplets size={20} color="#0284C7" />,
+      icon: <Droplets size={20} color={ink("#0284C7")} />,
       accentBg: '#E0F2FE',
       friendlyValue: (val) => (val !== null && val !== undefined ? `${val}%` : '-- %'),
     },
@@ -149,7 +152,7 @@ export const SensorSafetyScreen: React.FC<SensorSafetyScreenProps> = ({
       title: vi ? 'Khói & Khí dễ cháy' : 'Smoke & Gas',
       reading: env?.mq2RawAdc,
       unitLabel: '',
-      icon: <Flame size={20} color="#E11D48" />,
+      icon: <Flame size={20} color={ink("#E11D48")} />,
       accentBg: '#FFE4E6',
       friendlyValue: (val, th) => {
         if (val === null || val === undefined) return vi ? 'Chưa có dữ liệu' : 'Waiting';
@@ -169,7 +172,7 @@ export const SensorSafetyScreen: React.FC<SensorSafetyScreenProps> = ({
       title: vi ? 'Chất lượng không khí' : 'Air Quality',
       reading: env?.mq135RawAdc,
       unitLabel: '',
-      icon: <Wind size={20} color="#0D9488" />,
+      icon: <Wind size={20} color={ink("#0D9488")} />,
       accentBg: '#CCFBF1',
       friendlyValue: (val, th) => {
         if (val === null || val === undefined) return vi ? 'Chưa có dữ liệu' : 'Waiting';
@@ -194,7 +197,7 @@ export const SensorSafetyScreen: React.FC<SensorSafetyScreenProps> = ({
       {/* Dedicated Header */}
       <View style={styles.header}>
         <TouchableOpacity onPress={onBack} style={styles.headerIconBtn}>
-          <ArrowLeft size={19} color={colors.text} />
+          <ArrowLeft size={19} color={ink(colors.text)} />
         </TouchableOpacity>
         <View style={styles.headerCenter}>
           <Text style={styles.headerTitle} numberOfLines={1}>
@@ -211,9 +214,9 @@ export const SensorSafetyScreen: React.FC<SensorSafetyScreenProps> = ({
           style={styles.headerIconBtn}
         >
           {refreshing ? (
-            <ActivityIndicator size="small" color={colors.primary} />
+            <ActivityIndicator size="small" color={ink(colors.primary)} />
           ) : (
-            <RefreshCw size={17} color={colors.text} />
+            <RefreshCw size={17} color={ink(colors.text)} />
           )}
         </TouchableOpacity>
       </View>
@@ -221,11 +224,11 @@ export const SensorSafetyScreen: React.FC<SensorSafetyScreenProps> = ({
       <ScrollView
         contentContainerStyle={styles.content}
         refreshControl={
-          <RefreshControl refreshing={refreshing} onRefresh={() => void loadData(true)} tintColor={colors.primary} />
+          <RefreshControl refreshing={refreshing} onRefresh={() => void loadData(true)} tintColor={ink(colors.primary)} />
         }
       >
         <View style={styles.infoBanner}>
-          <Info size={16} color={colors.primaryDark} />
+          <Info size={16} color={ink(colors.primaryDark)} />
           <Text style={styles.infoBannerText}>
             {vi
               ? 'Màn hình hiển thị giá trị hiện tại, cảnh báo gần đây và ngưỡng an toàn. Để thay đổi ngưỡng, vui lòng chỉnh trên trang Web.'
@@ -248,7 +251,7 @@ export const SensorSafetyScreen: React.FC<SensorSafetyScreenProps> = ({
           </View>
         ) : loading ? (
           <View style={styles.loadingWrap}>
-            <ActivityIndicator size="large" color={colors.primary} />
+            <ActivityIndicator size="large" color={ink(colors.primary)} />
             <Text style={styles.emptyText}>
               {vi ? 'Đang tải thông tin cảm biến...' : 'Loading sensor readings...'}
             </Text>
@@ -269,13 +272,13 @@ export const SensorSafetyScreen: React.FC<SensorSafetyScreenProps> = ({
             return (
               <View key={item.key} style={styles.sensorCard}>
                 <View style={styles.cardTop}>
-                  <View style={[styles.iconBox, { backgroundColor: item.accentBg }]}>{item.icon}</View>
+                  <View style={[styles.iconBox, { backgroundColor: surface(item.accentBg) }]}>{item.icon}</View>
                   <View style={{ flex: 1 }}>
                     <Text style={styles.cardTitle}>{item.title}</Text>
                     <Text style={styles.cardValue}>{item.friendlyValue(item.reading?.value, th)}</Text>
                   </View>
-                  <View style={[styles.badgePill, { backgroundColor: badge.bg }]}>
-                    <Text style={[styles.badgeText, { color: badge.fg }]}>{badge.text}</Text>
+                  <View style={[styles.badgePill, { backgroundColor: surface(badge.bg) }]}>
+                    <Text style={[styles.badgeText, { color: ink(badge.fg) }]}>{badge.text}</Text>
                   </View>
                 </View>
 
@@ -295,7 +298,7 @@ export const SensorSafetyScreen: React.FC<SensorSafetyScreenProps> = ({
                       </View>
                       <View style={styles.thresholdCol}>
                         <Text style={styles.thresholdLabel}>{vi ? 'Nguy hiểm' : 'Critical'}</Text>
-                        <Text style={[styles.thresholdVal, { color: colors.dangerDark }]}>
+                        <Text style={[styles.thresholdVal, { color: ink(colors.dangerDark) }]}>
                           {th.configuration.criticalThreshold}
                           {item.unitLabel ? ` ${item.unitLabel}` : ''}
                         </Text>
@@ -305,7 +308,7 @@ export const SensorSafetyScreen: React.FC<SensorSafetyScreenProps> = ({
                         <Text
                           style={[
                             styles.thresholdVal,
-                            { color: th.configuration.enabled ? colors.successDark : colors.textMuted },
+                            { color: ink(th.configuration.enabled ? colors.successDark : colors.textMuted) },
                           ]}
                         >
                           {th.configuration.enabled ? (vi ? 'Đang bật' : 'Active') : vi ? 'Đang tắt' : 'Paused'}
@@ -333,7 +336,7 @@ export const SensorSafetyScreen: React.FC<SensorSafetyScreenProps> = ({
                     </Text>
                   ) : relatedAlert ? (
                     <View style={styles.alertRow}>
-                      <AlertTriangle size={14} color={colors.warningDark} />
+                      <AlertTriangle size={14} color={ink(colors.warningDark)} />
                       <View style={{ flex: 1 }}>
                         <Text style={styles.alertTitle} numberOfLines={1}>
                           {relatedAlert.title}
@@ -358,7 +361,7 @@ export const SensorSafetyScreen: React.FC<SensorSafetyScreenProps> = ({
   );
 };
 
-const styles = StyleSheet.create({
+const lightStyles = StyleSheet.create({
   container: { flex: 1, backgroundColor: colors.bg },
   header: {
     flexDirection: 'row',

@@ -1,3 +1,4 @@
+import { useAppTheme } from '../../theme/ThemeProvider';
 import React from 'react';
 import { ActivityIndicator, StyleSheet, Text, TouchableOpacity, View } from 'react-native';
 import { Lock, WifiOff } from 'lucide-react-native';
@@ -12,13 +13,15 @@ interface Props {
 }
 
 export function HouseAccessNotice({ state, vi, message, compact, onRetry }: Props) {
+  const { themed, ink } = useAppTheme();
+  const styles = themed(lightStyles);
   const icon =
     state === 'checking' ? (
-      <ActivityIndicator color="#2563EB" />
+      <ActivityIndicator color={ink("#2563EB")} />
     ) : state === 'unavailable' ? (
-      <WifiOff size={compact ? 16 : 22} color="#D97706" />
+      <WifiOff size={compact ? 16 : 22} color={ink("#D97706")} />
     ) : (
-      <Lock size={compact ? 16 : 20} color="#64748B" />
+      <Lock size={compact ? 16 : 20} color={ink("#64748B")} />
     );
 
   return (
@@ -37,7 +40,7 @@ export function HouseAccessNotice({ state, vi, message, compact, onRetry }: Prop
   );
 }
 
-const styles = StyleSheet.create({
+const lightStyles = StyleSheet.create({
   notice: {
     backgroundColor: '#FFFFFF',
     borderRadius: 16,

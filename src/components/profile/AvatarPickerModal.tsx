@@ -1,3 +1,4 @@
+import { useAppTheme } from '../../theme/ThemeProvider';
 import React, { useEffect, useMemo, useState } from 'react';
 import {
   ActivityIndicator,
@@ -24,7 +25,7 @@ interface AvatarPickerModalProps {
   onUpdated: (account: BackendAccount) => void;
 }
 
-const PICKER_HTML = (vi: boolean) => `<!doctype html>
+const PICKER_HTML = (vi: boolean, background: string, color: string) => `<!doctype html>
 <html>
 <head>
 <meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1"/>
@@ -34,7 +35,7 @@ const PICKER_HTML = (vi: boolean) => `<!doctype html>
   label {
     display: flex; align-items: center; justify-content: center; gap: 8px;
     width: 100%; height: 48px; border-radius: 14px;
-    background: #EFF6FF; border: 1.5px dashed #3B82F6; color: #1D4ED8;
+    background: ${background}; border: 1.5px dashed #3B82F6; color: ${color};
     font-size: 14px; font-weight: 700; cursor: pointer;
   }
   input { display: none; }
@@ -85,6 +86,8 @@ export const AvatarPickerModal: React.FC<AvatarPickerModalProps> = ({
   onClose,
   onUpdated,
 }) => {
+  const { themed, ink, surface } = useAppTheme();
+  const styles = themed(lightStyles);
   const vi = lang === 'vi';
   const [selectedDataUrl, setSelectedDataUrl] = useState<string | null>(null);
   const [uploading, setUploading] = useState(false);
@@ -98,7 +101,9 @@ export const AvatarPickerModal: React.FC<AvatarPickerModalProps> = ({
     }
   }, [visible]);
 
-  const pickerSource = useMemo(() => ({ html: PICKER_HTML(vi) }), [vi]);
+  const pickerSource = useMemo(() => ({
+    html: PICKER_HTML(vi, surface('#EFF6FF'), ink('#1D4ED8')),
+  }), [vi, surface, ink]);
 
   const handleSave = async () => {
     if (!selectedDataUrl || uploading) return;
@@ -129,14 +134,14 @@ export const AvatarPickerModal: React.FC<AvatarPickerModalProps> = ({
           <View style={styles.header}>
             <View style={styles.headerTitleRow}>
               <View style={styles.headerIcon}>
-                <Camera size={18} color={colors.primary} />
+                <Camera size={18} color={ink(colors.primary)} />
               </View>
               <Text style={styles.title}>
                 {vi ? 'Đổi ảnh đại diện' : 'Change Profile Photo'}
               </Text>
             </View>
             <TouchableOpacity onPress={onClose} disabled={uploading} style={styles.closeBtn}>
-              <X size={18} color={colors.textMuted} />
+              <X size={18} color={ink(colors.textMuted)} />
             </TouchableOpacity>
           </View>
 
@@ -176,7 +181,7 @@ export const AvatarPickerModal: React.FC<AvatarPickerModalProps> = ({
               }}
               style={styles.webPickBtn}
             >
-              <ImageIcon size={17} color={colors.primaryDark} />
+              <ImageIcon size={17} color={ink(colors.primaryDark)} />
               <Text style={styles.webPickText}>
                 {vi ? 'Chọn ảnh từ thiết bị' : 'Choose photo from device'}
               </Text>
@@ -243,7 +248,7 @@ export const AvatarPickerModal: React.FC<AvatarPickerModalProps> = ({
   );
 };
 
-const styles = StyleSheet.create({
+const lightStyles = StyleSheet.create({
   overlay: {
     flex: 1,
     backgroundColor: 'rgba(15, 23, 42, 0.55)',

@@ -26,3 +26,9 @@
 - Lịch sử nhiệm vụ và nhật ký sự cố dùng quyền xem lịch sử. Thành viên đang hoạt động vẫn có thể xem các quy trình đang hoạt động được phép sử dụng.
 - Camera, lịch sử nhiệm vụ, nhật ký sự cố và mục bằng chứng hiển thị “Bạn không có quyền truy cập vào chức năng này.” khi thiếu quyền tương ứng.
 - Sau khi gia chủ lưu quyền trên Web, Mobile kiểm tra lại quyền trong khi thành viên vẫn đang mở ứng dụng. Khi thiếu quyền xem lịch sử, màn hình Nhiệm vụ mở mục Nhiệm vụ để hiện thông báo. Thành viên vẫn có thể chọn mục Quy trình.
+
+## Giao diện sáng và tối
+
+- Lần đầu mở ứng dụng, giao diện mặc định là sáng. Chạm biểu tượng mặt trăng hoặc mặt trời trên màn hình đăng nhập, đăng ký hoặc xác nhận email để đổi giao diện.
+- Sau khi đăng nhập, cả gia chủ và thành viên đều có thể bật hoặc tắt Giao diện tối trong Cài đặt. Ứng dụng nhớ lựa chọn trên thiết bị kể cả khi đổi tài khoản.
+- Giao diện thay đổi ngay tại chỗ. Ảnh, hình ảnh camera, nền bản đồ và đường đi giữ nguyên màu.

@@ -1,3 +1,4 @@
+import { useAppTheme } from '../../theme/ThemeProvider';
 import { CancelMissionButton } from '../missions/CancelMissionButton';
 import { canManageMission, cancellable } from '../missions/missionGuards';
 import type { Mission } from '../../services/runtimeClient';
@@ -80,6 +81,8 @@ export const StreamPanel: React.FC<StreamPanelProps> = ({
   missionRunAccess,
   onRetryAccess,
 }) => {
+  const { themed, ink, surface } = useAppTheme();
+  const styles = themed(lightStyles);
   const vi = lang === 'vi';
   const { t } = useAppTranslation('camera');
   const houseId = house?.house.houseId ?? null;
@@ -459,9 +462,9 @@ export const StreamPanel: React.FC<StreamPanelProps> = ({
           <View style={[styles.standbyOverlay, { zIndex: 5 }]}>
             <View style={styles.standbyIconBox}>
               {connecting ? (
-                <ActivityIndicator color="#60A5FA" />
+                <ActivityIndicator color={ink("#60A5FA")} />
               ) : (
-                <Video size={26} color="#60A5FA" />
+                <Video size={26} color={ink("#60A5FA")} />
               )}
             </View>
             <Text style={styles.standbyTitle}>
@@ -547,7 +550,7 @@ export const StreamPanel: React.FC<StreamPanelProps> = ({
         showsVerticalScrollIndicator={false}
         refreshControl={
           canViewLive || canReadHistory ? (
-            <RefreshControl refreshing={refreshing} onRefresh={() => void loadMetadata(true)} tintColor={colors.primary} />
+            <RefreshControl refreshing={refreshing} onRefresh={() => void loadMetadata(true)} tintColor={ink(colors.primary)} />
           ) : undefined
         }
       >
@@ -616,7 +619,7 @@ export const StreamPanel: React.FC<StreamPanelProps> = ({
                     <CancelMissionButton key={current.id} mission={current} vi={vi} onDenied={onRetryAccess}
                       onUpdated={updated => { setActivity(updated); refreshActivity(); }} />
                   ) : ['CANCEL_REQUESTED', 'RECONCILING'].includes(current.status) ? (
-                    <Text style={{color: '#475569', textAlign: 'center'}}>{vi ? 'Đang chờ Robot xác nhận…' : 'Waiting for the robot…'}</Text>
+                    <Text style={{color: ink('#475569'), textAlign: 'center'}}>{vi ? 'Đang chờ Robot xác nhận…' : 'Waiting for the robot…'}</Text>
                   ) : null
                 )}
                 {/* Compact Teleop right below Camera — Pattern 1: Hide when TELEOP is not allowed */}
@@ -644,7 +647,7 @@ export const StreamPanel: React.FC<StreamPanelProps> = ({
 
                 {faceEvents === null ? (
                   <View style={styles.emptyCard}>
-                    <ActivityIndicator color={colors.primary} />
+                    <ActivityIndicator color={ink(colors.primary)} />
                     <Text style={styles.emptyText}>{t('recognitionLoading')}</Text>
                   </View>
                 ) : faceEvents === 'unavailable' ? (
@@ -653,7 +656,7 @@ export const StreamPanel: React.FC<StreamPanelProps> = ({
                   </View>
                 ) : faceEvents.length === 0 ? (
                   <View style={styles.emptyCard}>
-                    <UserCheck size={24} color={colors.textLight} />
+                    <UserCheck size={24} color={ink(colors.textLight)} />
                     <Text style={styles.emptyText}>
                       {vi ? 'Chưa ghi nhận sự kiện nhận diện nào gần đây.' : 'No recent recognition events yet.'}
                     </Text>
@@ -686,23 +689,23 @@ export const StreamPanel: React.FC<StreamPanelProps> = ({
                           accessibilityRole="button"
                           accessibilityLabel={displayTitle}
                         >
-                          <View style={[styles.eventIcon, { backgroundColor: pillBg }]}>
-                            {isUnknown ? <ShieldAlert size={16} color={pillFg} /> : <UserCheck size={16} color={pillFg} />}
+                          <View style={[styles.eventIcon, { backgroundColor: surface(pillBg) }]}>
+                            {isUnknown ? <ShieldAlert size={16} color={ink(pillFg)} /> : <UserCheck size={16} color={ink(pillFg)} />}
                           </View>
                           <View style={{ flex: 1 }}>
                             <View style={styles.eventTop}>
                               <Text style={styles.eventName}>
                                 {displayTitle}
                               </Text>
-                              <View style={[styles.statusPill, { backgroundColor: pillBg }]}>
-                                <Text style={[styles.statusPillText, { color: pillFg }]}>{statusLabel}</Text>
+                              <View style={[styles.statusPill, { backgroundColor: surface(pillBg) }]}>
+                                <Text style={[styles.statusPillText, { color: ink(pillFg) }]}>{statusLabel}</Text>
                               </View>
                             </View>
                             <Text style={styles.eventMeta}>
                               {formatDateTime(ev.capturedAt, vi)}
                             </Text>
                           </View>
-                          <ChevronRight size={16} color={colors.textLight} />
+                          <ChevronRight size={16} color={ink(colors.textLight)} />
                         </Pressable>
                         {photoUri ? (
                           <Pressable
@@ -774,7 +777,7 @@ export const StreamPanel: React.FC<StreamPanelProps> = ({
   );
 };
 
-const styles = StyleSheet.create({
+const lightStyles = StyleSheet.create({
   container: { flex: 1, backgroundColor: colors.bg },
   content: { padding: 16, paddingBottom: 28, gap: 12 },
   viewport: {

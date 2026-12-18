@@ -1,3 +1,4 @@
+import { useAppTheme, ThemeContext, ThemeProvider } from './src/theme/ThemeProvider';
 import { watchHouseEvents } from './src/services/houseEvents';
 import { configureBackgroundAlerts, alertCursor, notifyAlert } from './src/services/backgroundAlerts';
 import { PasswordRecovery } from './src/components/auth/PasswordRecovery';
@@ -28,7 +29,8 @@ import {
   Animated,
   Easing,
   BackHandler,
-  AppState
+  AppState,
+  Switch
 } from 'react-native';
 import { SafeAreaProvider, SafeAreaView } from 'react-native-safe-area-context';
 import Svg, { Path } from 'react-native-svg';
@@ -56,6 +58,8 @@ import {
   ShieldCheck,
   ChevronRight,
   Globe,
+  Sun,
+  Moon,
   KeyRound,
   Bell,
   Cpu,
@@ -179,6 +183,8 @@ const googleLinkErrorKeys = new Map([
 ]);
 
 function MobileApp() {
+  const { themed, dark, toggleTheme, ink, surface, edge } = useAppTheme();
+  const styles = themed(lightStyles);
   // Authentication & Screen Flow State
   const [isAuthenticated, setIsAuthenticated] = useState<boolean>(false);
   const [isAuthReady, setIsAuthReady] = useState<boolean>(false);
@@ -1700,9 +1706,9 @@ function MobileApp() {
                   </Text>
                   <View style={[styles.rolePill, role === 'admin' ? styles.rolePillAdmin : styles.rolePillMember]}>
                     {role === 'admin' ? (
-                      <ShieldCheck size={12} color="#1D4ED8" />
+                      <ShieldCheck size={12} color={ink("#1D4ED8")} />
                     ) : (
-                      <User size={12} color="#6D28D9" />
+                      <User size={12} color={ink("#6D28D9")} />
                     )}
                     <Text style={[styles.rolePillText, role === 'admin' ? styles.rolePillTextAdmin : styles.rolePillTextMember]}>
                       {!selectedHouse
@@ -1745,8 +1751,8 @@ function MobileApp() {
                 style={({ pressed }) => [styles.settingsItem, pressed && styles.settingsItemPressed]}
                 onPress={() => setShowHousePicker(true)}
               >
-                <View style={[styles.settingsIconBox, { backgroundColor: '#EFF6FF' }]}>
-                  <Home size={18} color="#2563EB" />
+                <View style={[styles.settingsIconBox, { backgroundColor: surface('#EFF6FF') }]}>
+                  <Home size={18} color={ink("#2563EB")} />
                 </View>
                 <View style={styles.settingsItemContent}>
                   <Text style={styles.settingsItemTitle}>{isVI ? 'Ngôi nhà của tôi' : 'My Homes'}</Text>
@@ -1760,7 +1766,7 @@ function MobileApp() {
                         }`}
                   </Text>
                 </View>
-                <ChevronRight size={18} color="#94A3B8" />
+                <ChevronRight size={18} color={ink("#94A3B8")} />
               </Pressable>
 
               {selectedHouse && (
@@ -1768,8 +1774,8 @@ function MobileApp() {
                   style={({ pressed }) => [styles.settingsItem, pressed && styles.settingsItemPressed]}
                   onPress={() => setSubScreen('sensors')}
                 >
-                  <View style={[styles.settingsIconBox, { backgroundColor: '#ECFDF5' }]}>
-                    <Activity size={18} color="#059669" />
+                  <View style={[styles.settingsIconBox, { backgroundColor: surface('#ECFDF5') }]}>
+                    <Activity size={18} color={ink("#059669")} />
                   </View>
                   <View style={styles.settingsItemContent}>
                     <Text style={styles.settingsItemTitle}>
@@ -1781,7 +1787,7 @@ function MobileApp() {
                         : 'View 4 live sensors, recent alerts & thresholds'}
                     </Text>
                   </View>
-                  <ChevronRight size={18} color="#94A3B8" />
+                  <ChevronRight size={18} color={ink("#94A3B8")} />
                 </Pressable>
               )}
 
@@ -1790,8 +1796,8 @@ function MobileApp() {
                   style={({ pressed }) => [styles.settingsItem, pressed && styles.settingsItemPressed]}
                   onPress={() => setShowMembersModal(true)}
                 >
-                  <View style={[styles.settingsIconBox, { backgroundColor: '#F3E8FF' }]}>
-                    <Users size={18} color="#9333EA" />
+                  <View style={[styles.settingsIconBox, { backgroundColor: surface('#F3E8FF') }]}>
+                    <Users size={18} color={ink("#9333EA")} />
                   </View>
                   <View style={styles.settingsItemContent}>
                     <Text style={styles.settingsItemTitle}>{t('settings.membersTitle')}</Text>
@@ -1799,7 +1805,7 @@ function MobileApp() {
                       {`${selectedHouse.house.houseName} · ${t('common.houseMembers.count', { count: houseMembers.length })}`}
                     </Text>
                   </View>
-                  <ChevronRight size={18} color="#94A3B8" />
+                  <ChevronRight size={18} color={ink("#94A3B8")} />
                 </Pressable>
               )}
 
@@ -1808,8 +1814,8 @@ function MobileApp() {
                 style={({ pressed }) => [styles.settingsItem, pressed && styles.settingsItemPressed]}
                 onPress={openInvitations}
               >
-                <View style={[styles.settingsIconBox, { backgroundColor: '#EFF6FF' }]}>
-                  <Mail size={18} color="#2563EB" />
+                <View style={[styles.settingsIconBox, { backgroundColor: surface('#EFF6FF') }]}>
+                  <Mail size={18} color={ink("#2563EB")} />
                 </View>
                 <View style={styles.settingsItemContent}>
                   <Text style={styles.settingsItemTitle}>
@@ -1836,7 +1842,7 @@ function MobileApp() {
                     </Text>
                   </View>
                 )}
-                <ChevronRight size={18} color="#94A3B8" />
+                <ChevronRight size={18} color={ink("#94A3B8")} />
               </Pressable>
             </View>
 
@@ -1853,14 +1859,14 @@ function MobileApp() {
                   setShowEditProfileModal(true);
                 }}
               >
-                <View style={[styles.settingsIconBox, { backgroundColor: '#EFF6FF' }]}>
-                  <User size={18} color="#2563EB" />
+                <View style={[styles.settingsIconBox, { backgroundColor: surface('#EFF6FF') }]}>
+                  <User size={18} color={ink("#2563EB")} />
                 </View>
                 <View style={styles.settingsItemContent}>
                   <Text style={styles.settingsItemTitle}>{t('settings.personalInfoTitle')}</Text>
                   <Text style={styles.settingsItemSub}>{userEmail || t('settings.personalInfoSub')}</Text>
                 </View>
-                <ChevronRight size={18} color="#94A3B8" />
+                <ChevronRight size={18} color={ink("#94A3B8")} />
               </Pressable>
 
               {/* Change Password */}
@@ -1873,14 +1879,14 @@ function MobileApp() {
                   setShowChangePasswordModal(true);
                 }}
               >
-                <View style={[styles.settingsIconBox, { backgroundColor: '#FEF3C7' }]}>
-                  <KeyRound size={18} color="#D97706" />
+                <View style={[styles.settingsIconBox, { backgroundColor: surface('#FEF3C7') }]}>
+                  <KeyRound size={18} color={ink("#D97706")} />
                 </View>
                 <View style={styles.settingsItemContent}>
                   <Text style={styles.settingsItemTitle}>{t('settings.changePasswordTitle')}</Text>
                   <Text style={styles.settingsItemSub}>{t('settings.changePasswordSub')}</Text>
                 </View>
-                <ChevronRight size={18} color="#94A3B8" />
+                <ChevronRight size={18} color={ink("#94A3B8")} />
               </Pressable>
 
               {/* Link Google Account */}
@@ -1888,7 +1894,7 @@ function MobileApp() {
                 style={({ pressed }) => [styles.settingsItem, pressed && styles.settingsItemPressed]}
                 onPress={() => setShowLinkGoogleModal(true)}
               >
-                <View style={[styles.settingsIconBox, { backgroundColor: '#F8FAFC' }]}>
+                <View style={[styles.settingsIconBox, { backgroundColor: surface('#F8FAFC') }]}>
                   <GoogleLogoIcon />
                 </View>
                 <View style={styles.settingsItemContent}>
@@ -1897,20 +1903,50 @@ function MobileApp() {
                     {t(googleOnlyAccount ? 'settings.googleLink.active' : 'settings.googleLink.description')}
                   </Text>
                 </View>
-                <ChevronRight size={18} color="#94A3B8" />
+                <ChevronRight size={18} color={ink("#94A3B8")} />
               </Pressable>
             </View>
 
             {/* 4. Application Preferences Section */}
             <Text style={styles.settingsSectionTitle}>{t('settings.appPreferencesSectionTitle')}</Text>
             <View style={styles.settingsGroup}>
+              <Pressable
+                accessibilityRole="switch"
+                accessibilityLabel={isVI ? 'Giao diện tối' : 'Dark mode'}
+                accessibilityState={{ checked: dark }}
+                onPress={() => {
+                  toggleTheme();
+                  toast.show({
+                    type: 'success',
+                    replaceKey: 'appearance',
+                    duration: 1600,
+                    message: dark
+                      ? (isVI ? 'Đã bật giao diện sáng.' : 'Light mode is on.')
+                      : (isVI ? 'Đã bật giao diện tối.' : 'Dark mode is on.'),
+                  });
+                }}
+                style={({ pressed }) => [styles.settingsItem, pressed && styles.settingsItemPressed]}
+              >
+                <View style={[styles.settingsIconBox, { backgroundColor: surface('#F5F3FF') }]}>
+                  <Moon size={18} color={ink('#7C3AED')} />
+                </View>
+                <View style={styles.settingsItemContent}>
+                  <Text style={styles.settingsItemTitle}>{isVI ? 'Giao diện tối' : 'Dark mode'}</Text>
+                  <Text style={styles.settingsItemSub}>
+                    {dark ? (isVI ? 'Đang bật' : 'On') : (isVI ? 'Đang tắt' : 'Off')}
+                  </Text>
+                </View>
+                <View pointerEvents="none" accessibilityElementsHidden importantForAccessibility="no-hide-descendants">
+                  <Switch value={dark} trackColor={{ false: '#CBD5E1', true: '#2563EB' }} thumbColor="#FFFFFF" />
+                </View>
+              </Pressable>
               {/* Language Selection */}
               <Pressable 
                 style={({ pressed }) => [styles.settingsItem, pressed && styles.settingsItemPressed]}
                 onPress={() => setShowLangModal(true)}
               >
-                <View style={[styles.settingsIconBox, { backgroundColor: '#ECFDF5' }]}>
-                  <Globe size={18} color="#059669" />
+                <View style={[styles.settingsIconBox, { backgroundColor: surface('#ECFDF5') }]}>
+                  <Globe size={18} color={ink("#059669")} />
                 </View>
                 <View style={styles.settingsItemContent}>
                   <Text style={styles.settingsItemTitle}>{t('settings.languageTitle')}</Text>
@@ -1933,7 +1969,7 @@ function MobileApp() {
               activeOpacity={0.8}
               onPress={handleLogout}
             >
-              <LogOut size={18} color="#DC2626" />
+              <LogOut size={18} color={ink("#DC2626")} />
               <Text style={styles.logoutBtnText}>{t('settings.logoutBtn')}</Text>
             </TouchableOpacity>
           </ScrollView>
@@ -1942,6 +1978,34 @@ function MobileApp() {
     }
   };
 
+  const renderThemeButton = () => (
+    <TouchableOpacity
+      accessibilityRole="button"
+      accessibilityLabel={dark
+        ? (isVI ? 'Chuyển sang giao diện sáng' : 'Switch to light mode')
+        : (isVI ? 'Chuyển sang giao diện tối' : 'Switch to dark mode')}
+      style={styles.themeButton}
+      onPress={toggleTheme}
+      hitSlop={6}
+    >
+      {dark ? <Sun size={18} color="#FCD376" /> : <Moon size={18} color="#2563EB" />}
+    </TouchableOpacity>
+  );
+
+  const renderAuthBackBar = (disabled: boolean) => (
+    <View style={styles.authTopBarRow}>
+      <TouchableOpacity
+        style={styles.regBackBtn}
+        onPress={() => setAuthScreen('login')}
+        disabled={disabled}
+      >
+        <ArrowLeft size={18} color={ink('#1E293B')} />
+        <Text style={styles.regBackBtnText}>{t('settings.backToLogin')}</Text>
+      </TouchableOpacity>
+      {renderThemeButton()}
+    </View>
+  );
+
   const renderLoginScreen = () => (
     <ScrollView
       contentContainerStyle={styles.authScrollContainer}
@@ -1949,13 +2013,14 @@ function MobileApp() {
       keyboardShouldPersistTaps="handled"
     >
       {/* Top Language Switcher Bar */}
-      <View style={[styles.authTopBarRow, { justifyContent: 'flex-end' }]}>
+      <View style={[styles.authTopBarRow, { justifyContent: 'flex-end', gap: 10 }]}>
+        {renderThemeButton()}
         <TouchableOpacity
           style={styles.authLangPill}
           onPress={() => setShowLangModal(true)}
           activeOpacity={0.8}
         >
-          <Globe size={13} color="#2563EB" />
+          <Globe size={13} color={ink("#2563EB")} />
           <Text style={styles.authLangPillText}>
             {isVI ? '🇻🇳 Tiếng Việt' : '🇺🇸 English'}
           </Text>
@@ -1980,7 +2045,7 @@ function MobileApp() {
               { transform: [{ translateY: floatAnim }] },
             ]}
           >
-            <Bot size={30} color="#2563EB" />
+            <Bot size={30} color={ink("#2563EB")} />
             <View style={styles.robotBeaconBadge}>
               <View style={styles.robotBeaconDot} />
             </View>
@@ -1989,7 +2054,7 @@ function MobileApp() {
 
         <View style={styles.authBrandTextGroup}>
           <Text style={styles.authAppTitle}>HSMIBot</Text>
-          <Text style={styles.authAppSubtitle} numberOfLines={1}>
+          <Text style={styles.authAppSubtitle} numberOfLines={2}>
             {t('common.appSubtitle')}
           </Text>
         </View>
@@ -2008,11 +2073,11 @@ function MobileApp() {
         <View style={styles.inputGroup}>
           <Text style={styles.inputLabel}>{t('auth.emailLabel')}</Text>
           <View style={styles.inputWrapper}>
-            <Mail size={18} color="#64748B" />
+            <Mail size={18} color={ink("#64748B")} />
             <TextInput 
               style={styles.inputField}
               placeholder={t('auth.emailPlaceholder')}
-              placeholderTextColor="#94A3B8"
+              placeholderTextColor={ink("#94A3B8")}
               value={loginEmail}
               onChangeText={setLoginEmail}
               keyboardType="email-address"
@@ -2032,11 +2097,11 @@ function MobileApp() {
             </TouchableOpacity>
           </View>
           <View style={styles.inputWrapper}>
-            <Lock size={18} color="#64748B" />
+            <Lock size={18} color={ink("#64748B")} />
             <TextInput 
               style={styles.inputField}
               placeholder={t('auth.passwordPlaceholder')}
-              placeholderTextColor="#94A3B8"
+              placeholderTextColor={ink("#94A3B8")}
               value={loginPassword}
               onChangeText={setLoginPassword}
               secureTextEntry={!showLoginPassword}
@@ -2045,9 +2110,9 @@ function MobileApp() {
             />
             <TouchableOpacity onPress={() => setShowLoginPassword(!showLoginPassword)} style={styles.eyeBtn}>
               {showLoginPassword ? (
-                <EyeOff size={18} color="#64748B" />
+                <EyeOff size={18} color={ink("#64748B")} />
               ) : (
-                <Eye size={18} color="#64748B" />
+                <Eye size={18} color={ink("#64748B")} />
               )}
             </TouchableOpacity>
           </View>
@@ -2105,15 +2170,7 @@ function MobileApp() {
 
   const renderRegisterScreen = () => (
     <ScrollView contentContainerStyle={styles.authScrollContainer} showsVerticalScrollIndicator={false}>
-      {/* Back button */}
-      <TouchableOpacity 
-        style={styles.regBackBtn}
-        onPress={() => setAuthScreen('login')}
-        disabled={isAuthLoading}
-      >
-        <ArrowLeft size={18} color="#1E293B" />
-        <Text style={styles.regBackBtnText}>{t('settings.backToLogin')}</Text>
-      </TouchableOpacity>
+      {renderAuthBackBar(isAuthLoading)}
 
       {/* Register Card */}
       <View style={styles.authCard}>
@@ -2125,11 +2182,11 @@ function MobileApp() {
         <View style={styles.inputGroup}>
           <Text style={styles.inputLabel}>{t('auth.fullNameLabel')}</Text>
           <View style={styles.inputWrapper}>
-            <User size={18} color="#64748B" />
+            <User size={18} color={ink("#64748B")} />
             <TextInput 
               style={styles.inputField}
               placeholder={t('auth.fullNamePlaceholder')}
-              placeholderTextColor="#94A3B8"
+              placeholderTextColor={ink("#94A3B8")}
               value={regFullName}
               onChangeText={setRegFullName}
               editable={!isAuthLoading}
@@ -2141,11 +2198,11 @@ function MobileApp() {
         <View style={styles.inputGroup}>
           <Text style={styles.inputLabel}>{t('auth.regEmailLabel')}</Text>
           <View style={styles.inputWrapper}>
-            <Mail size={18} color="#64748B" />
+            <Mail size={18} color={ink("#64748B")} />
             <TextInput 
               style={styles.inputField}
               placeholder={t('auth.regEmailPlaceholder')}
-              placeholderTextColor="#94A3B8"
+              placeholderTextColor={ink("#94A3B8")}
               value={regEmail}
               onChangeText={setRegEmail}
               keyboardType="email-address"
@@ -2160,11 +2217,11 @@ function MobileApp() {
         <View style={styles.inputGroup}>
           <Text style={styles.inputLabel}>{t('auth.regPhoneLabel')}</Text>
           <View style={styles.inputWrapper}>
-            <Phone size={18} color="#64748B" />
+            <Phone size={18} color={ink("#64748B")} />
             <TextInput 
               style={styles.inputField}
               placeholder={t('auth.regPhonePlaceholder')}
-              placeholderTextColor="#94A3B8"
+              placeholderTextColor={ink("#94A3B8")}
               value={regPhone}
               onChangeText={setRegPhone}
               keyboardType="phone-pad"
@@ -2177,11 +2234,11 @@ function MobileApp() {
         <View style={styles.inputGroup}>
           <Text style={styles.inputLabel}>{t('auth.regPasswordLabel')}</Text>
           <View style={styles.inputWrapper}>
-            <Lock size={18} color="#64748B" />
+            <Lock size={18} color={ink("#64748B")} />
             <TextInput 
               style={styles.inputField}
               placeholder={t('auth.regPasswordPlaceholder')}
-              placeholderTextColor="#94A3B8"
+              placeholderTextColor={ink("#94A3B8")}
               value={regPassword}
               onChangeText={setRegPassword}
               secureTextEntry={!showRegPassword}
@@ -2190,9 +2247,9 @@ function MobileApp() {
             />
             <TouchableOpacity onPress={() => setShowRegPassword(!showRegPassword)} style={styles.eyeBtn}>
               {showRegPassword ? (
-                <EyeOff size={18} color="#64748B" />
+                <EyeOff size={18} color={ink("#64748B")} />
               ) : (
-                <Eye size={18} color="#64748B" />
+                <Eye size={18} color={ink("#64748B")} />
               )}
             </TouchableOpacity>
           </View>
@@ -2202,11 +2259,11 @@ function MobileApp() {
         <View style={styles.inputGroup}>
           <Text style={styles.inputLabel}>{t('auth.confirmPasswordLabel')}</Text>
           <View style={styles.inputWrapper}>
-            <Lock size={18} color="#64748B" />
+            <Lock size={18} color={ink("#64748B")} />
             <TextInput 
               style={styles.inputField}
               placeholder={t('auth.confirmPasswordPlaceholder')}
-              placeholderTextColor="#94A3B8"
+              placeholderTextColor={ink("#94A3B8")}
               value={regConfirmPassword}
               onChangeText={setRegConfirmPassword}
               secureTextEntry={!showRegPassword}
@@ -2262,19 +2319,11 @@ function MobileApp() {
   // OTP Verification Screen
   const renderOtpScreen = () => (
     <ScrollView contentContainerStyle={styles.authScrollContainer} showsVerticalScrollIndicator={false}>
-      {/* Back to Login */}
-      <TouchableOpacity 
-        style={styles.regBackBtn}
-        onPress={() => setAuthScreen('login')}
-        disabled={otpLoading}
-      >
-        <ArrowLeft size={18} color="#1E293B" />
-        <Text style={styles.regBackBtnText}>{t('settings.backToLogin')}</Text>
-      </TouchableOpacity>
+      {renderAuthBackBar(otpLoading)}
 
       <View style={styles.authCard}>
         <View style={styles.otpHeaderIconBox}>
-          <Mail size={32} color="#2563EB" />
+          <Mail size={32} color={ink("#2563EB")} />
         </View>
 
         <Text style={styles.authCardTitle}>{isVI ? 'Xác minh Email' : 'Verify Email'}</Text>
@@ -2286,7 +2335,7 @@ function MobileApp() {
 
         {/* Email Badge */}
         <View style={styles.otpEmailBadge}>
-          <Mail size={14} color="#2563EB" />
+          <Mail size={14} color={ink("#2563EB")} />
           <Text style={styles.otpEmailText}>{otpEmail}</Text>
         </View>
 
@@ -2296,11 +2345,11 @@ function MobileApp() {
             {isVI ? 'Nhập mã xác thực (6 số)' : 'Verification code (6 digits)'}
           </Text>
           <View style={styles.inputWrapper}>
-            <KeyRound size={18} color="#64748B" />
+            <KeyRound size={18} color={ink("#64748B")} />
             <TextInput 
               style={[styles.inputField, styles.otpInputField]}
               placeholder="000000"
-              placeholderTextColor="#94A3B8"
+              placeholderTextColor={ink("#94A3B8")}
               value={otpCode}
               onChangeText={(txt) => setOtpCode(txt.replace(/[^0-9]/g, '').slice(0, 6))}
               keyboardType="number-pad"
@@ -2336,7 +2385,7 @@ function MobileApp() {
           </Text>
           {resendCooldown > 0 ? (
             <View style={styles.cooldownBadge}>
-              <Clock size={12} color="#64748B" />
+              <Clock size={12} color={ink("#64748B")} />
               <Text style={styles.cooldownText}>
                 {isVI ? `Gửi lại sau (${resendCooldown}s)` : `Resend in (${resendCooldown}s)`}
               </Text>
@@ -2348,7 +2397,7 @@ function MobileApp() {
               style={styles.resendBtn}
             >
               {resendLoading ? (
-                <ActivityIndicator size="small" color="#2563EB" />
+                <ActivityIndicator size="small" color={ink("#2563EB")} />
               ) : (
                 <Text style={styles.authLinkText}>
                   {isVI ? 'Gửi lại mã OTP' : 'Resend OTP'}
@@ -2382,8 +2431,8 @@ function MobileApp() {
         <View style={styles.actionModalCard}>
           <View style={styles.modalHeader}>
             <View style={styles.modalHeaderTitleGroup}>
-              <View style={[styles.langModalIconBox, { backgroundColor: '#EEF2FF' }]}>
-                <Sparkles size={18} color="#4F46E5" />
+              <View style={[styles.langModalIconBox, { backgroundColor: surface('#EEF2FF') }]}>
+                <Sparkles size={18} color={ink("#4F46E5")} />
               </View>
               <Text style={styles.modalTitle}>Đăng nhập với Google</Text>
             </View>
@@ -2392,7 +2441,7 @@ function MobileApp() {
               onPress={() => setShowGoogleModal(false)}
               disabled={isAuthLoading}
             >
-              <X size={18} color="#64748B" />
+              <X size={18} color={ink("#64748B")} />
             </TouchableOpacity>
           </View>
 
@@ -2409,7 +2458,7 @@ function MobileApp() {
             <TextInput 
               style={[styles.inputField, styles.modalTextArea]}
               placeholder={isVI ? 'Dán mã xác thực tại đây...' : 'Paste verification code...'}
-              placeholderTextColor="#94A3B8"
+              placeholderTextColor={ink("#94A3B8")}
               value={googleIdTokenInput}
               onChangeText={setGoogleIdTokenInput}
               multiline
@@ -2458,8 +2507,8 @@ function MobileApp() {
           <ScrollView keyboardShouldPersistTaps="handled" bounces={false} showsVerticalScrollIndicator={false}>
           <View style={styles.modalHeader}>
             <View style={styles.modalHeaderTitleGroup}>
-              <View style={[styles.langModalIconBox, { backgroundColor: '#EFF6FF' }]}>
-                <User size={18} color="#2563EB" />
+              <View style={[styles.langModalIconBox, { backgroundColor: surface('#EFF6FF') }]}>
+                <User size={18} color={ink("#2563EB")} />
               </View>
               <Text style={styles.modalTitle}>
                 {isVI ? 'Cập nhật thông tin cá nhân' : 'Update Personal Information'}
@@ -2470,7 +2519,7 @@ function MobileApp() {
               onPress={() => setShowEditProfileModal(false)}
               disabled={isSavingProfile}
             >
-              <X size={18} color="#64748B" />
+              <X size={18} color={ink("#64748B")} />
             </TouchableOpacity>
           </View>
 
@@ -2479,7 +2528,7 @@ function MobileApp() {
             <TextInput 
               style={styles.modalInput}
               placeholder={isVI ? 'Nhập họ và tên đầy đủ' : 'Enter your full name'}
-              placeholderTextColor="#94A3B8"
+              placeholderTextColor={ink("#94A3B8")}
               value={editFullName}
               onChangeText={setEditFullName}
               editable={!isSavingProfile}
@@ -2491,7 +2540,7 @@ function MobileApp() {
             <TextInput 
               style={styles.modalInput}
               placeholder={isVI ? 'VD: 0912345678' : 'e.g. 0912345678'}
-              placeholderTextColor="#94A3B8"
+              placeholderTextColor={ink("#94A3B8")}
               value={editPhone}
               onChangeText={setEditPhone}
               keyboardType="phone-pad"
@@ -2511,10 +2560,10 @@ function MobileApp() {
               }}
               style={({ pressed }) => [
                 styles.pickAvatarInlineBtn,
-                pressed && { backgroundColor: '#DBEAFE', borderColor: '#93C5FD' },
+                pressed && { backgroundColor: surface('#DBEAFE'), borderColor: edge('#93C5FD') },
               ]}
             >
-              <Camera size={16} color="#2563EB" />
+              <Camera size={16} color={ink("#2563EB")} />
               <Text style={styles.pickAvatarInlineText}>
                 {isVI ? 'Chọn ảnh từ điện thoại' : 'Choose photo from phone'}
               </Text>
@@ -2526,7 +2575,7 @@ function MobileApp() {
                   ? 'Hoặc dán đường dẫn ảnh (https://...)'
                   : 'Or paste a photo link (https://...)'
               }
-              placeholderTextColor="#94A3B8"
+              placeholderTextColor={ink("#94A3B8")}
               value={editAvatarUrl}
               onChangeText={setEditAvatarUrl}
               autoCapitalize="none"
@@ -2577,8 +2626,8 @@ function MobileApp() {
           <ScrollView keyboardShouldPersistTaps="handled" bounces={false} showsVerticalScrollIndicator={false}>
           <View style={styles.modalHeader}>
             <View style={styles.modalHeaderTitleGroup}>
-              <View style={[styles.langModalIconBox, { backgroundColor: '#FEF3C7' }]}>
-                <KeyRound size={18} color="#D97706" />
+              <View style={[styles.langModalIconBox, { backgroundColor: surface('#FEF3C7') }]}>
+                <KeyRound size={18} color={ink("#D97706")} />
               </View>
               <Text style={styles.modalTitle}>
                 {isVI ? 'Đổi mật khẩu' : 'Change Password'}
@@ -2589,7 +2638,7 @@ function MobileApp() {
               onPress={() => setShowChangePasswordModal(false)}
               disabled={isSavingPassword}
             >
-              <X size={18} color="#64748B" />
+              <X size={18} color={ink("#64748B")} />
             </TouchableOpacity>
           </View>
 
@@ -2600,7 +2649,7 @@ function MobileApp() {
             <TextInput 
               style={styles.modalInput}
               placeholder={isVI ? 'Nhập mật khẩu hiện tại' : 'Enter current password'}
-              placeholderTextColor="#94A3B8"
+              placeholderTextColor={ink("#94A3B8")}
               value={currentPwd}
               onChangeText={setCurrentPwd}
               secureTextEntry
@@ -2616,7 +2665,7 @@ function MobileApp() {
             <TextInput 
               style={styles.modalInput}
               placeholder={isVI ? 'Nhập mật khẩu mới' : 'Enter new password'}
-              placeholderTextColor="#94A3B8"
+              placeholderTextColor={ink("#94A3B8")}
               value={newPwd}
               onChangeText={setNewPwd}
               secureTextEntry
@@ -2632,7 +2681,7 @@ function MobileApp() {
             <TextInput 
               style={styles.modalInput}
               placeholder={isVI ? 'Nhập lại mật khẩu mới' : 'Re-enter new password'}
-              placeholderTextColor="#94A3B8"
+              placeholderTextColor={ink("#94A3B8")}
               value={confirmNewPwd}
               onChangeText={setConfirmNewPwd}
               secureTextEntry
@@ -2695,7 +2744,7 @@ function MobileApp() {
                 onPress={closeLinkGoogle}
                 disabled={isLinkingGoogle}
               >
-                <X size={18} color="#64748B" />
+                <X size={18} color={ink("#64748B")} />
               </TouchableOpacity>
             </View>
             <Text style={styles.googleLinkTitle} accessibilityRole="header">
@@ -2718,7 +2767,7 @@ function MobileApp() {
                     style={styles.modalInput}
                     accessibilityLabel={t('settings.googleLink.passwordLabel')}
                     placeholder={t('settings.googleLink.passwordPlaceholder')}
-                    placeholderTextColor="#64748B"
+                    placeholderTextColor={ink("#64748B")}
                     value={linkGooglePassword}
                     onChangeText={(password) => {
                       setLinkGooglePassword(password);
@@ -2772,7 +2821,7 @@ function MobileApp() {
           <View style={styles.modalHeader}>
             <View style={styles.modalHeaderTitleGroup}>
               <View style={styles.langModalIconBox}>
-                <Globe size={18} color="#2563EB" />
+                <Globe size={18} color={ink("#2563EB")} />
               </View>
               <Text style={styles.modalTitle}>{t('settings.selectLanguageModalTitle')}</Text>
             </View>
@@ -2780,7 +2829,7 @@ function MobileApp() {
               style={styles.modalCloseBtn}
               onPress={() => setShowLangModal(false)}
             >
-              <X size={18} color="#64748B" />
+              <X size={18} color={ink("#64748B")} />
             </TouchableOpacity>
           </View>
 
@@ -2805,7 +2854,7 @@ function MobileApp() {
                     <View style={styles.langFlagCircle}>
                       <Text style={styles.langFlagText}>{item.flag}</Text>
                     </View>
-                    <View>
+                    <View style={{ flex: 1, marginRight: 8 }}>
                       <View style={styles.langNativeRow}>
                         <Text style={[styles.langNativeName, isActive && styles.langNativeNameActive]}>
                           {item.nativeName}
@@ -2858,8 +2907,8 @@ function MobileApp() {
           <ScrollView keyboardShouldPersistTaps="handled" bounces={false} showsVerticalScrollIndicator={false}>
           <View style={styles.modalHeader}>
             <View style={styles.modalHeaderTitleGroup}>
-              <View style={[styles.langModalIconBox, { backgroundColor: '#EFF6FF' }]}>
-                <Server size={18} color="#2563EB" />
+              <View style={[styles.langModalIconBox, { backgroundColor: surface('#EFF6FF') }]}>
+                <Server size={18} color={ink("#2563EB")} />
               </View>
               <Text style={styles.modalTitle}>
                 {isVI ? 'Cấu Hình Máy Chủ' : 'Server Configuration'}
@@ -2869,7 +2918,7 @@ function MobileApp() {
               style={styles.modalCloseBtn}
               onPress={() => setShowServerModal(false)}
             >
-              <X size={18} color="#64748B" />
+              <X size={18} color={ink("#64748B")} />
             </TouchableOpacity>
           </View>
 
@@ -2883,11 +2932,11 @@ function MobileApp() {
           <View style={styles.serverInputGroup}>
             <Text style={styles.inputLabel}>{isVI ? 'ĐỊA CHỈ KẾT NỐI' : 'CONNECTION ADDRESS'}</Text>
             <View style={styles.inputWrapper}>
-              <Server size={18} color="#64748B" />
+              <Server size={18} color={ink("#64748B")} />
               <TextInput 
                 style={styles.inputField}
                 placeholder="http://10.1.156.164:8080"
-                placeholderTextColor="#94A3B8"
+                placeholderTextColor={ink("#94A3B8")}
                 value={inputServerUrl}
                 onChangeText={(val) => {
                   setInputServerUrl(val);
@@ -2932,9 +2981,9 @@ function MobileApp() {
               serverPingStatus.ok ? styles.serverPingBoxSuccess : styles.serverPingBoxError
             ]}>
               {serverPingStatus.ok ? (
-                <CheckCircle2 size={16} color="#16A34A" />
+                <CheckCircle2 size={16} color={ink("#16A34A")} />
               ) : (
-                <AlertCircle size={16} color="#DC2626" />
+                <AlertCircle size={16} color={ink("#DC2626")} />
               )}
               <Text style={[
                 styles.serverPingText,
@@ -2971,7 +3020,7 @@ function MobileApp() {
               }}
             >
               {isTestingServer ? (
-                <ActivityIndicator size="small" color="#2563EB" />
+                <ActivityIndicator size="small" color={ink("#2563EB")} />
               ) : (
                 <Text style={styles.serverTestBtnText}>{isVI ? 'Kiểm tra' : 'Test Connection'}</Text>
               )}
@@ -3007,10 +3056,10 @@ function MobileApp() {
   if (!isAuthReady) {
     return (
       <SafeAreaView style={styles.container}>
-        <StatusBar barStyle="dark-content" />
+        <StatusBar barStyle={dark ? 'light-content' : 'dark-content'} />
         <View style={{ flex: 1, alignItems: 'center', justifyContent: 'center' }}>
-          <ActivityIndicator size="large" color="#2563EB" />
-          <Text style={{ marginTop: 12, color: '#64748B', fontWeight: '700' }}>
+          <ActivityIndicator size="large" color={ink("#2563EB")} />
+          <Text style={{ marginTop: 12, color: ink('#64748B'), fontWeight: '700' }}>
             {isVI ? 'Đang kiểm tra phiên đăng nhập...' : 'Checking your session...'}
           </Text>
         </View>
@@ -3021,7 +3070,7 @@ function MobileApp() {
   if (!isAuthenticated) {
     return (
       <SafeAreaView style={styles.container}>
-        <StatusBar barStyle="dark-content" />
+        <StatusBar barStyle={dark ? 'light-content' : 'dark-content'} />
         <KeyboardAvoidingView 
           behavior="padding"
           keyboardVerticalOffset={Platform.OS === 'ios' ? 12 : (StatusBar.currentHeight ?? 24)}
@@ -3051,10 +3100,12 @@ function MobileApp() {
 
   return (
     <SafeAreaView style={styles.container}>
-      <StatusBar barStyle="dark-content" />
+      <StatusBar barStyle={dark ? 'light-content' : 'dark-content'} />
 
       {subScreen === 'assistant' ? (
         <RobotAssistantScreen
+          key={userAccount?.accountId}
+          accountId={userAccount?.accountId}
           house={selectedHouse}
           robotConnected={robotConnected}
           robotCommandAccess={robotCommandAccess}
@@ -3090,7 +3141,7 @@ function MobileApp() {
             }}
           >
             <View style={styles.liveAlertIconBox}>
-              <ShieldAlert size={18} color="#DC2626" />
+              <ShieldAlert size={18} color={ink("#DC2626")} />
             </View>
             <View style={{ flex: 1 }}>
               <Text style={styles.liveAlertTitle} numberOfLines={1}>
@@ -3104,7 +3155,7 @@ function MobileApp() {
               onPress={() => setIncomingBannerAlert(null)}
               style={styles.liveAlertClose}
             >
-              <X size={15} color="#64748B" />
+              <X size={15} color={ink("#64748B")} />
             </TouchableOpacity>
           </TouchableOpacity>
         </Animated.View>
@@ -3115,11 +3166,11 @@ function MobileApp() {
         <View style={styles.topRoleBar}>
           <View style={styles.headerTitleGroup}>
             <View style={styles.headerLogoIconBox}>
-              {activeTab === 'overview' && <Bot size={19} color="#2563EB" />}
-              {activeTab === 'stream' && <Video size={19} color="#2563EB" />}
-              {activeTab === 'workflow' && <Route size={19} color="#2563EB" />}
-              {activeTab === 'alerts' && <ClipboardList size={19} color="#2563EB" />}
-              {activeTab === 'settings' && <Settings size={19} color="#2563EB" />}
+              {activeTab === 'overview' && <Bot size={19} color={ink("#2563EB")} />}
+              {activeTab === 'stream' && <Video size={19} color={ink("#2563EB")} />}
+              {activeTab === 'workflow' && <Route size={19} color={ink("#2563EB")} />}
+              {activeTab === 'alerts' && <ClipboardList size={19} color={ink("#2563EB")} />}
+              {activeTab === 'settings' && <Settings size={19} color={ink("#2563EB")} />}
             </View>
             <Text style={styles.topLogo}>
               {activeTab === 'overview'
@@ -3148,11 +3199,11 @@ function MobileApp() {
                 accessibilityLabel={isVI ? 'Đánh dấu tất cả đã đọc' : 'Mark all as read'}
                 style={({ pressed }) => [
                   styles.headerMarkAllBtn,
-                  pressed && { backgroundColor: '#CBD5E1' },
+                  pressed && { backgroundColor: surface('#CBD5E1') },
                 ]}
                 onPress={() => setMarkAllAlertSignal((n) => n + 1)}
               >
-                <CheckCheck size={16} color="#1D4ED8" />
+                <CheckCheck size={16} color={ink("#1D4ED8")} />
               </Pressable>
             )}
             <View
@@ -3171,14 +3222,14 @@ function MobileApp() {
               ]}
             >
               {robotConnected ? (
-                <Wifi size={13} color="#16A34A" />
+                <Wifi size={13} color={ink("#16A34A")} />
               ) : (
-                <WifiOff size={13} color="#DC2626" />
+                <WifiOff size={13} color={ink("#DC2626")} />
               )}
               <Text
                 style={[
                   styles.robotConnText,
-                  { color: robotConnected ? '#15803D' : '#B91C1C' },
+                  { color: ink(robotConnected ? '#15803D' : '#B91C1C') },
                 ]}
               >
                 {!robotKnown && displayedHouseId ? (isVI ? 'Đang kiểm tra' : 'Checking') : robotConnected ? (isVI ? 'Trực tuyến' : 'Online') : isVI ? 'Ngoại tuyến' : 'Offline'}
@@ -3208,7 +3259,7 @@ function MobileApp() {
           {({ pressed }) => (
             <>
               <View style={[styles.navIconPill, activeTab === 'overview' && styles.navIconPillActive, pressed && styles.navIconPillPressed]}>
-                <Home size={20} color={activeTab === 'overview' ? '#2563EB' : '#64748B'} />
+                <Home size={20} color={ink(activeTab === 'overview' ? '#2563EB' : '#64748B')} />
               </View>
               <Text style={[styles.navText, activeTab === 'overview' && styles.navTextActive]}>
                 {t('common.tabs.overview')}
@@ -3221,7 +3272,7 @@ function MobileApp() {
           {({ pressed }) => (
             <>
               <View style={[styles.navIconPill, activeTab === 'stream' && styles.navIconPillActive, pressed && styles.navIconPillPressed]}>
-                <Video size={20} color={activeTab === 'stream' ? '#2563EB' : '#64748B'} />
+                <Video size={20} color={ink(activeTab === 'stream' ? '#2563EB' : '#64748B')} />
               </View>
               <Text style={[styles.navText, activeTab === 'stream' && styles.navTextActive]}>
                 {t('common.tabs.stream')}
@@ -3234,7 +3285,7 @@ function MobileApp() {
           {({ pressed }) => (
             <>
               <View style={[styles.navIconPill, activeTab === 'workflow' && styles.navIconPillActive, pressed && styles.navIconPillPressed]}>
-                <Route size={20} color={activeTab === 'workflow' ? '#2563EB' : '#64748B'} />
+                <Route size={20} color={ink(activeTab === 'workflow' ? '#2563EB' : '#64748B')} />
               </View>
               <Text style={[styles.navText, activeTab === 'workflow' && styles.navTextActive]}>
                 {t('common.tabs.workflow')}
@@ -3247,7 +3298,7 @@ function MobileApp() {
           {({ pressed }) => (
             <>
               <View style={[styles.navIconPill, activeTab === 'alerts' && styles.navIconPillActive, pressed && styles.navIconPillPressed]}>
-                <ClipboardList size={20} color={activeTab === 'alerts' ? '#2563EB' : '#64748B'} />
+                <ClipboardList size={20} color={ink(activeTab === 'alerts' ? '#2563EB' : '#64748B')} />
                 {historyAccess === 'allowed' && unreadAlertsCount > 0 && (
                   <View style={styles.navBadge}>
                     <Text style={styles.navBadgeText}>{unreadAlertsCount > 99 ? '99+' : unreadAlertsCount}</Text>
@@ -3265,7 +3316,7 @@ function MobileApp() {
           {({ pressed }) => (
             <>
               <View style={[styles.navIconPill, activeTab === 'settings' && styles.navIconPillActive, pressed && styles.navIconPillPressed]}>
-                <Settings size={20} color={activeTab === 'settings' ? '#2563EB' : '#64748B'} />
+                <Settings size={20} color={ink(activeTab === 'settings' ? '#2563EB' : '#64748B')} />
                 {receivedInvitations.length > 0 && (
                   <View style={styles.navBadge}>
                     <Text style={styles.navBadgeText}>
@@ -3313,7 +3364,7 @@ function MobileApp() {
             <View style={styles.actionModalCard}>
               <View style={styles.leaveConfirmHeader}>
                 <View style={styles.leaveConfirmIconBadge}>
-                  <LogOut size={20} color="#DC2626" />
+                  <LogOut size={20} color={ink("#DC2626")} />
                 </View>
                 <View style={{ flex: 1 }}>
                   <Text style={styles.modalTitle}>
@@ -3333,7 +3384,7 @@ function MobileApp() {
                   onPress={() => setLeaveHouseTarget(null)}
                   style={({ pressed }) => [
                     styles.leaveCancelBtn,
-                    pressed && !leavingHouse && { backgroundColor: '#CBD5E1' },
+                    pressed && !leavingHouse && { backgroundColor: surface('#CBD5E1') },
                     leavingHouse && { opacity: 0.6 },
                   ]}
                 >
@@ -3344,7 +3395,7 @@ function MobileApp() {
                   onPress={() => void confirmLeaveHouse()}
                   style={({ pressed }) => [
                     styles.leaveConfirmBtn,
-                    pressed && !leavingHouse && { backgroundColor: '#B91C1C' },
+                    pressed && !leavingHouse && { backgroundColor: surface('#B91C1C') },
                     leavingHouse && { opacity: 0.7 },
                   ]}
                 >
@@ -3369,8 +3420,8 @@ function MobileApp() {
             <View style={styles.actionModalCard}>
               <View style={styles.modalHeader}>
                 <View style={styles.modalHeaderTitleGroup}>
-                  <View style={[styles.langModalIconBox, { backgroundColor: '#EFF6FF' }]}>
-                    <Home size={18} color="#2563EB" />
+                  <View style={[styles.langModalIconBox, { backgroundColor: surface('#EFF6FF') }]}>
+                    <Home size={18} color={ink("#2563EB")} />
                   </View>
                   <Text style={styles.modalTitle}>
                     {isVI ? 'Ngôi nhà của tôi' : 'My Homes'}
@@ -3379,11 +3430,11 @@ function MobileApp() {
                 <Pressable
                   style={({ pressed }) => [
                     styles.modalCloseBtn,
-                    pressed && { backgroundColor: '#CBD5E1' },
+                    pressed && { backgroundColor: surface('#CBD5E1') },
                   ]}
                   onPress={() => setShowHousePicker(false)}
                 >
-                  <X size={18} color="#64748B" />
+                  <X size={18} color={ink("#64748B")} />
                 </Pressable>
               </View>
 
@@ -3411,7 +3462,7 @@ function MobileApp() {
                         <Pressable
                           style={({ pressed }) => [
                             styles.houseModalSelectArea,
-                            pressed && { backgroundColor: '#E2E8F0' },
+                            pressed && { backgroundColor: surface('#E2E8F0') },
                           ]}
                           onPress={() => {
                             setShowHousePicker(false);
@@ -3430,7 +3481,7 @@ function MobileApp() {
                               )}
                             </Text>
                           </View>
-                          {isSelected && <Check size={17} color="#2563EB" />}
+                          {isSelected && <Check size={17} color={ink("#2563EB")} />}
                         </Pressable>
 
                         {canLeave && (
@@ -3440,10 +3491,10 @@ function MobileApp() {
                             accessibilityLabel={isVI ? `Rời nhà ${house.house.houseName}` : `Leave ${house.house.houseName}`}
                             style={({ pressed }) => [
                               styles.leaveHouseIconBtn,
-                              pressed && { backgroundColor: '#FECACA', borderColor: '#F87171' },
+                              pressed && { backgroundColor: surface('#FECACA'), borderColor: edge('#F87171') },
                             ]}
                           >
-                            <LogOut size={16} color="#DC2626" />
+                            <LogOut size={16} color={ink("#DC2626")} />
                           </Pressable>
                         )}
                       </View>
@@ -3455,7 +3506,7 @@ function MobileApp() {
               <Pressable
                 style={({ pressed }) => [
                   styles.modalPrimaryBtn,
-                  pressed && { backgroundColor: '#1D4ED8' },
+                  pressed && { backgroundColor: surface('#1D4ED8') },
                 ]}
                 onPress={() => setShowHousePicker(false)}
               >
@@ -3480,7 +3531,7 @@ function MobileApp() {
             <View style={styles.actionModalCard}>
               <View style={styles.leaveConfirmHeader}>
                 <View style={styles.leaveConfirmIconBadge}>
-                  <LogOut size={20} color="#DC2626" />
+                  <LogOut size={20} color={ink("#DC2626")} />
                 </View>
                 <View style={{ flex: 1 }}>
                   <Text style={styles.modalTitle}>
@@ -3500,7 +3551,7 @@ function MobileApp() {
                   onPress={() => setLeaveHouseTarget(null)}
                   style={({ pressed }) => [
                     styles.leaveCancelBtn,
-                    pressed && !leavingHouse && { backgroundColor: '#CBD5E1' },
+                    pressed && !leavingHouse && { backgroundColor: surface('#CBD5E1') },
                     leavingHouse && { opacity: 0.6 },
                   ]}
                 >
@@ -3511,7 +3562,7 @@ function MobileApp() {
                   onPress={() => void confirmLeaveHouse()}
                   style={({ pressed }) => [
                     styles.leaveConfirmBtn,
-                    pressed && !leavingHouse && { backgroundColor: '#B91C1C' },
+                    pressed && !leavingHouse && { backgroundColor: surface('#B91C1C') },
                     leavingHouse && { opacity: 0.7 },
                   ]}
                 >
@@ -3666,7 +3717,7 @@ function MobileApp() {
   );
 }
 
-const styles = StyleSheet.create({
+const lightStyles = StyleSheet.create({
   container: {
     flex: 1,
     backgroundColor: colors.bg,
@@ -4550,6 +4601,16 @@ const styles = StyleSheet.create({
     paddingBottom: 24,
     justifyContent: 'center',
   },
+  themeButton: {
+    height: 36,
+    width: 36,
+    borderRadius: 18,
+    backgroundColor: colors.surface,
+    borderWidth: 1,
+    borderColor: colors.border,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
   authTopBarRow: {
     flexDirection: 'row',
     alignItems: 'center',
@@ -4837,7 +4898,6 @@ const styles = StyleSheet.create({
     flexDirection: 'row',
     alignItems: 'center',
     gap: 6,
-    marginBottom: 14,
     paddingVertical: 6,
   },
   regBackBtnText: {
@@ -5122,11 +5182,14 @@ const styles = StyleSheet.create({
   },
   langFlagText: {
     fontSize: 22,
+    color: colors.text,
   },
   langNativeRow: {
     flexDirection: 'row',
+    flexWrap: 'wrap',
     alignItems: 'center',
     gap: 8,
+    rowGap: 4,
   },
   langNativeName: {
     fontSize: 14,
@@ -5436,6 +5499,7 @@ class MobileErrorBoundary extends React.Component<
   { children: React.ReactNode },
   { hasError: boolean }
 > {
+  static contextType = ThemeContext;
   state = { hasError: false };
 
   static getDerivedStateFromError(): { hasError: boolean } {
@@ -5448,11 +5512,12 @@ class MobileErrorBoundary extends React.Component<
 
   render() {
     if (this.state.hasError) {
+      const { surface, ink, edge } = this.context as React.ContextType<typeof ThemeContext>;
       return (
         <SafeAreaView
           style={{
             flex: 1,
-            backgroundColor: '#F8FAFC',
+            backgroundColor: surface('#F8FAFC'),
             alignItems: 'center',
             justifyContent: 'center',
             padding: 24,
@@ -5460,22 +5525,22 @@ class MobileErrorBoundary extends React.Component<
         >
           <View
             style={{
-              backgroundColor: '#FFFFFF',
+              backgroundColor: surface('#FFFFFF'),
               borderRadius: 20,
               padding: 24,
               width: '100%',
               maxWidth: 360,
               alignItems: 'center',
               borderWidth: 1,
-              borderColor: '#E2E8F0',
+              borderColor: edge('#E2E8F0'),
             }}
           >
-            <AlertCircle size={32} color="#DC2626" />
+            <AlertCircle size={32} color={ink('#DC2626')} />
             <Text
               style={{
                 fontSize: 17,
                 fontWeight: '700',
-                color: '#0F172A',
+                color: ink('#0F172A'),
                 marginTop: 12,
                 textAlign: 'center',
               }}
@@ -5485,7 +5550,7 @@ class MobileErrorBoundary extends React.Component<
             <Text
               style={{
                 fontSize: 13,
-                color: '#475569',
+                color: ink('#475569'),
                 marginTop: 8,
                 textAlign: 'center',
                 lineHeight: 19,
@@ -5520,11 +5585,13 @@ class MobileErrorBoundary extends React.Component<
 export default function App() {
   return (
     <SafeAreaProvider>
-      <ToastProvider bottomOffset={92}>
-        <MobileErrorBoundary>
-          <MobileApp />
-        </MobileErrorBoundary>
-      </ToastProvider>
+      <ThemeProvider>
+        <ToastProvider bottomOffset={92}>
+          <MobileErrorBoundary>
+            <MobileApp />
+          </MobileErrorBoundary>
+        </ToastProvider>
+      </ThemeProvider>
     </SafeAreaProvider>
   );
 }

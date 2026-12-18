@@ -1,6 +1,15 @@
 # Tiến Độ & Nhật Ký Kiểm Tra (`FE-Mobile-HSMIBot`)
 
-Cập nhật lần cuối: **2026-12-12** (Asia/Ho_Chi_Minh).
+Cập nhật lần cuối: **2026-12-18** (Asia/Ho_Chi_Minh).
+
+## Giao diện sáng và tối trên Mobile (18/12/2026)
+
+- Đổi giao diện ở luồng đăng nhập và mục Cài đặt, hỗ trợ tiếng Việt và tiếng Anh. Ghi nhớ trên thiết bị, mặc định sáng. Chỉ giữ thông báo đổi giao diện gần nhất khi bật tắt liên tiếp.
+- Áp dụng bảng màu vào năm tab chính, trợ lý, cài đặt giọng đọc, cảm biến, biểu mẫu, thông báo và trạng thái chờ. Giữ nền gốc bên dưới ảnh bản đồ và giữ nguyên màu ảnh, camera, đường đi.
+- Kiểm tra TypeScript và 124 bài kiểm thử đều đạt. Bốn bài mới kiểm tra lựa chọn đã lưu, kiểu giao diện gốc, màu nút và độ tương phản chữ.
+- Đã cài đè APK trên máy ảo Android 14, thử đổi giao diện tại màn hình đăng nhập, mở đăng ký, chọn ngôn ngữ và đóng hẳn rồi mở lại để kiểm tra ghi nhớ. Điều chỉnh phần mô tả ngôn ngữ và dòng giới thiệu trên màn hình hẹp.
+- Với dữ liệu mẫu trên React Native Web, đã kiểm tra năm tab, trợ lý, chọn giọng, cảm biến, tạo nhiệm vụ, quản lý thành viên, lời mời, hồ sơ, đổi mật khẩu, ngôn ngữ và thông báo khi đổi giao diện nhanh. So sánh vùng bản đồ mẫu dưới thanh điều khiển cho kết quả giống nhau ở hai chế độ.
+- Đã xuất gói JavaScript cho iOS. Chưa kiểm tra trên iPhone, Android thật, phiên đăng nhập thật hoặc hộp thoại xác nhận của hệ điều hành sau đăng nhập.
 
 ## Quy chuẩn UX & Phân quyền 7 chức năng (`specs/PERMISSIONS_UX.md`)
 

@@ -1,3 +1,4 @@
+import { useAppTheme } from '../../theme/ThemeProvider';
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   ActivityIndicator,
@@ -91,6 +92,7 @@ import {
   voiceControlStatus,
 } from './assistantCommandHelpers';
 import { useReplyVoice } from './useReplyVoice';
+import { VoiceSheet } from './VoiceSheet';
 
 function formatAssistantReply(raw: string, vi: boolean): string {
   const cleaned = raw
@@ -168,6 +170,7 @@ function makeCorrelationId(): string {
 }
 
 interface RobotAssistantScreenProps {
+  accountId?: number | null;
   house: HouseDetail | null;
   robotConnected: boolean;
   robotCommandAccess: AccessState;
@@ -177,6 +180,7 @@ interface RobotAssistantScreenProps {
 }
 
 export const RobotAssistantScreen: React.FC<RobotAssistantScreenProps> = ({
+  accountId,
   house,
   robotConnected,
   robotCommandAccess,
@@ -184,6 +188,8 @@ export const RobotAssistantScreen: React.FC<RobotAssistantScreenProps> = ({
   lang,
   onBack,
 }) => {
+  const { themed, surface, ink, edge } = useAppTheme();
+  const styles = themed(lightStyles);
   const vi = lang === 'vi';
   const houseId = house?.house.houseId ?? null;
   const canUseAssistant = robotCommandAccess === 'allowed';
@@ -210,7 +216,8 @@ export const RobotAssistantScreen: React.FC<RobotAssistantScreenProps> = ({
 
   // History drawer state (7 -> Show More button disappears +10 -> infinite scroll)
   const [historyOpen, setHistoryOpen] = useState(false);
-  const replyVoice = useReplyVoice(vi, !!houseId && canUseAssistant && !historyOpen);
+  const [voiceOpen, setVoiceOpen] = useState(false);
+  const replyVoice = useReplyVoice(vi, !!houseId && canUseAssistant && !historyOpen, accountId);
   const [searchQuery, setSearchQuery] = useState('');
   const [visibleCount, setVisibleCount] = useState(INITIAL_HISTORY_LIMIT);
   const [hasClickedShowMore, setHasClickedShowMore] = useState(false);
@@ -1109,8 +1116,8 @@ export const RobotAssistantScreen: React.FC<RobotAssistantScreenProps> = ({
     return (
       <View style={styles.vcCard}>
         <View style={styles.vcStatusRow}>
-          <View style={[styles.vcStatusPill, { backgroundColor: statusPillStyle.bg }]}>
-            <Text style={[styles.vcStatusText, { color: statusPillStyle.fg }]}>
+          <View style={[styles.vcStatusPill, { backgroundColor: surface(statusPillStyle.bg) }]}>
+            <Text style={[styles.vcStatusText, { color: ink(statusPillStyle.fg) }]}>
               {formatVoiceStatusLabel(vc.status, vc.executionState, vc.intent, vi)}
             </Text>
           </View>
@@ -1153,7 +1160,7 @@ export const RobotAssistantScreen: React.FC<RobotAssistantScreenProps> = ({
               multiline
               editable={!sending}
               placeholder={vi ? 'Nhập lời nhắn...' : 'Type message...'}
-              placeholderTextColor={colors.textLight}
+              placeholderTextColor={ink(colors.textLight)}
               style={styles.speakDraftInput}
             />
             <View style={styles.speakDraftFooter}>
@@ -1251,7 +1258,7 @@ export const RobotAssistantScreen: React.FC<RobotAssistantScreenProps> = ({
                       onPress={() => handleToggle(zone.id, 'ZONE')}
                       style={[styles.zonePill, zoneSelected && styles.zonePillSelected]}
                     >
-                      {zoneSelected && <Check size={13} color="#5B21B6" />}
+                      {zoneSelected && <Check size={13} color={ink("#5B21B6")} />}
                       <Text style={[styles.zonePillText, zoneSelected && styles.zonePillTextSelected]}>
                         {vi ? 'Khu vực' : 'Area'}: {zone.label}
                       </Text>
@@ -1272,7 +1279,7 @@ export const RobotAssistantScreen: React.FC<RobotAssistantScreenProps> = ({
                                 zoneSelected && styles.endpointPillMuted,
                               ]}
                             >
-                              {childSelected && <Check size={12} color="#0369A1" />}
+                              {childSelected && <Check size={12} color={ink("#0369A1")} />}
                               <Text
                                 style={[
                                   styles.endpointPillText,
@@ -1304,7 +1311,7 @@ export const RobotAssistantScreen: React.FC<RobotAssistantScreenProps> = ({
                       onPress={() => handleToggle(opt.id, 'ENDPOINT')}
                       style={[styles.endpointPill, selected && styles.endpointPillSelected]}
                     >
-                      {selected && <Check size={12} color="#0369A1" />}
+                      {selected && <Check size={12} color={ink("#0369A1")} />}
                       <Text
                         style={[styles.endpointPillText, selected && styles.endpointPillTextSelected]}
                       >
@@ -1425,7 +1432,7 @@ export const RobotAssistantScreen: React.FC<RobotAssistantScreenProps> = ({
             style={styles.headerIconBtn}
             accessibilityLabel={vi ? 'Quay lại' : 'Back'}
           >
-            <ArrowLeft size={19} color={colors.text} />
+            <ArrowLeft size={19} color={ink(colors.text)} />
           </TouchableOpacity>
           {canUseAssistant && (
             <TouchableOpacity
@@ -1433,7 +1440,7 @@ export const RobotAssistantScreen: React.FC<RobotAssistantScreenProps> = ({
               style={styles.headerIconBtn}
               accessibilityLabel={vi ? 'Lịch sử hội thoại' : 'Conversation history'}
             >
-              <PanelLeft size={19} color={colors.text} />
+              <PanelLeft size={19} color={ink(colors.text)} />
             </TouchableOpacity>
           )}
         </View>
@@ -1451,11 +1458,11 @@ export const RobotAssistantScreen: React.FC<RobotAssistantScreenProps> = ({
               style={[
                 styles.statusDot,
                 {
-                  backgroundColor: sending
+                  backgroundColor: surface(sending
                     ? colors.primary
                     : robotConnected
                     ? colors.success
-                    : colors.textLight,
+                    : colors.textLight),
                 },
               ]}
             />
@@ -1479,13 +1486,18 @@ export const RobotAssistantScreen: React.FC<RobotAssistantScreenProps> = ({
         {canUseAssistant ? (
           <View style={styles.headerLeft}>
             <TouchableOpacity
-              onPress={replyVoice.toggle}
-              style={replyVoice.enabled ? styles.newChatBtn : styles.headerIconBtn}
-              accessibilityRole="switch"
-              accessibilityState={{ checked: replyVoice.enabled }}
-              accessibilityLabel={vi ? 'Tự động đọc câu trả lời' : 'Read replies aloud'}
+              onPress={() => {
+                Keyboard.dismiss();
+                void replyVoice.stop();
+                setVoiceOpen(true);
+              }}
+              disabled={isListening || sending || !replyVoice.ready}
+              style={[replyVoice.settings.enabled ? styles.newChatBtn : styles.headerIconBtn,
+                (isListening || sending || !replyVoice.ready) && styles.disabledBtn]}
+              accessibilityRole="button"
+              accessibilityLabel={vi ? 'Cài đặt giọng đọc' : 'Voice settings'}
             >
-              {replyVoice.enabled ? <Volume2 size={18} color={colors.primary} /> : <VolumeX size={18} color={colors.textMuted} />}
+              {replyVoice.settings.enabled ? <Volume2 size={18} color={ink(colors.primary)} /> : <VolumeX size={18} color={ink(colors.textMuted)} />}
             </TouchableOpacity>
             <TouchableOpacity
               onPress={handleNewConversation}
@@ -1493,7 +1505,7 @@ export const RobotAssistantScreen: React.FC<RobotAssistantScreenProps> = ({
               style={[styles.newChatBtn, (!houseId || sending) && styles.disabledBtn]}
               accessibilityLabel={vi ? 'Cuộc trò chuyện mới' : 'New chat'}
             >
-              <MessageSquarePlus size={18} color={colors.primary} />
+              <MessageSquarePlus size={18} color={ink(colors.primary)} />
             </TouchableOpacity>
           </View>
         ) : (
@@ -1508,7 +1520,7 @@ export const RobotAssistantScreen: React.FC<RobotAssistantScreenProps> = ({
       >
         {!houseId ? (
           <View style={styles.centerEmpty}>
-            <Bot size={36} color={colors.textLight} />
+            <Bot size={36} color={ink(colors.textLight)} />
             <Text style={styles.emptyTitle}>
               {vi ? 'Bạn chưa kết nối ngôi nhà nào' : 'No Home Selected'}
             </Text>
@@ -1542,7 +1554,7 @@ export const RobotAssistantScreen: React.FC<RobotAssistantScreenProps> = ({
             {messages.length === 0 ? (
               <View style={styles.welcomeWrap}>
                 <View style={styles.welcomeIcon}>
-                  <Sparkles size={26} color={colors.primary} />
+                  <Sparkles size={26} color={ink(colors.primary)} />
                 </View>
                 <Text style={styles.welcomeTitle}>
                   {vi ? 'Tôi có thể giúp gì cho ngôi nhà của bạn?' : 'How can I help around your home?'}
@@ -1596,7 +1608,7 @@ export const RobotAssistantScreen: React.FC<RobotAssistantScreenProps> = ({
                     >
                       {!isUser && (
                         <View style={styles.botAvatar}>
-                          <Bot size={15} color={colors.primary} />
+                          <Bot size={15} color={ink(colors.primary)} />
                         </View>
                       )}
                       <View style={[styles.bubble, isUser ? styles.bubbleUser : styles.bubbleBot]}>
@@ -1608,10 +1620,10 @@ export const RobotAssistantScreen: React.FC<RobotAssistantScreenProps> = ({
                           <View
                             style={[
                               styles.stageBadge,
-                              { backgroundColor: badge!.bg, borderColor: badge!.border },
+                              { backgroundColor: surface(badge!.bg), borderColor: edge(badge!.border) },
                             ]}
                           >
-                            <Text style={[styles.stageBadgeText, { color: badge!.fg }]}>
+                            <Text style={[styles.stageBadgeText, { color: ink(badge!.fg) }]}>
                               {formatCommandStageLabel(msg.commandStage!, vi)}
                             </Text>
                           </View>
@@ -1644,8 +1656,8 @@ export const RobotAssistantScreen: React.FC<RobotAssistantScreenProps> = ({
                               accessibilityLabel={playing ? (vi ? 'Dừng đọc' : 'Stop reading') : (vi ? 'Nghe câu trả lời' : 'Play reply')}
                               onPress={() => playing ? void replyVoice.stop() : void replyVoice.read(playbackId, msg.text, true)}
                             >
-                              {playing ? <Square size={12} fill={colors.primary} color={colors.primary} />
-                                : <Volume2 size={15} color={isListening ? colors.textLight : colors.primary} />}
+                              {playing ? <Square size={12} fill={colors.primary} color={ink(colors.primary)} />
+                                : <Volume2 size={15} color={ink(isListening ? colors.textLight : colors.primary)} />}
                               <Text style={[styles.replayLabel, isListening && styles.disabledBtn]}>
                                 {playing ? (vi ? 'Dừng đọc' : 'Stop') : (vi ? 'Nghe lại' : 'Listen')}
                               </Text>
@@ -1653,11 +1665,11 @@ export const RobotAssistantScreen: React.FC<RobotAssistantScreenProps> = ({
                           )}
                           {msg.inputType === 'VOICE' && (
                             <View style={styles.voiceOriginTag}>
-                              <Mic size={10} color={isUser ? '#E0F2FE' : '#0284C7'} />
+                              <Mic size={10} color={ink(isUser ? '#E0F2FE' : '#0284C7')} />
                               <Text
                                 style={[
                                   styles.voiceOriginText,
-                                  isUser && { color: '#E0F2FE' },
+                                  isUser && { color: ink('#E0F2FE') },
                                 ]}
                               >
                                 {vi ? 'Giọng nói' : 'Voice'}
@@ -1678,10 +1690,10 @@ export const RobotAssistantScreen: React.FC<RobotAssistantScreenProps> = ({
             {sending && !!processingLabel && (
               <View style={[styles.bubbleRow, styles.bubbleRowBot]}>
                 <View style={styles.botAvatar}>
-                  <Bot size={15} color={colors.primary} />
+                  <Bot size={15} color={ink(colors.primary)} />
                 </View>
                 <View style={[styles.bubble, styles.bubbleBot, styles.typingBubble]}>
-                  <ActivityIndicator size="small" color={colors.primary} />
+                  <ActivityIndicator size="small" color={ink(colors.primary)} />
                   <Text style={styles.typingText}>
                     {processingLabel || (vi ? 'Đang xử lý yêu cầu...' : 'Processing...')}
                   </Text>
@@ -1710,7 +1722,7 @@ export const RobotAssistantScreen: React.FC<RobotAssistantScreenProps> = ({
                 <Text
                   style={[
                     styles.speechBannerText,
-                    speechError && { color: '#991B1B' },
+                    speechError && { color: ink('#991B1B') },
                   ]}
                 >
                   {speechNotice}
@@ -1736,7 +1748,7 @@ export const RobotAssistantScreen: React.FC<RobotAssistantScreenProps> = ({
                     style={styles.speechDismissBtn}
                     accessibilityLabel={vi ? 'Đóng thông báo' : 'Dismiss'}
                   >
-                    <X size={14} color={speechError ? '#991B1B' : '#475569'} />
+                    <X size={14} color={ink(speechError ? '#991B1B' : '#475569')} />
                   </TouchableOpacity>
                 )}
               </View>
@@ -1764,7 +1776,7 @@ export const RobotAssistantScreen: React.FC<RobotAssistantScreenProps> = ({
                 {isListening ? (
                   <MicOff size={18} color={colors.white} />
                 ) : (
-                  <Mic size={18} color="#0284C7" />
+                  <Mic size={18} color={ink("#0284C7")} />
                 )}
               </TouchableOpacity>
               <TextInput
@@ -1785,7 +1797,7 @@ export const RobotAssistantScreen: React.FC<RobotAssistantScreenProps> = ({
                     ? 'Ví dụ: Tuần tra phòng khách, về trạm sạc...'
                     : 'Example: Patrol living room, dock...'
                 }
-                placeholderTextColor={colors.textLight}
+                placeholderTextColor={ink(colors.textLight)}
                 style={styles.composerInput}
                 multiline
                 maxLength={500}
@@ -1812,6 +1824,10 @@ export const RobotAssistantScreen: React.FC<RobotAssistantScreenProps> = ({
         )}
       </KeyboardAvoidingView>
 
+      {voiceOpen && canUseAssistant && (
+        <VoiceSheet vi={vi} voice={replyVoice} onClose={() => setVoiceOpen(false)} />
+      )}
+
       {/* Left History Drawer (Max 7 -> Show More button disappears +10 -> Infinite Scroll) */}
       <Modal
         visible={historyOpen}
@@ -1826,7 +1842,7 @@ export const RobotAssistantScreen: React.FC<RobotAssistantScreenProps> = ({
                 {vi ? 'Lịch sử trò chuyện' : 'Chat History'}
               </Text>
               <TouchableOpacity onPress={() => setHistoryOpen(false)} style={styles.headerIconBtn}>
-                <X size={18} color={colors.text} />
+                <X size={18} color={ink(colors.text)} />
               </TouchableOpacity>
             </View>
 
@@ -1842,17 +1858,17 @@ export const RobotAssistantScreen: React.FC<RobotAssistantScreenProps> = ({
             </TouchableOpacity>
 
             <View style={styles.drawerSearchWrap}>
-              <Search size={15} color={colors.textLight} />
+              <Search size={15} color={ink(colors.textLight)} />
               <TextInput
                 value={searchQuery}
                 onChangeText={setSearchQuery}
                 placeholder={vi ? 'Tìm cuộc trò chuyện...' : 'Search conversations...'}
-                placeholderTextColor={colors.textLight}
+                placeholderTextColor={ink(colors.textLight)}
                 style={styles.drawerSearchInput}
               />
               {Boolean(searchQuery) && (
                 <TouchableOpacity onPress={() => setSearchQuery('')} style={styles.clearSearchBtn}>
-                  <X size={14} color={colors.textMuted} />
+                  <X size={14} color={ink(colors.textMuted)} />
                 </TouchableOpacity>
               )}
             </View>
@@ -1902,7 +1918,7 @@ export const RobotAssistantScreen: React.FC<RobotAssistantScreenProps> = ({
                     {isOpening ? (
                       <ActivityIndicator
                         size="small"
-                        color={colors.primary}
+                        color={ink(colors.primary)}
                         style={{ marginRight: 6 }}
                       />
                     ) : (
@@ -1913,9 +1929,9 @@ export const RobotAssistantScreen: React.FC<RobotAssistantScreenProps> = ({
                         accessibilityLabel={vi ? 'Xóa cuộc trò chuyện' : 'Delete conversation'}
                       >
                         {isDeleting ? (
-                          <ActivityIndicator size="small" color={colors.danger} />
+                          <ActivityIndicator size="small" color={ink(colors.danger)} />
                         ) : (
-                          <Trash2 size={15} color={colors.textLight} />
+                          <Trash2 size={15} color={ink(colors.textLight)} />
                         )}
                       </TouchableOpacity>
                     )}
@@ -1935,7 +1951,7 @@ export const RobotAssistantScreen: React.FC<RobotAssistantScreenProps> = ({
                   )}
                   {loadingMoreHistory && (
                     <View style={styles.loadingMoreRow}>
-                      <ActivityIndicator size="small" color={colors.primary} />
+                      <ActivityIndicator size="small" color={ink(colors.primary)} />
                       <Text style={styles.loadingMoreText}>
                         {vi ? 'Đang tải thêm...' : 'Loading more...'}
                       </Text>
@@ -1966,7 +1982,7 @@ export const RobotAssistantScreen: React.FC<RobotAssistantScreenProps> = ({
           <View style={styles.confirmModalCard}>
             <View style={styles.confirmModalHeader}>
               <View style={styles.confirmDeleteIcon}>
-                <AlertTriangle size={20} color="#DC2626" />
+                <AlertTriangle size={20} color={ink("#DC2626")} />
               </View>
               <View style={{ flex: 1, gap: 4 }}>
                 <Text style={styles.confirmModalTitle}>
@@ -2008,7 +2024,7 @@ export const RobotAssistantScreen: React.FC<RobotAssistantScreenProps> = ({
   );
 };
 
-const styles = StyleSheet.create({
+const lightStyles = StyleSheet.create({
   container: { flex: 1, backgroundColor: colors.bg },
   flexOne: { flex: 1 },
   header: {
