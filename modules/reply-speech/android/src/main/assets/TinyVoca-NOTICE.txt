@@ -1,0 +1,7 @@
+Tiny Voca Vi by datmt (Apache License 2.0)
+https://github.com/datmt/tiny-voca-vi/tree/e8c71719fef64f2bafe6df7beb626be4cd81e5d7
+Vietnamese phoneme conversion is adapted from web/g2p.ts. The app uses its own normalization and prosody. No English lexicon is included.
+Optional model v0.2.4, distributed by the author via Hugging Face
+https://huggingface.co/datmt24/tiny-voca-vi/tree/40703fc2ed3a846139b9d33adad60646433585e0
+Architecture based on n4ze3m/tiny-voca. The author used synthetic speech from VoxCPM2 and Vietnamese Wikipedia sentences for training. See TinyVoca-LICENSE.txt.
+Voice styles are original HSMIBot settings. They are not official voices from the model author.

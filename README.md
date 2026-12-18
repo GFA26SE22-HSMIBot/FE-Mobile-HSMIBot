@@ -12,7 +12,11 @@
 
 ## Trợ lý Robot
 
-Từ Trang chủ, mở Trợ lý Robot, nhập yêu cầu hoặc dùng micro rồi bấm gửi. Điện thoại tự đọc câu trả lời mới. Biểu tượng loa ở đầu màn hình bật hoặc tắt tính năng này và lưu lựa chọn trên máy. Mỗi câu trả lời có nút Nghe lại hoặc Dừng đọc. Mở lịch sử sẽ không tự phát lại các câu cũ.
+Từ Trang chủ, mở Trợ lý Robot, nhập yêu cầu hoặc dùng micro rồi bấm gửi. Chạm biểu tượng loa ở đầu màn hình để bật hoặc tắt tự động đọc, nghe thử, chỉnh tốc độ và cao độ. Bấm Lưu lựa chọn để ghi nhớ riêng cho tài khoản trên máy. Mỗi câu trả lời có nút Nghe lại hoặc Dừng đọc. Mở lịch sử sẽ không tự phát lại các câu cũ.
+
+Trên Android với giao diện tiếng Việt, chọn Tải gói giọng để dùng Sakura, Yuki, Kaito, HSMIBot và hai giọng tự nhiên. Gói 14,3 MB dùng chung trên máy, được kiểm tra trước khi cài và có thể xóa trong bảng chọn giọng. Tin nhắn được chuyển thành âm thanh ngay trên máy khi dùng gói này. Chức năng trò chuyện và điều khiển robot vẫn cần kết nối đến máy chủ.
+
+Gói sử dụng [Tiny Voca Vi v0.2.4](https://huggingface.co/datmt24/tiny-voca-vi/tree/40703fc2ed3a846139b9d33adad60646433585e0) và ONNX Runtime Android. Các phong cách Anime do HSMIBot điều chỉnh nhịp điệu và cách nhấn giọng từ hai giọng tổng hợp. Xem nguồn và giấy phép tại [thư mục thông tin bản quyền](modules/reply-speech/android/src/main/assets/).
 
 Điện thoại ưu tiên giọng đọc của hệ thống. Trên Android, khi bộ đọc mặc định thiếu giọng phù hợp, ứng dụng thử dùng giọng Google trên máy và giữ nguyên cài đặt chung. Máy có thể cần mạng để tải giọng lần đầu. Nếu màn hình hiện Dừng đọc mà bạn không nghe thấy tiếng, hãy tăng âm lượng Đa phương tiện. Muốn gửi lời nhắn đến loa của robot trong nhà, dùng lệnh “Nói qua loa” và kiểm tra nội dung trước khi xác nhận.
 

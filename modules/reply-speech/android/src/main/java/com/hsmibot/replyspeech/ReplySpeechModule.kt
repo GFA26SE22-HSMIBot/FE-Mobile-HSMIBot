@@ -16,16 +16,37 @@ class ReplySpeechModule : Module() {
   private var engine: TextToSpeech? = null
   private var pending: Promise? = null
   private val timeout = Runnable { finish("failed") }
+  private val player = TinyVoice()
+  private val pack = lazy { VoicePack(requireNotNull(appContext.reactContext).applicationContext) }
+  private var rate = 1f
+  private var pitch = 1f
 
   override fun definition() = ModuleDefinition {
     Name("ReplySpeech")
 
-    AsyncFunction("read") { text: String, language: String, promise: Promise ->
-      main.post { start(text, Locale.forLanguageTag(language), promise) }
+    AsyncFunction("read") { text: String, language: String, speed: Double, tone: Double, promise: Promise ->
+      main.post {
+        rate = speed.toFloat().coerceIn(0.7f, 1.5f)
+        pitch = tone.toFloat().coerceIn(0.65f, 1.6f)
+        start(text, Locale.forLanguageTag(language), promise)
+      }
       Unit
     }
 
+    AsyncFunction("packState") { pack.value.state() }
+    AsyncFunction("installPack") { promise: Promise -> pack.value.install(promise) }
+    AsyncFunction("removePack") {
+      player.release()
+      pack.value.state() == 100 && pack.value.file.delete()
+    }
+    AsyncFunction("playPack") { payload: String, promise: Promise ->
+      if (pack.value.state() == 100) player.play(pack.value.file, payload, promise)
+      else promise.resolve("missing")
+    }
+    AsyncFunction("releasePack") { player.release() }
+
     AsyncFunction("stop") { promise: Promise ->
+      player.stop()
       main.post {
         finish("stopped")
         promise.resolve()
@@ -33,8 +54,12 @@ class ReplySpeechModule : Module() {
       Unit
     }
 
-    OnActivityDestroys { main.post { finish("stopped") } }
-    OnDestroy { main.post { finish("stopped") } }
+    OnActivityDestroys { player.stop(); main.post { finish("stopped") } }
+    OnDestroy {
+      player.close()
+      if (pack.isInitialized()) pack.value.close()
+      main.post { finish("stopped") }
+    }
   }
 
   private fun finish(result: String) {
@@ -84,7 +109,8 @@ class ReplySpeechModule : Module() {
         TextToSpeech.Engine.KEY_FEATURE_NOT_INSTALLED !in it.features.orEmpty()
     }.minWithOrNull(compareBy({ it.locale.country != locale.country }, { it.name }))
     if (local != null) tts.voice = local
-    tts.setSpeechRate(0.97f)
+    tts.setSpeechRate(rate)
+    tts.setPitch(pitch)
     tts.setOnUtteranceProgressListener(object : UtteranceProgressListener() {
       override fun onStart(id: String) {
         main.post {

@@ -91,6 +91,7 @@ import {
   voiceControlStatus,
 } from './assistantCommandHelpers';
 import { useReplyVoice } from './useReplyVoice';
+import { VoiceSheet } from './VoiceSheet';
 
 function formatAssistantReply(raw: string, vi: boolean): string {
   const cleaned = raw
@@ -168,6 +169,7 @@ function makeCorrelationId(): string {
 }
 
 interface RobotAssistantScreenProps {
+  accountId?: number | null;
   house: HouseDetail | null;
   robotConnected: boolean;
   robotCommandAccess: AccessState;
@@ -177,6 +179,7 @@ interface RobotAssistantScreenProps {
 }
 
 export const RobotAssistantScreen: React.FC<RobotAssistantScreenProps> = ({
+  accountId,
   house,
   robotConnected,
   robotCommandAccess,
@@ -210,7 +213,8 @@ export const RobotAssistantScreen: React.FC<RobotAssistantScreenProps> = ({
 
   // History drawer state (7 -> Show More button disappears +10 -> infinite scroll)
   const [historyOpen, setHistoryOpen] = useState(false);
-  const replyVoice = useReplyVoice(vi, !!houseId && canUseAssistant && !historyOpen);
+  const [voiceOpen, setVoiceOpen] = useState(false);
+  const replyVoice = useReplyVoice(vi, !!houseId && canUseAssistant && !historyOpen, accountId);
   const [searchQuery, setSearchQuery] = useState('');
   const [visibleCount, setVisibleCount] = useState(INITIAL_HISTORY_LIMIT);
   const [hasClickedShowMore, setHasClickedShowMore] = useState(false);
@@ -1479,13 +1483,18 @@ export const RobotAssistantScreen: React.FC<RobotAssistantScreenProps> = ({
         {canUseAssistant ? (
           <View style={styles.headerLeft}>
             <TouchableOpacity
-              onPress={replyVoice.toggle}
-              style={replyVoice.enabled ? styles.newChatBtn : styles.headerIconBtn}
-              accessibilityRole="switch"
-              accessibilityState={{ checked: replyVoice.enabled }}
-              accessibilityLabel={vi ? 'Tự động đọc câu trả lời' : 'Read replies aloud'}
+              onPress={() => {
+                Keyboard.dismiss();
+                void replyVoice.stop();
+                setVoiceOpen(true);
+              }}
+              disabled={isListening || sending || !replyVoice.ready}
+              style={[replyVoice.settings.enabled ? styles.newChatBtn : styles.headerIconBtn,
+                (isListening || sending || !replyVoice.ready) && styles.disabledBtn]}
+              accessibilityRole="button"
+              accessibilityLabel={vi ? 'Cài đặt giọng đọc' : 'Voice settings'}
             >
-              {replyVoice.enabled ? <Volume2 size={18} color={colors.primary} /> : <VolumeX size={18} color={colors.textMuted} />}
+              {replyVoice.settings.enabled ? <Volume2 size={18} color={colors.primary} /> : <VolumeX size={18} color={colors.textMuted} />}
             </TouchableOpacity>
             <TouchableOpacity
               onPress={handleNewConversation}
@@ -1811,6 +1820,10 @@ export const RobotAssistantScreen: React.FC<RobotAssistantScreenProps> = ({
           </View>
         )}
       </KeyboardAvoidingView>
+
+      {voiceOpen && canUseAssistant && (
+        <VoiceSheet vi={vi} voice={replyVoice} onClose={() => setVoiceOpen(false)} />
+      )}
 
       {/* Left History Drawer (Max 7 -> Show More button disappears +10 -> Infinite Scroll) */}
       <Modal
