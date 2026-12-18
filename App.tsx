@@ -139,6 +139,8 @@ Notifications.setNotificationHandler({
 export type UserRole = 'admin' | 'member'; // admin = Homeowner / Gia chủ, member = Family Member / Thành viên
 export type MobileTab = 'overview' | 'stream' | 'workflow' | 'alerts' | 'settings';
 
+const MQ_ALERT_TYPES = new Set(['GAS', 'AIR_QUALITY', 'GAS_LEAK_SUSPECTED', 'AIR_QUALITY_WARNING']);
+
 const GoogleLogoIcon = () => (
   <Svg width={20} height={20} viewBox="0 0 24 24">
     <Path
@@ -581,7 +583,7 @@ function MobileApp() {
         if (cancelled || selectedHouseIdRef.current !== houseId) return;
 
         setUnreadAlertsCount(res.totalElements ?? res.content.length);
-        const gasAlerts = res.content.filter(alert => alert.type === 'GAS' || alert.type === 'AIR_QUALITY');
+        const gasAlerts = res.content.filter(alert => MQ_ALERT_TYPES.has(alert.type));
         if (gasAlerts.some(alert => gasStatuses.has(alert.id) && gasStatuses.get(alert.id) !== alert.status)) {
           setGasAlertRefreshSignal(signal => signal + 1);
         }
@@ -618,7 +620,7 @@ function MobileApp() {
         const banner = [...incoming.values()].find(alert => alert.severity === 'CRITICAL')
           ?? incoming.values().next().value;
         if (banner) {
-          if ([...incoming.values()].some(alert => alert.type === 'GAS' || alert.type === 'AIR_QUALITY')) {
+          if ([...incoming.values()].some(alert => MQ_ALERT_TYPES.has(alert.type))) {
             setGasAlertRefreshSignal(signal => signal + 1);
           }
           setIncomingBannerAlert(banner);

@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { captureMode, createRuntimeClient, executionMediaIds, executionMedia, RuntimeApiError, TERMINAL, toPage } from '../src/services/runtimeClient.ts';
+import { captureMode, createRuntimeClient, gasPpmReading, executionMediaIds, executionMedia, RuntimeApiError, TERMINAL, toPage } from '../src/services/runtimeClient.ts';
 import type { Workflow, Execution } from '../src/services/runtimeClient.ts';
 
 test('normalizes Workflow envelopes/items and raw Mission pages without losing pagination', () => {
@@ -73,4 +73,14 @@ test('capture preview type is derived from persisted output while media access s
 test('PATROL_ZONE evidence is displayed from each stop media reference', () => {
   const execution={steps:[{outputData:JSON.stringify({action:'PATROL_ZONE',person_detected:true,stops:[{person_count:1,media_id:41},{person_count:0,media_id:null},{person_count:2,media_id:42}]})}]} as Execution;
   assert.deepEqual(executionMedia(execution).map(m=>m.id),[41,42]);
+});
+
+test('MQ cards read ppm from the Pi estimate and never substitute raw ADC', () => {
+  const raw = { status: 'LIVE', value: 213, unit: 'ADC_COUNT', ageMs: 500 };
+  const propane = { gas: 'PROPANE_EQ', calibrationStatus: 'READY', measurementStatus: 'READY', ppm: 650 };
+  assert.deepEqual(gasPpmReading(raw, propane, 'PROPANE_EQ'),
+    { status: 'LIVE', value: 650, unit: 'PPM', ageMs: 500 });
+  assert.equal(gasPpmReading(raw, null, 'PROPANE_EQ'), null);
+  assert.equal(gasPpmReading(raw, { ...propane, gas: 'CO2_EQ' }, 'CO2_EQ'), null);
+  assert.equal(gasPpmReading({ ...raw, status: 'UNAVAILABLE' }, propane, 'PROPANE_EQ'), null);
 });

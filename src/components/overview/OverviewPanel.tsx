@@ -30,7 +30,7 @@ import { toast } from '../common/ToastHost';
 import { alertApi } from '../../services/alertApi';
 import { OverviewSkeleton } from '../common/Skeleton';
 import { runtimeApi } from '../../services/runtimeApi';
-import { Mission, Robot, RobotStatus } from '../../services/runtimeClient';
+import { gasPpmReading, Mission, Robot, RobotStatus } from '../../services/runtimeClient';
 import { cardShadow, colors, radius } from '../../theme/tokens';
 
 const ACTIVE_RUNNING_MISSION_STATUSES = new Set([
@@ -234,12 +234,15 @@ export const OverviewPanel: React.FC<OverviewPanelProps> = ({
     ? 'Sẵn sàng nhận nhiệm vụ mới'
     : 'Ready for new missions';
 
+  const gasPpm = (ppm?: number | null) =>
+    ppm == null ? '--' : ppm.toLocaleString(vi ? 'vi-VN' : 'en', { maximumFractionDigits: 1 });
+
   const sensorCards: Array<{
     key: string;
     label: string;
     valueText: string;
     unitText?: string;
-    status?: string;
+    ageMs?: number | null;
     icon: React.ReactNode;
     accentBg: string;
   }> = [
@@ -250,7 +253,7 @@ export const OverviewPanel: React.FC<OverviewPanelProps> = ({
         env?.temperatureC?.value !== null && env?.temperatureC?.value !== undefined
           ? `${env.temperatureC.value}°C`
           : '-- °C',
-      status: env?.temperatureC?.status,
+      ageMs: env?.temperatureC?.ageMs,
       icon: <Thermometer size={18} color="#D97706" />,
       accentBg: '#FEF3C7',
     },
@@ -261,46 +264,35 @@ export const OverviewPanel: React.FC<OverviewPanelProps> = ({
         env?.humidityPct?.value !== null && env?.humidityPct?.value !== undefined
           ? `${env.humidityPct.value}%`
           : '-- %',
-      status: env?.humidityPct?.status,
+      ageMs: env?.humidityPct?.ageMs,
       icon: <Droplets size={18} color="#0284C7" />,
       accentBg: '#E0F2FE',
     },
     {
       key: 'smoke',
       label: vi ? 'Khói & Khí cháy' : 'Smoke & Gas',
-      valueText:
-        env?.mq2RawAdc?.value !== null && env?.mq2RawAdc?.value !== undefined
-          ? String(env.mq2RawAdc.value)
-          : '--',
-      unitText:
-        env?.mq2RawAdc?.value !== null && env?.mq2RawAdc?.value !== undefined
-          ? vi ? 'Chỉ số đo' : 'Reading'
-          : '',
-      status: env?.mq2RawAdc?.status,
+      valueText: gasPpm(gasPpmReading(env?.mq2RawAdc, envRaw?.mq2, 'PROPANE_EQ')?.value),
+      unitText: 'ppm',
+      ageMs: env?.mq2RawAdc?.ageMs,
       icon: <Flame size={18} color="#E11D48" />,
       accentBg: '#FFE4E6',
     },
     {
       key: 'air',
       label: vi ? 'Chất lượng khí' : 'Air Quality',
-      valueText:
-        env?.mq135RawAdc?.value !== null && env?.mq135RawAdc?.value !== undefined
-          ? String(env.mq135RawAdc.value)
-          : '--',
-      unitText:
-        env?.mq135RawAdc?.value !== null && env?.mq135RawAdc?.value !== undefined
-          ? vi ? 'Chỉ số đo' : 'Reading'
-          : '',
-      status: env?.mq135RawAdc?.status,
+      valueText: gasPpm(gasPpmReading(env?.mq135RawAdc, envRaw?.mq135, 'CO2_EQ')?.value),
+      unitText: 'ppm',
+      ageMs: env?.mq135RawAdc?.ageMs,
       icon: <Wind size={18} color="#0D9488" />,
       accentBg: '#CCFBF1',
     },
   ];
 
-  const statusBadge = (status?: string) => {
-    if (status === 'LIVE') return { text: vi ? 'Ổn định' : 'Live', bg: colors.successSoft, fg: colors.successDark };
-    if (status === 'STALE') return { text: vi ? 'Chưa mới' : 'Older', bg: colors.warningSoft, fg: colors.warningDark };
-    return { text: vi ? 'Đang chờ' : 'Waiting', bg: colors.surfaceMuted, fg: colors.textMuted };
+  const sampleAge = (ms?: number | null) => {
+    if (ms == null) return '—';
+    if (ms < 1000) return vi ? 'Vừa xong' : `${ms} ms`;
+    const seconds = ms / 1000;
+    return seconds < 90 ? `${seconds.toFixed(1)} ${vi ? 'giây' : 's'}` : `${Math.round(seconds / 60)} ${vi ? 'phút' : 'min'}`;
   };
 
   const quickActions: Array<{
@@ -506,7 +498,6 @@ export const OverviewPanel: React.FC<OverviewPanelProps> = ({
 
               <View style={styles.sensorGrid}>
                 {sensorCards.map((card) => {
-                  const badge = statusBadge(card.status);
                   return (
                     <Pressable
                       key={card.key}
@@ -517,9 +508,6 @@ export const OverviewPanel: React.FC<OverviewPanelProps> = ({
                         <View style={[styles.sensorIconBox, { backgroundColor: card.accentBg }]}>
                           {card.icon}
                         </View>
-                        <View style={[styles.sensorBadge, { backgroundColor: badge.bg }]}>
-                          <Text style={[styles.sensorBadgeText, { color: badge.fg }]}>{badge.text}</Text>
-                        </View>
                       </View>
                       <Text style={styles.sensorVal} numberOfLines={1} adjustsFontSizeToFit minimumFontScale={0.85}>
                         {card.valueText}
@@ -528,6 +516,7 @@ export const OverviewPanel: React.FC<OverviewPanelProps> = ({
                         ) : null}
                       </Text>
                       <Text style={styles.sensorLabel}>{card.label}</Text>
+                      <Text style={styles.sensorAge}>{vi ? 'Cập nhật cách đây' : 'Sample age'} · {sampleAge(card.ageMs)}</Text>
                     </Pressable>
                   );
                 })}
@@ -886,8 +875,7 @@ const styles = StyleSheet.create({
   },
   sensorTop: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', marginBottom: 10 },
   sensorIconBox: { width: 34, height: 34, borderRadius: 11, alignItems: 'center', justifyContent: 'center' },
-  sensorBadge: { paddingHorizontal: 8, paddingVertical: 3, borderRadius: radius.pill },
-  sensorBadgeText: { fontSize: 10, fontWeight: '700' },
+  sensorAge: { fontSize: 10, color: colors.textMuted, marginTop: 4 },
   sensorVal: { fontSize: 16, fontWeight: '800', color: colors.text },
   sensorUnit: { fontSize: 11, fontWeight: '600', color: colors.textMuted },
   sensorLabel: { fontSize: 11.5, fontWeight: '600', color: colors.textMuted, marginTop: 2 },
