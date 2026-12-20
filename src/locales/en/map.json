@@ -2,7 +2,7 @@
   "title": "Map & Navigation Screen",
   "rescanMap": "Rescan Map",
   "editMap": "Edit Map",
-  "patrolWaypoints": "Patrol Waypoints & Navigation",
+  "patrolWaypoints": "Patrol Endpoints & Navigation",
   "pointsCount": "points",
   "goToPoint": "Go here",
   "zoneInfoTitle": "Zone Details",

@@ -5,7 +5,7 @@ import { getApiBaseUrl } from './apiConfig';
 // A message is only a hint. Always get roles and alert contents through the
 // authenticated API. Polling remains active for old servers and missed events.
 export function watchHouseEvents(houseId: number, member: boolean, readAlerts: boolean,
-  onPermissions: () => void, onAlerts: () => void) {
+  onPermissions: () => void, onAlerts: (locationUpdated: boolean) => void) {
   if (!member && !readAlerts) return () => {};
   let stopped = false;
   const socket = new Client({
@@ -23,7 +23,17 @@ export function watchHouseEvents(houseId: number, member: boolean, readAlerts: b
       if (stopped) return;
       const topic = '/topic/houses/' + houseId;
       if (member) socket.subscribe(topic + '/members', () => { if (!stopped) onPermissions(); });
-      if (readAlerts) socket.subscribe(topic + '/alerts', () => { if (!stopped) onAlerts(); });
+      if (readAlerts) socket.subscribe(topic + '/alerts', message => {
+        if (stopped) return;
+        let locationUpdated = false;
+        try {
+          const event = JSON.parse(message.body);
+          locationUpdated = event?.eventType === 'alert.updated' && event.data?.reason === 'LOCATION';
+        } catch {
+          // Still treat an unfamiliar message as a hint to poll the alert list.
+        }
+        onAlerts(locationUpdated);
+      });
     },
   });
   socket.activate();

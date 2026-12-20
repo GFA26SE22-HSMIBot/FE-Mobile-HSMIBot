@@ -128,7 +128,7 @@ import { ToastProvider, toast } from './src/components/common/ToastHost';
 import { useRobotSnapshot } from './src/components/overview/useRobotSnapshot';
 import { useNetworkState } from 'expo-network';
 import { alertApi, AlertItem } from './src/services/alertApi';
-import { sanitizeAlertMessage } from './src/services/alertDisplay';
+import { alertAreaLabel, sanitizeAlertMessage } from './src/services/alertDisplay';
 import { parseBackendDate } from './src/utils/dateTime';
 import {
   googleAndroidRedirectUri,
@@ -150,6 +150,8 @@ Notifications.setNotificationHandler({
 
 export type UserRole = 'admin' | 'member'; // admin = Homeowner / Gia chủ, member = Family Member / Thành viên
 export type MobileTab = 'overview' | 'stream' | 'workflow' | 'alerts' | 'settings';
+
+const MQ_ALERT_TYPES = new Set(['GAS', 'AIR_QUALITY', 'GAS_LEAK_SUSPECTED', 'AIR_QUALITY_WARNING']);
 
 const GoogleLogoIcon = () => (
   <Svg width={20} height={20} viewBox="0 0 24 24">
@@ -228,7 +230,7 @@ function MobileApp() {
   const [markAllAlertSignal, setMarkAllAlertSignal] = useState<number>(0);
   const [focusAlert, setFocusAlert] = useState<AlertItem | null>(null);
   const [incomingBannerAlert, setIncomingBannerAlert] = useState<AlertItem | null>(null);
-  const [gasAlertRefreshSignal, setGasAlertRefreshSignal] = useState(0);
+  const [alertRefreshSignal, setAlertRefreshSignal] = useState(0);
   const lastSeenAlertIdRef = useRef<number | null>(null);
   const houseLoadSeqRef = useRef(0);
   const houseSessionRef = useRef(0);
@@ -634,7 +636,10 @@ function MobileApp() {
   useEffect(() => {
     if (!isAuthenticated || !displayedHouseId || !appActive || backendConn.unavailable) return;
     return watchHouseEvents(displayedHouseId, role === 'member', historyAccess === 'allowed',
-      retryAccess, () => pollAlertsRef.current?.());
+      retryAccess, locationUpdated => {
+        if (locationUpdated) setAlertRefreshSignal(signal => signal + 1);
+        pollAlertsRef.current?.();
+      });
   }, [isAuthenticated, displayedHouseId, appActive, role, historyAccess, retryAccess, backendConn.unavailable]);
 
   useEffect(() => {
@@ -684,9 +689,9 @@ function MobileApp() {
         if (cancelled || selectedHouseIdRef.current !== houseId) return;
 
         setUnreadAlertsCount(res.totalElements ?? res.content.length);
-        const gasAlerts = res.content.filter(alert => alert.type === 'GAS' || alert.type === 'AIR_QUALITY');
+        const gasAlerts = res.content.filter(alert => MQ_ALERT_TYPES.has(alert.type));
         if (gasAlerts.some(alert => gasStatuses.has(alert.id) && gasStatuses.get(alert.id) !== alert.status)) {
-          setGasAlertRefreshSignal(signal => signal + 1);
+          setAlertRefreshSignal(signal => signal + 1);
         }
         gasStatuses = new Map(gasAlerts.map(alert => [alert.id, alert.status]));
         const latest = Math.max(0, ...res.content.map(a => a.id));
@@ -715,8 +720,8 @@ function MobileApp() {
         const banner = [...incoming.values()].find(alert => alert.severity === 'CRITICAL')
           ?? incoming.values().next().value;
         if (banner) {
-          if ([...incoming.values()].some(alert => alert.type === 'GAS' || alert.type === 'AIR_QUALITY')) {
-            setGasAlertRefreshSignal(signal => signal + 1);
+          if ([...incoming.values()].some(alert => MQ_ALERT_TYPES.has(alert.type))) {
+            setAlertRefreshSignal(signal => signal + 1);
           }
           setIncomingBannerAlert(banner);
           bannerAnim.setValue(-96);
@@ -1740,7 +1745,7 @@ function MobileApp() {
             onUnreadCountChange={updateUnreadCount}
             onDetailChange={setInDetailScreen}
             markAllSignal={markAllAlertSignal}
-            gasRefreshSignal={gasAlertRefreshSignal}
+            alertRefreshSignal={alertRefreshSignal}
             focusAlert={focusAlert}
             onClearFocusAlert={() => setFocusAlert(null)}
           />
@@ -3252,6 +3257,9 @@ function MobileApp() {
               <Text style={styles.liveAlertMsg} numberOfLines={1}>
                 {sanitizeAlertMessage(incomingBannerAlert, isVI)}
               </Text>
+              {alertAreaLabel(incomingBannerAlert, isVI) && (
+                <Text style={styles.liveAlertMsg} numberOfLines={1}>{alertAreaLabel(incomingBannerAlert, isVI)}</Text>
+              )}
             </View>
             <TouchableOpacity
               onPress={() => setIncomingBannerAlert(null)}

@@ -3,6 +3,9 @@ export interface AlertDisplayInput {
   category?: unknown;
   title?: unknown;
   message?: unknown;
+  zoneNameSnapshot?: string | null;
+  locationStatus?: string | null;
+  location?: { zoneName?: string | null } | null;
 }
 
 const UNKNOWN_LOCATION_CLAUSE_PATTERNS: RegExp[] = [
@@ -98,6 +101,18 @@ export function formatAlertSource(source: string | null | undefined, vi: boolean
     default:
       return vi ? 'Hệ thống' : 'System';
   }
+}
+
+export function alertAreaLabel(alert: AlertDisplayInput, vi: boolean): string | null {
+  if (alert.locationStatus === 'PENDING') return vi ? 'Đang xác định khu vực…' : 'Finding the area…';
+  const name = asText(alert.zoneNameSnapshot) || asText(alert.location?.zoneName);
+  if (name) return alert.locationStatus === 'ESTIMATED'
+    ? (vi ? `Khu vực ước tính: ${name}` : `Estimated area: ${name}`)
+    : (vi ? `Khu vực: ${name}` : `Area: ${name}`);
+  if (isStrangerAlert(alert)) return null;
+  if (alert.locationStatus === 'TRANSITION') return vi ? 'Giữa hai khu vực' : 'Between areas';
+  if (alert.locationStatus === 'UNNAMED') return vi ? 'Ngoài khu vực đã thiết lập' : 'Outside configured areas';
+  return alert.locationStatus === 'UNKNOWN' ? (vi ? 'Khu vực chưa xác định' : 'Area unknown') : null;
 }
 
 export function formatMemberStatus(status: string | null | undefined, vi: boolean): string {

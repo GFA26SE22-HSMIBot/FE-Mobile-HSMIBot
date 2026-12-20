@@ -25,7 +25,7 @@ import { HouseDetail } from '../../services/houseApi';
 import { type AccessState } from '../../services/houseAccess';
 import { alertApi, AlertItem } from '../../services/alertApi';
 import { sanitizeAlertMessage } from '../../services/alertDisplay';
-import { EnvironmentReading } from '../../services/runtimeClient';
+import { EnvironmentReading, gasPpmReading } from '../../services/runtimeClient';
 import { sensorApi, SensorMetricCatalogItem, SensorThresholdItem } from '../../services/sensorApi';
 import { cardShadow, colors, radius } from '../../theme/tokens';
 import { formatDateTime } from '../../utils/dateTime';
@@ -41,14 +41,14 @@ interface SensorSafetyScreenProps {
   onBack: () => void;
 }
 
-type MetricKey = 'TEMPERATURE' | 'HUMIDITY' | 'SMOKE' | 'AIR_QUALITY';
+type MetricKey = 'TEMPERATURE' | 'HUMIDITY' | 'LPG_PPM' | 'AIR_QUALITY_PPM';
 
 function matchAlertForMetric(alerts: AlertItem[], key: MetricKey): AlertItem | null {
   const keywords: Record<MetricKey, RegExp> = {
     TEMPERATURE: /temp|nhiệt|nóng|fire|cháy/i,
     HUMIDITY: /humid|ẩm/i,
-    SMOKE: /smoke|khói|gas|mq-?2|fire|cháy/i,
-    AIR_QUALITY: /air|không khí|mq-?135|chất lượng/i,
+    LPG_PPM: /gas|propane|mq-?2\b/i,
+    AIR_QUALITY_PPM: /air_quality|không khí|mq-?135|CO₂/i,
   };
   const rx = keywords[key];
   return (
@@ -127,7 +127,7 @@ export const SensorSafetyScreen: React.FC<SensorSafetyScreenProps> = ({
     unitLabel: string;
     icon: React.ReactNode;
     accentBg: string;
-    friendlyValue: (val: number | null | undefined, th?: SensorThresholdItem | null) => string;
+    friendlyValue: (val: number | null | undefined) => string;
   }> = [
     {
       key: 'TEMPERATURE',
@@ -148,44 +148,22 @@ export const SensorSafetyScreen: React.FC<SensorSafetyScreenProps> = ({
       friendlyValue: (val) => (val !== null && val !== undefined ? `${val}%` : '-- %'),
     },
     {
-      key: 'SMOKE',
-      title: vi ? 'Khói & Khí dễ cháy' : 'Smoke & Gas',
-      reading: env?.mq2RawAdc,
-      unitLabel: '',
+      key: 'LPG_PPM',
+      title: vi ? 'Khí gas LPG' : 'LPG gas',
+      reading: gasPpmReading(env?.mq2RawAdc, envRaw?.mq2, 'PROPANE_EQ'),
+      unitLabel: 'ppm',
       icon: <Flame size={20} color={ink("#E11D48")} />,
       accentBg: '#FFE4E6',
-      friendlyValue: (val, th) => {
-        if (val === null || val === undefined) return vi ? 'Chưa có dữ liệu' : 'Waiting';
-        const crit = th?.configuration?.criticalThreshold ?? 600;
-        const warn = th?.configuration?.warningThreshold ?? 350;
-        const statusLabel =
-          val >= crit
-            ? vi ? 'Cảnh báo nguy cơ cháy/khí' : 'Safety alert detected'
-            : val >= warn
-            ? vi ? 'Cần chú ý' : 'Elevated'
-            : vi ? 'An toàn' : 'Normal';
-        return `${val} ${vi ? 'Chỉ số đo' : 'Reading'} · ${statusLabel}`;
-      },
+      friendlyValue: (val) => `${val ?? '--'} ppm`,
     },
     {
-      key: 'AIR_QUALITY',
-      title: vi ? 'Chất lượng không khí' : 'Air Quality',
-      reading: env?.mq135RawAdc,
-      unitLabel: '',
+      key: 'AIR_QUALITY_PPM',
+      title: vi ? 'CO₂ tương đương' : 'CO₂ equivalent',
+      reading: gasPpmReading(env?.mq135RawAdc, envRaw?.mq135, 'CO2_EQ'),
+      unitLabel: 'ppm',
       icon: <Wind size={20} color={ink("#0D9488")} />,
       accentBg: '#CCFBF1',
-      friendlyValue: (val, th) => {
-        if (val === null || val === undefined) return vi ? 'Chưa có dữ liệu' : 'Waiting';
-        const crit = th?.configuration?.criticalThreshold ?? 600;
-        const warn = th?.configuration?.warningThreshold ?? 380;
-        const statusLabel =
-          val >= crit
-            ? vi ? 'Không khí kém' : 'Poor air quality'
-            : val >= warn
-            ? vi ? 'Trung bình' : 'Moderate'
-            : vi ? 'Trong lành' : 'Fresh';
-        return `${val} ${vi ? 'Chỉ số đo' : 'Reading'} · ${statusLabel}`;
-      },
+      friendlyValue: (val) => `${val ?? '--'} ppm`,
     },
   ];
 
@@ -275,7 +253,7 @@ export const SensorSafetyScreen: React.FC<SensorSafetyScreenProps> = ({
                   <View style={[styles.iconBox, { backgroundColor: surface(item.accentBg) }]}>{item.icon}</View>
                   <View style={{ flex: 1 }}>
                     <Text style={styles.cardTitle}>{item.title}</Text>
-                    <Text style={styles.cardValue}>{item.friendlyValue(item.reading?.value, th)}</Text>
+                    <Text style={styles.cardValue}>{item.friendlyValue(item.reading?.value)}</Text>
                   </View>
                   <View style={[styles.badgePill, { backgroundColor: surface(badge.bg) }]}>
                     <Text style={[styles.badgeText, { color: ink(badge.fg) }]}>{badge.text}</Text>

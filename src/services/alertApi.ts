@@ -22,7 +22,10 @@ export interface AlertItem {
   source: string;
   status: string;
   createdAt: string;
+  firstDetectedAt?: string | null;
   readAt: string | null;
+  zoneNameSnapshot?: string | null;
+  locationStatus?: string | null;
   evidence?: AlertEvidence[];
   severityHistory?: {
     previousSeverity: string | null;

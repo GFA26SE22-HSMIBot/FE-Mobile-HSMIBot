@@ -257,7 +257,7 @@ const FIRE_LEVELS: MobileFireLevelConfig[] = [
     },
     navigationAction: {
       actionVI: 'Chuyển sang chế độ Dẫn đường Thoát hiểm & Di tản khỏi vùng sập',
-      actionEN: 'Switch to Evacuation Guide & Safe Exit Waypoints'
+      actionEN: 'Switch to Evacuation Guide & Safe Exit Endpoints'
     }
   }
 ];

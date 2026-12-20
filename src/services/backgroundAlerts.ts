@@ -6,7 +6,7 @@ import * as Notifications from 'expo-notifications';
 import { authStorage } from './authStorage';
 import { initApiBaseUrl } from './apiConfig';
 import { alertApi, type AlertItem } from './alertApi';
-import { sanitizeAlertMessage } from './alertDisplay';
+import { alertAreaLabel, sanitizeAlertMessage } from './alertDisplay';
 
 const TASK = 'hsmibot-unread-alerts';
 const CONTEXT = 'hsmibot_notification_context';
@@ -31,10 +31,13 @@ export async function alertCursor(context: Context, current: number): Promise<nu
 }
 
 export async function notifyAlert(alert: AlertItem, { vi, accountId, houseId, server }: Context) {
+  const message = sanitizeAlertMessage(alert, vi);
+  const zoneName = alert.zoneNameSnapshot || alert.location?.zoneName;
+  const area = zoneName && !message.includes(zoneName) ? alertAreaLabel(alert, vi) : null;
   await Notifications.scheduleNotificationAsync({
     identifier: 'house-alert-' + alert.id,
     content: {
-      title: alert.title, body: sanitizeAlertMessage(alert, vi),
+      title: alert.title, body: [area, message].filter(Boolean).join('\n'),
       ...(Platform.OS === 'ios' ? {sound: 'default'} : {}), data: { alertId: alert.id, accountId, houseId, server },
     },
     trigger: Platform.OS === 'android' ? {channelId:'hsmibot-alerts'} : null,
