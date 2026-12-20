@@ -8,7 +8,9 @@ dist/
 web-build/
 
 # Native builds
-android/
+/android/
+modules/*/android/build/
+modules/*/android/.gradle/
 ios/
 
 # Logs

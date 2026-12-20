@@ -13,6 +13,7 @@ export interface AlertEvidence {
 }
 
 export interface AlertItem {
+  location?: { houseId?: number | null; zoneName?: string | null } | null;
   id: number;
   type: string;
   severity: string;

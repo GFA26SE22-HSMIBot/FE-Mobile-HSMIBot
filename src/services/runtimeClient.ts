@@ -155,6 +155,18 @@ export function createRuntimeClient(transport: Transport) {
     stepTypes: (signal?: AbortSignal) => request<StepType[]>('/api/step-types', { signal }),
     robots: (house: number, signal?: AbortSignal) => request<Robot[]>(`/api/houses/${house}/robots`, { signal }),
     robotStatuses: (house: number, signal?: AbortSignal) => request<RobotStatus[]>(`/api/houses/${house}/robots/status`, { signal }),
+    async drivingMission(house: number, robot: number, signal: AbortSignal) {
+      const result = await request<{status: string; activeMission: Mission | null}>(
+        `/api/houses/${house}/robots/${robot}/teleop/preflight`, { signal });
+      if (result.status === 'READY_FOR_TELEOP' && result.activeMission == null) return {busy: false, mission: null};
+      if (result.status === 'ROBOT_BUSY') return {busy: true, mission: null};
+      const mission = result.activeMission;
+      if (result.status !== 'NEEDS_CANCELLATION_CONFIRMATION' || !mission || mission.robotId !== robot ||
+          mission.houseId !== house || !Number.isSafeInteger(mission.id) || mission.id <= 0 ||
+          !['QUEUED','RUNNING','PAUSED','CANCEL_REQUESTED','RECONCILING'].includes(mission.status))
+        throw new Error('Invalid mission status');
+      return {busy: true, mission};
+    },
     async missions(
       house: number,
       page = 0,

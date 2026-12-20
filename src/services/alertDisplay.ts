@@ -54,7 +54,17 @@ export function sanitizeAlertMessage(alert?: AlertDisplayInput | null, vi = true
   const raw = asText(alert?.message);
   if (!raw) return '';
 
-  let cleaned = raw;
+  let cleaned = raw
+    .replace(/camera robot nhận diện khuôn mặt chưa có trong gallery\.?/giu,
+      vi ? 'Robot phát hiện khuôn mặt chưa có trong danh sách.' : 'The robot detected an unfamiliar face.')
+    .replace(/\bgallery\b/gi, vi ? 'danh sách khuôn mặt' : 'face list')
+    .replace(/\bSensor\b/gi, vi ? 'cảm biến' : 'sensor')
+    .replace(/\b(CRITICAL|HIGH|MEDIUM|LOW|INFO)\b/g, (key) => {
+      const labels: Record<string, string> = vi
+        ? { CRITICAL: 'khẩn cấp', HIGH: 'cao', MEDIUM: 'trung bình', LOW: 'thấp', INFO: 'thông tin' }
+        : { CRITICAL: 'critical', HIGH: 'high', MEDIUM: 'medium', LOW: 'low', INFO: 'information' };
+      return labels[key];
+    });
   if (isStrangerAlert(alert)) {
     for (const pattern of UNKNOWN_LOCATION_CLAUSE_PATTERNS) {
       cleaned = cleaned.replace(pattern, ' ');
@@ -62,8 +72,8 @@ export function sanitizeAlertMessage(alert?: AlertDisplayInput | null, vi = true
   }
 
   cleaned = cleaned
-    .replace(/\bMQ-?2\b(?:\s*\([^)]*\))?/gi, vi ? 'cảm biến khói' : 'smoke sensor')
-    .replace(/\bMQ-?135\b(?:\s*\([^)]*\))?/gi, vi ? 'cảm biến chất lượng khí' : 'air quality sensor')
+    .replace(/(?:cảm biến\s+|sensor\s+)?\bMQ-?2\b(?:\s*\([^)]*\))?/gi, vi ? 'cảm biến khói' : 'smoke sensor')
+    .replace(/(?:cảm biến\s+|sensor\s+)?\bMQ-?135\b(?:\s*\([^)]*\))?/gi, vi ? 'cảm biến chất lượng khí' : 'air quality sensor')
     .replace(/\b(?:Raw\s*)?ADC\b/gi, vi ? 'chỉ số cảm biến' : 'sensor level')
     .replace(/\(\s*-?\d+(?:\.\d+)?\s*,\s*-?\d+(?:\.\d+)?(?:\s*m)?\s*\)/g, '')
     .replace(/\s{2,}/g, ' ')

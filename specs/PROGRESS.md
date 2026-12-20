@@ -1,6 +1,45 @@
 # Tiến Độ & Nhật Ký Kiểm Tra (`FE-Mobile-HSMIBot`)
 
-Cập nhật lần cuối: **2026-12-12** (Asia/Ho_Chi_Minh).
+Cập nhật ngày 20/12/2026 (Asia/Ho_Chi_Minh).
+
+## Trợ lý Robot và chọn khu vực (20/12/2026)
+
+- Thêm lựa chọn nhanh, gợi ý tên gần đúng, chọn nhiều khu vực, xác nhận di chuyển và xử lý nhiệm vụ đang chạy. Khi nhận kết quả hủy khác nhiệm vụ đã xác nhận, trợ lý yêu cầu người dùng kiểm tra lại.
+- Kiểm tra TypeScript, 134 bài kiểm thử mobile và 35 bài kiểm thử backend đều đạt. Trên máy ảo Android đã thử với dữ liệu cục bộ gồm lời chào khi rảnh và bận, tên sai hoặc trùng, xác nhận, hủy, đổi nhiệm vụ, chọn điểm đến và xem trạm sạc. Chưa điều khiển robot thật.
+- Cần triển khai phần đọc trạng thái của trợ lý trên máy chủ để người không có quyền xem nhật ký cũng nhận được thông báo robot bận.
+
+## Bảy quyền mặc định (20/12/2026)
+
+- Dùng tên “Thực hiện nhiệm vụ” trong quyền mặc định, quyền riêng và thông báo thiếu quyền. Mô tả nêu rõ tính năng chọn điểm đến trên bản đồ có trên web.
+- Gia chủ có thể chọn từ 0 đến 7 quyền, hoàn tác và lưu. Nhà mới bật ba quyền xem. Cấu hình riêng của từng thành viên được giữ nguyên.
+- Đã thử trên máy ảo Android với dữ liệu cục bộ. Sau khi lưu 7/7, mở lại rồi chọn Chỉ xem và lưu 3/7, chỉ thành viên dùng mặc định thay đổi. Ba người có quyền riêng vẫn giữ 6/7, 4/7 và 0/7.
+- Đã kiểm tra TypeScript và 129 bài kiểm thử, bao gồm đọc và ghi đủ 128 tổ hợp quyền. Cần triển khai máy chủ hỗ trợ bảy quyền trước khi cập nhật ứng dụng.
+
+## Phân quyền thành viên trên mobile (20/12/2026)
+
+- Chỉ gia chủ của nhà đang xem có mục Phân quyền thành viên trong Cài đặt. Có thể tìm theo tên hoặc email, chỉnh bảy quyền riêng và ba quyền mặc định, chọn nhanh, hoàn tác và lưu.
+- Đã kiểm tra trên máy ảo Android với dữ liệu thử cục bộ. Khi chuyển sang nhà khác với vai trò thành viên, mục phân quyền biến mất. Đã thử thay đổi quyền riêng, lưu quyền mặc định, mở lại, chọn nhanh, hoàn tác và cảnh báo khi thoát chưa lưu ở giao diện sáng hoặc tối.
+- Kiểm tra TypeScript và 129/129 bài kiểm thử đều đạt. Bản debug Android biên dịch thành công. Chưa ghi thay đổi quyền lên máy chủ thật.
+
+## Trò chuyện mới trong Trợ lý Robot (20/12/2026)
+
+- Mỗi lần vào Trợ lý Robot mở một bản nháp trống. Chỉ khôi phục nội dung và lệnh chờ xác nhận khi người dùng chọn một cuộc trò chuyện cũ.
+- Đã kiểm tra TypeScript và 125/125 bài kiểm thử. Với dữ liệu mô phỏng, đã thử mở lại màn hình, chọn và nhắn tiếp cuộc trò chuyện cũ, nhấn gửi liên tiếp, thoát ngay sau khi gửi lời chào và tạo bản nháp mới khi lịch sử tải chậm.
+
+## Chuyển nhà trong Cài đặt (20/12/2026)
+
+- Đã bỏ nút Đổi nhà trên màn hình Tổng quan ở cả tiếng Việt và tiếng Anh. Tên nhà đang xem và khu vực của robot vẫn hiển thị như trước.
+- Người dùng có thể chuyển nhà tại Cài đặt → Ngôi nhà của tôi. Ứng dụng vẫn ghi nhớ nhà đã chọn.
+- Kiểm tra TypeScript không có lỗi và 124/124 bài kiểm thử đều đạt.
+
+## Giao diện sáng và tối trên Mobile (18/12/2026)
+
+- Đổi giao diện ở luồng đăng nhập và mục Cài đặt, hỗ trợ tiếng Việt và tiếng Anh. Ghi nhớ trên thiết bị, mặc định sáng. Chỉ giữ thông báo đổi giao diện gần nhất khi bật tắt liên tiếp.
+- Áp dụng bảng màu vào năm tab chính, trợ lý, cài đặt giọng đọc, cảm biến, biểu mẫu, thông báo và trạng thái chờ. Giữ nền gốc bên dưới ảnh bản đồ và giữ nguyên màu ảnh, camera, đường đi.
+- Kiểm tra TypeScript và 124 bài kiểm thử đều đạt. Bốn bài mới kiểm tra lựa chọn đã lưu, kiểu giao diện gốc, màu nút và độ tương phản chữ.
+- Đã cài đè APK trên máy ảo Android 14, thử đổi giao diện tại màn hình đăng nhập, mở đăng ký, chọn ngôn ngữ và đóng hẳn rồi mở lại để kiểm tra ghi nhớ. Điều chỉnh phần mô tả ngôn ngữ và dòng giới thiệu trên màn hình hẹp.
+- Với dữ liệu mẫu trên React Native Web, đã kiểm tra năm tab, trợ lý, chọn giọng, cảm biến, tạo nhiệm vụ, quản lý thành viên, lời mời, hồ sơ, đổi mật khẩu, ngôn ngữ và thông báo khi đổi giao diện nhanh. So sánh vùng bản đồ mẫu dưới thanh điều khiển cho kết quả giống nhau ở hai chế độ.
+- Đã xuất gói JavaScript cho iOS. Chưa kiểm tra trên iPhone, Android thật, phiên đăng nhập thật hoặc hộp thoại xác nhận của hệ điều hành sau đăng nhập.
 
 ## Quy chuẩn UX & Phân quyền 7 chức năng (`specs/PERMISSIONS_UX.md`)
 

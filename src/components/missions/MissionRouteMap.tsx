@@ -1,3 +1,4 @@
+import { useAppTheme } from '../../theme/ThemeProvider';
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import {
   Animated,
@@ -43,6 +44,8 @@ const MAX_MAP_HEIGHT = 320;
 const MIN_MAP_HEIGHT = 180;
 
 export const MissionRouteMap: React.FC<MissionRouteMapProps> = ({ plan, view, vi }) => {
+  const { themed, ink } = useAppTheme();
+  const styles = themed(lightStyles);
   const cachedMeta = plan.mapId ? mappingApi.getCachedMapById(plan.mapId) : null;
   const cachedUri = plan.mapId ? mappingApi.getCachedMapImageDataUri(plan.mapId) : null;
 
@@ -305,7 +308,8 @@ export const MissionRouteMap: React.FC<MissionRouteMapProps> = ({ plan, view, vi
           }
         }}
       >
-        <View style={[styles.canvasWrap, { width: drawWidth, height: drawHeight }]}>
+        {/* Preserve the base map and route colors even where the raster is transparent. */}
+        <View style={[lightStyles.canvasWrap, { width: drawWidth, height: drawHeight }]}>
           <Animated.View style={[StyleSheet.absoluteFill, { opacity: fadeAnim }]}>
             {expectImage && mapImageUri ? (
               <Image
@@ -468,7 +472,7 @@ export const MissionRouteMap: React.FC<MissionRouteMapProps> = ({ plan, view, vi
                 pressed && styles.legendTriggerBtnPressed,
               ]}
             >
-              <Info size={14} color="#1D4ED8" />
+              <Info size={14} color={ink("#1D4ED8")} />
               <Text style={styles.legendTriggerText}>{legend.triggerLabel}</Text>
             </Pressable>
           )}
@@ -486,7 +490,7 @@ export const MissionRouteMap: React.FC<MissionRouteMapProps> = ({ plan, view, vi
             <View style={styles.modalHeader}>
               <View style={styles.modalTitleRow}>
                 <View style={styles.modalIconBox}>
-                  <Info size={17} color="#1D4ED8" />
+                  <Info size={17} color={ink("#1D4ED8")} />
                 </View>
                 <Text style={styles.modalTitle}>{legend.title}</Text>
               </View>
@@ -495,7 +499,7 @@ export const MissionRouteMap: React.FC<MissionRouteMapProps> = ({ plan, view, vi
                 style={({ pressed }) => [styles.closeBtn, pressed && styles.closeBtnPressed]}
                 accessibilityLabel={legend.closeAccessibilityLabel}
               >
-                <X size={18} color="#475569" />
+                <X size={18} color={ink("#475569")} />
               </Pressable>
             </View>
 
@@ -522,7 +526,7 @@ export const MissionRouteMap: React.FC<MissionRouteMapProps> = ({ plan, view, vi
   );
 };
 
-const styles = StyleSheet.create({
+const lightStyles = StyleSheet.create({
   outerBox: {
     width: '100%',
     borderRadius: 14,

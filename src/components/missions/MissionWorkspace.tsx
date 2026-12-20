@@ -1,3 +1,7 @@
+import { useAppTheme } from '../../theme/ThemeProvider';
+import { useKeyboardTop } from '../common/useKeyboardTop';
+import { CancelMissionButton } from './CancelMissionButton';
+import { canManageMission, selectedWorkflow } from './missionGuards';
 import React, { useEffect, useRef, useState } from 'react';
 import {
   ActivityIndicator,
@@ -11,7 +15,7 @@ import {
   Pressable,
   RefreshControl,
   ScrollView,
-  StatusBar,
+  BackHandler,
   StyleSheet,
   Text,
   TextInput,
@@ -29,7 +33,6 @@ import {
   RotateCcw,
   Route,
   SlidersHorizontal,
-  Square,
   User,
   X,
 } from 'lucide-react-native';
@@ -85,12 +88,15 @@ interface Props {
 }
 
 export function MissionWorkspace(props: Props) {
+  const { themed, surface } = useAppTheme();
+  const styles = themed(lightStyles);
   const c = copy[props.lang];
   return (
-    <View style={{ flex: 1, backgroundColor: '#F4F6F9' }}>
+    <View style={{ flex: 1, backgroundColor: surface('#F4F6F9') }}>
       {props.house ? (
         <HouseWorkspace
           houseId={props.house.house.houseId}
+          member={props.house.membership}
           lang={props.lang}
           initialTab={props.initialTab}
           mode={props.mode}
@@ -111,6 +117,7 @@ export function MissionWorkspace(props: Props) {
 }
 
 function HouseWorkspace({
+  member,
   houseId,
   lang,
   initialTab = 'workflows',
@@ -122,6 +129,7 @@ function HouseWorkspace({
   workflowManageAccess,
   onRetryAccess,
 }: {
+  member: HouseDetail['membership'];
   houseId: number;
   lang: 'vi' | 'en';
   initialTab?: Tab;
@@ -133,6 +141,8 @@ function HouseWorkspace({
   workflowManageAccess: AccessState;
   onRetryAccess: () => void;
 }) {
+  const { themed, surface, ink } = useAppTheme();
+  const styles = themed(lightStyles);
   void workflowManageAccess; // Mobile hides workflow/schedule authoring; enforced by Backend WORKFLOW_MANAGE.
   const c = copy[lang];
   const vi = lang === 'vi';
@@ -150,8 +160,11 @@ function HouseWorkspace({
 
   // Create Mission Modal state
   const [showCreateModal, setShowCreateModal] = useState(false);
+  const keyboardTop = useKeyboardTop(showCreateModal);
   const [modalWorkflowId, setModalWorkflowId] = useState(0);
-  const [modalWorkflow, setModalWorkflow] = useState<Workflow | null>(null);
+  const [workflowAttempt, setWorkflowAttempt] = useState(0);
+  const [selectionFailed, setSelectionFailed] = useState(false);
+  const [loadedWorkflow, setModalWorkflow] = useState<Workflow | null>(null);
   const [robotId, setRobotId] = useState(0);
   const [name, setName] = useState('');
 
@@ -174,7 +187,7 @@ function HouseWorkspace({
   const [loading, setLoading] = useState(true);
   const [refreshing, setRefreshing] = useState(false);
   const [busy, setBusy] = useState(false);
-  const [busyAction, setBusyAction] = useState<'create' | 'start' | 'cancel' | null>(null);
+  const [busyAction, setBusyAction] = useState<'create' | 'start' | null>(null);
   const [reload, setReload] = useState(0);
   const [readError, setReadError] = useState('');
   const [historyDenied, setHistoryDenied] = useState(false);
@@ -299,6 +312,7 @@ function HouseWorkspace({
       return;
     }
     const controller = new AbortController();
+    setWorkflow(null);
     setWorkflowError('');
     runtimeApi
       .workflow(houseId, selectedWorkflowId, controller.signal)
@@ -317,22 +331,34 @@ function HouseWorkspace({
 
   // Fetch Workflow Detail for Create Mission Modal selection
   useEffect(() => {
-    if (!showCreateModal || !modalWorkflowId) {
-      return;
-    }
-    if (workflow && workflow.workflowId === modalWorkflowId) {
-      setModalWorkflow(workflow);
+    if (!showCreateModal || !modalWorkflowId) return;
+    if (missionRunAccess !== 'allowed') {
+      setShowCreateModal(false);
       return;
     }
     const controller = new AbortController();
-    runtimeApi
-      .workflow(houseId, modalWorkflowId, controller.signal)
+    setSelectionFailed(false);
+    setModalWorkflow(null);
+    runtimeApi.workflow(houseId, modalWorkflowId, controller.signal)
       .then((value) => {
-        if (!controller.signal.aborted) setModalWorkflow(value);
+        if (controller.signal.aborted) return;
+        if (value?.workflowId !== modalWorkflowId) throw new Error();
+        setModalWorkflow(value);
       })
-      .catch(() => {});
+      .catch(() => { if (!controller.signal.aborted) setSelectionFailed(true); });
     return () => controller.abort();
-  }, [houseId, modalWorkflowId, showCreateModal, workflow]);
+  }, [houseId, modalWorkflowId, showCreateModal, workflowAttempt, missionRunAccess]);
+
+  useEffect(() => {
+    if (!selectedWorkflowId && !missionId) return;
+    const sub = BackHandler.addEventListener('hardwareBackPress', () => {
+      if (tab === 'missions' && missionId) setMissionId(0);
+      else if (tab === 'workflows' && selectedWorkflowId) setSelectedWorkflowId(0);
+      else return false;
+      return true;
+    });
+    return () => sub.remove();
+  }, [tab, missionId, selectedWorkflowId]);
 
   useEffect(() => {
     setMission(null);
@@ -392,6 +418,7 @@ function HouseWorkspace({
       ) || [];
 
   const enabled = getEnabledSteps(workflow);
+  const modalWorkflow = selectedWorkflow(modalWorkflowId, loadedWorkflow);
   const modalEnabled = getEnabledSteps(modalWorkflow);
   const modalUnsupported = modalEnabled.filter(
     (s) =>
@@ -400,6 +427,8 @@ function HouseWorkspace({
       )
   );
   const canCreate =
+    workflows?.content.some(row => row.workflowId === modalWorkflowId && row.status === 'ACTIVE') &&
+    modalWorkflow?.houseId === houseId &&
     modalWorkflow?.status === 'ACTIVE' &&
     robotId > 0 &&
     robots.some((r) => r.robotId === robotId) &&
@@ -424,6 +453,8 @@ function HouseWorkspace({
       selectedWorkflowId ||
       workflows?.content[0]?.workflowId ||
       0;
+    setSelectionFailed(false);
+    setModalWorkflow(null);
     setModalWorkflowId(targetId);
     setName('');
     setError('');
@@ -462,7 +493,7 @@ function HouseWorkspace({
       }
       setReload((x) => x + 1);
       toast.success(
-        vi ? `Đã lên lịch "${created.name || body.name}".` : `Patrol "${created.name || body.name}" created.`,
+        vi ? `Đã tạo nhiệm vụ "${created.name || body.name}".` : `Patrol "${created.name || body.name}" created.`,
         vi ? 'Thành công' : 'Success'
       );
     } catch (e) {
@@ -490,12 +521,12 @@ function HouseWorkspace({
     }
   };
 
-  const control = async (action: 'start' | 'cancel') => {
+  const control = async (action: 'start') => {
     if (!canRunMission) {
       notifyMissionRunDenied();
       return;
     }
-    if (!mission || busyRef.current) return;
+    if (!mission || busyRef.current || !canManageMission(member, canRunMission, mission)) return;
     busyRef.current = true;
     setBusy(true);
     setBusyAction(action);
@@ -506,13 +537,7 @@ function HouseWorkspace({
         setMission(updated);
         setReload((x) => x + 1);
         toast.success(
-          action === 'start'
-            ? vi
-              ? 'Robot đang bắt đầu tuần tra.'
-              : 'Patrol start command sent.'
-            : vi
-            ? 'Đã gửi yêu cầu dừng tuần tra.'
-            : 'Stop request sent.',
+          vi ? 'Đã gửi yêu cầu bắt đầu nhiệm vụ.' : 'Start request sent.',
           vi ? 'Thành công' : 'Success'
         );
       }
@@ -637,7 +662,7 @@ function HouseWorkspace({
                 const badgeColor = TARGET_STATUS_COLORS[seqStatus] ?? TARGET_STATUS_COLORS.PLANNED;
                 return (
                   <View key={t.seq} style={styles.routeTargetRow}>
-                    <View style={[styles.routeSeqBadge, { backgroundColor: badgeColor }]}>
+                    <View style={[styles.routeSeqBadge, { backgroundColor: surface(badgeColor) }]}>
                       <Text style={styles.routeSeqBadgeText}>{t.seq}</Text>
                     </View>
                     <Text style={[styles.stepSub, { flex: 1 }]}>
@@ -680,38 +705,40 @@ function HouseWorkspace({
       visible={showCreateModal}
       transparent
       animationType="slide"
-      onRequestClose={() => setShowCreateModal(false)}
+      onRequestClose={() => { if (!busyRef.current) setShowCreateModal(false); }}
     >
       <KeyboardAvoidingView
-        style={styles.modalOverlay}
+        style={[styles.modalOverlay, keyboardTop != null && { maxHeight: keyboardTop, paddingTop: 16 }]}
         behavior="padding"
-        keyboardVerticalOffset={Platform.OS === 'ios' ? 12 : (StatusBar.currentHeight ?? 24)}
+        enabled={Platform.OS === 'ios'}
       >
-        <View style={styles.modalCard}>
+        <View style={[styles.modalCard, {maxHeight: '96%', flexShrink: 1, paddingVertical: 12, gap: 8}]}>
           <View style={styles.modalHeader}>
             <Text style={styles.modalTitle}>
-              {vi ? 'Lên lịch tuần tra mới' : 'Schedule New Patrol'}
+              {vi ? 'Tạo nhiệm vụ' : 'Create mission'}
             </Text>
             <TouchableOpacity
+              disabled={busy}
               onPress={() => setShowCreateModal(false)}
               style={styles.modalCloseBtn}
             >
-              <X size={18} color="#475569" />
+              <X size={18} color={ink("#475569")} />
             </TouchableOpacity>
           </View>
 
           <ScrollView
-            style={{ maxHeight: 420 }}
+            style={{ flexShrink: 1, maxHeight: 420 }}
             contentContainerStyle={{ gap: 12 }}
             keyboardShouldPersistTaps="handled"
           >
             <View style={{ gap: 6 }}>
               <Text style={styles.heading}>{c.name}</Text>
               <TextInput
+                returnKeyType="done"
                 accessibilityLabel={c.name}
                 value={name}
                 placeholder={modalWorkflow?.name || (vi ? 'Nhập tên nhiệm vụ...' : 'Enter mission name...')}
-                placeholderTextColor="#94A3B8"
+                placeholderTextColor={ink("#94A3B8")}
                 maxLength={255}
                 onChangeText={setName}
                 style={styles.input}
@@ -730,7 +757,14 @@ function HouseWorkspace({
                     return (
                       <TouchableOpacity
                         key={w.workflowId}
-                        onPress={() => setModalWorkflowId(w.workflowId)}
+                        disabled={busy}
+                        onPress={() => {
+                          if (active) return;
+                          setModalWorkflow(null);
+                          setError('');
+                          setSelectionFailed(false);
+                          setModalWorkflowId(w.workflowId);
+                        }}
                         style={[styles.modalWfItem, active && styles.modalWfItemActive]}
                       >
                         <Text style={[styles.modalWfText, active && styles.modalWfTextActive]}>
@@ -751,6 +785,7 @@ function HouseWorkspace({
                     <TouchableOpacity
                       key={r.robotId}
                       style={[styles.chip, r.robotId === robotId && styles.activeChip]}
+                      disabled={busy}
                       onPress={() => setRobotId(r.robotId)}
                     >
                       <Text style={styles.chipText}>{r.robotName}</Text>
@@ -770,9 +805,19 @@ function HouseWorkspace({
             {!!error && <Text style={styles.error}>{error}</Text>}
           </ScrollView>
 
+          {modalWorkflow && !keyboardTop && (
+            <Text style={styles.message} numberOfLines={2}>
+              {modalWorkflow.name} · {robots.find(r => r.robotId === robotId)?.robotName || c.noRobots}
+            </Text>
+          )}
+          {!!modalWorkflowId && !modalWorkflow && (selectionFailed ? (
+            <TouchableOpacity onPress={() => setWorkflowAttempt(v => v + 1)} style={{paddingVertical: 5}}>
+              <Text style={styles.error}>{vi ? 'Chưa tải được quy trình. Chạm để thử lại.' : 'Unable to load workflow. Tap to retry.'}</Text>
+            </TouchableOpacity>
+          ) : <ActivityIndicator color={ink("#2563EB")} />)}
           <TouchableOpacity
             style={[styles.primaryModalBtn, (!canCreate || busy) && styles.disabled]}
-            disabled={!canCreate || busy}
+            disabled={!canCreate || !canRunMission || busy}
             onPress={() => void createMission()}
           >
             {busy && busyAction === 'create' ? (
@@ -839,7 +884,7 @@ function HouseWorkspace({
             style={styles.backBtn}
             activeOpacity={0.8}
           >
-            <ArrowLeft size={18} color="#0F172A" />
+            <ArrowLeft size={18} color={ink("#0F172A")} />
             <Text style={styles.backBtnText}>{vi ? 'Quay lại' : 'Back'}</Text>
           </TouchableOpacity>
           <TouchableOpacity
@@ -902,9 +947,9 @@ function HouseWorkspace({
                 activeOpacity={0.85}
               >
                 {previewLoading ? (
-                  <ActivityIndicator size="small" color="#1D4ED8" />
+                  <ActivityIndicator size="small" color={ink("#1D4ED8")} />
                 ) : (
-                  <Route size={16} color="#1D4ED8" />
+                  <Route size={16} color={ink("#1D4ED8")} />
                 )}
                 <Text style={styles.routeOutlineBtnText}>
                   {previewLoading
@@ -963,12 +1008,12 @@ function HouseWorkspace({
             style={styles.backBtn}
             activeOpacity={0.8}
           >
-            <ArrowLeft size={18} color="#0F172A" />
+            <ArrowLeft size={18} color={ink("#0F172A")} />
             <Text style={styles.backBtnText}>{vi ? 'Quay lại' : 'Back'}</Text>
           </TouchableOpacity>
           {statusMeta && (
-            <View style={[styles.statusPill, { backgroundColor: statusMeta.bg }]}>
-              <Text style={[styles.statusPillText, { color: statusMeta.fg }]}>
+            <View style={[styles.statusPill, { backgroundColor: surface(statusMeta.bg) }]}>
+              <Text style={[styles.statusPillText, { color: ink(statusMeta.fg) }]}>
                 {statusMeta.label}
               </Text>
             </View>
@@ -993,7 +1038,7 @@ function HouseWorkspace({
                   const isSched = trig === 'SCHEDULE' || trig === 'SCHEDULED';
                   return (
                     <View style={styles.actorMetaRow}>
-                      {isSched ? <Clock size={13} color="#475569" /> : <User size={13} color="#475569" />}
+                      {isSched ? <Clock size={13} color={ink("#475569")} /> : <User size={13} color={ink("#475569")} />}
                       <Text style={styles.actorMetaText}>
                         {vi ? 'Người thực hiện: ' : 'Triggered by: '}
                         {actor}
@@ -1013,7 +1058,7 @@ function HouseWorkspace({
                 )}
 
                 <View style={styles.row}>
-                  {mission.status === 'QUEUED' && (
+                  {mission.status === 'QUEUED' && (member.role === 'OWNER' || member.accountId === mission.requestedByAccountId) && (
                     <TouchableOpacity
                       style={[styles.primaryActionHalf, busy && styles.disabled, !canRunMission && styles.lockedActionBtn]}
                       disabled={busy}
@@ -1031,23 +1076,9 @@ function HouseWorkspace({
                       </Text>
                     </TouchableOpacity>
                   )}
-                  {!TERMINAL.has(mission.status) && mission.status !== 'CANCEL_REQUESTED' && (
-                    <TouchableOpacity
-                      style={[styles.cancelActionHalf, busy && styles.disabled, !canRunMission && styles.lockedActionBtn]}
-                      disabled={busy}
-                      onPress={() => void control('cancel')}
-                    >
-                      {busy && busyAction === 'cancel' ? (
-                        <ActivityIndicator size="small" color="#DC2626" />
-                      ) : canRunMission ? (
-                        <Square size={14} color="#DC2626" />
-                      ) : (
-                        <Lock size={14} color="#DC2626" />
-                      )}
-                      <Text style={styles.cancelActionText}>
-                        {busy && busyAction === 'cancel' ? (vi ? 'Đang dừng...' : 'Stopping...') : c.cancel}
-                      </Text>
-                    </TouchableOpacity>
+                  {canManageMission(member, canRunMission, mission) && (
+                    <CancelMissionButton key={mission.id} mission={mission} vi={vi} disabled={busy}
+                      onDenied={onRetryAccess} onUpdated={(next) => { setMission(next); setReload(x => x + 1); }} />
                   )}
                 </View>
               </View>
@@ -1163,7 +1194,7 @@ function HouseWorkspace({
               onPress={() => setShowMissionFilterModal(false)}
               style={styles.modalCloseBtn}
             >
-              <X size={18} color="#475569" />
+              <X size={18} color={ink("#475569")} />
             </TouchableOpacity>
           </View>
 
@@ -1201,7 +1232,7 @@ function HouseWorkspace({
               style={styles.resetFilterBtn}
               onPress={() => setDraftMissionStatus('ALL')}
             >
-              <RotateCcw size={15} color="#475569" />
+              <RotateCcw size={15} color={ink("#475569")} />
               <Text style={styles.resetFilterText}>{vi ? 'Đặt lại' : 'Reset'}</Text>
             </TouchableOpacity>
             <TouchableOpacity
@@ -1238,7 +1269,7 @@ function HouseWorkspace({
                 setPage(0);
                 setReload((x) => x + 1);
               }}
-              tintColor="#2563EB"
+              tintColor={ink("#2563EB")}
             />
           }
           onEndReached={() => {
@@ -1280,7 +1311,7 @@ function HouseWorkspace({
             missionItems.length > 0 ? (
               <View style={styles.footerLoader}>
                 {missionLoadingMore ? (
-                  <ActivityIndicator size="small" color="#2563EB" />
+                  <ActivityIndicator size="small" color={ink("#2563EB")} />
                 ) : page + 1 < missionTotalPages && !missionInfiniteEnabled ? (
                   <TouchableOpacity
                     onPress={() => {
@@ -1315,8 +1346,8 @@ function HouseWorkspace({
                   <Text style={styles.cardTitle} numberOfLines={1}>
                     {m.name}
                   </Text>
-                  <View style={[styles.statusPill, { backgroundColor: st.bg }]}>
-                    <Text style={[styles.statusPillText, { color: st.fg }]}>{st.label}</Text>
+                  <View style={[styles.statusPill, { backgroundColor: surface(st.bg) }]}>
+                    <Text style={[styles.statusPillText, { color: ink(st.fg) }]}>{st.label}</Text>
                   </View>
                 </View>
                 <Text style={styles.stepSub}>
@@ -1361,7 +1392,7 @@ function HouseWorkspace({
               setRefreshing(true);
               setReload((x) => x + 1);
             }}
-            tintColor="#2563EB"
+            tintColor={ink("#2563EB")}
           />
         }
       >
@@ -1411,7 +1442,7 @@ function HouseWorkspace({
             <Text style={styles.cardTitle} numberOfLines={1}>
               {w.name}
             </Text>
-            <ChevronRight size={18} color="#94A3B8" />
+            <ChevronRight size={18} color={ink("#94A3B8")} />
           </Pressable>
         ))}
 
@@ -1435,7 +1466,7 @@ function HouseWorkspace({
   );
 }
 
-const styles = StyleSheet.create({
+const lightStyles = StyleSheet.create({
   container: { flex: 1, backgroundColor: '#F4F6F9' },
   content: { padding: 16, gap: 10, paddingBottom: 35 },
   patrolIntroBanner: {

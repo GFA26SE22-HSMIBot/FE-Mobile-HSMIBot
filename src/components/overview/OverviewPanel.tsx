@@ -1,3 +1,6 @@
+import { useAppTheme } from '../../theme/ThemeProvider';
+import type { RobotSnapshot } from '../overview/useRobotSnapshot';
+import { readingState } from '../../services/sensorFreshness';
 import React, { useCallback, useEffect, useState } from 'react';
 import {
   AppState,
@@ -11,7 +14,6 @@ import {
 import {
   Activity,
   Bot,
-  ChevronDown,
   ChevronRight,
   ClipboardList,
   Droplets,
@@ -30,7 +32,7 @@ import { toast } from '../common/ToastHost';
 import { alertApi } from '../../services/alertApi';
 import { OverviewSkeleton } from '../common/Skeleton';
 import { runtimeApi } from '../../services/runtimeApi';
-import { gasPpmReading, Mission, Robot, RobotStatus } from '../../services/runtimeClient';
+import { gasPpmReading, Mission, Robot } from '../../services/runtimeClient';
 import { cardShadow, colors, radius } from '../../theme/tokens';
 
 const ACTIVE_RUNNING_MISSION_STATUSES = new Set([
@@ -44,15 +46,15 @@ export type OverviewTargetTab = 'stream' | 'workflow' | 'alerts';
 
 interface OverviewPanelProps {
   userName: string;
+  snapshot?: RobotSnapshot;
+  refreshRobot: () => Promise<void>;
+  robotKnown: boolean;
   house: HouseDetail | null;
-  houses: HouseDetail[];
   houseLoading?: boolean;
   liveAccess: AccessState;
   historyAccess: AccessState;
   missionRunAccess: AccessState;
   robotCommandAccess: AccessState;
-  onSelectHouse: (house: HouseDetail) => void;
-  onOpenHousePicker?: () => void;
   onNavigateTab: (tab: OverviewTargetTab) => void;
   onOpenAssistant: () => void;
   onOpenSensors: () => void;
@@ -72,13 +74,12 @@ function getGreeting(vi: boolean): string {
 export const OverviewPanel: React.FC<OverviewPanelProps> = ({
   userName,
   house,
-  houses,
+  snapshot, refreshRobot, robotKnown,
   houseLoading = false,
   liveAccess,
   historyAccess,
   missionRunAccess,
   robotCommandAccess,
-  onOpenHousePicker,
   onNavigateTab,
   onOpenAssistant,
   onOpenSensors,
@@ -87,13 +88,17 @@ export const OverviewPanel: React.FC<OverviewPanelProps> = ({
   onUnreadCountChange,
   lang,
 }) => {
+  const { themed, ink, surface, edge } = useAppTheme();
+  const styles = themed(lightStyles);
   const vi = lang === 'vi';
   const houseId = house?.house.houseId ?? null;
   const firstName = (userName || '').trim().split(/\s+/).slice(-1)[0] || (vi ? 'bạn' : 'there');
 
   const [robots, setRobots] = useState<Robot[]>([]);
-  const [statuses, setStatuses] = useState<RobotStatus[]>([]);
-  const [activeRunningMission, setActiveRunningMission] = useState<Mission | null>(null);
+  const statuses = snapshot?.statuses ?? [];
+  const currentRobot = React.useRef<number | undefined>(undefined);
+  currentRobot.current = (statuses.find(s => s.online) ?? statuses[0])?.robotId;
+  const [running, setActiveRunningMission] = useState<Mission | null>(null);
   const [loading, setLoading] = useState<boolean>(true);
   const [refreshing, setRefreshing] = useState<boolean>(false);
   const [foreground, setForeground] = useState<boolean>(AppState.currentState !== 'background');
@@ -107,7 +112,6 @@ export const OverviewPanel: React.FC<OverviewPanelProps> = ({
     async (pull = false, signal?: AbortSignal) => {
       if (!houseId) {
         setRobots([]);
-        setStatuses([]);
         setActiveRunningMission(null);
         setLoading(false);
         setRefreshing(false);
@@ -115,9 +119,9 @@ export const OverviewPanel: React.FC<OverviewPanelProps> = ({
       }
       if (pull) setRefreshing(true);
       try {
-        const [robotsRes, statusRes, missionsRes, alertsRes] = await Promise.allSettled([
+        const [robotsRes, _, missionsRes, alertsRes] = await Promise.allSettled([
           runtimeApi.robots(houseId, signal),
-          runtimeApi.robotStatuses(houseId, signal),
+          pull ? refreshRobot() : Promise.resolve(),
           historyAccess === 'allowed' ? runtimeApi.missions(houseId, 0, signal) : Promise.resolve(null),
           historyAccess === 'allowed'
             ? alertApi.listAlerts({ houseId, unread: true, page: 0, size: 1, sort: 'createdAt,desc' })
@@ -126,13 +130,10 @@ export const OverviewPanel: React.FC<OverviewPanelProps> = ({
         if (signal?.aborted) return;
 
         if (robotsRes.status === 'fulfilled') setRobots(robotsRes.value || []);
-        if (statusRes.status === 'fulfilled') setStatuses(statusRes.value || []);
         if (missionsRes.status === 'fulfilled') {
           const missionRows = missionsRes.value?.content ?? [];
           const targetRobotId =
-            (statusRes.status === 'fulfilled'
-              ? (statusRes.value?.find((s) => s.online) ?? statusRes.value?.[0])?.robotId
-              : null) ??
+            currentRobot.current ??
             (robotsRes.status === 'fulfilled' ? robotsRes.value?.[0]?.robotId : null) ??
             null;
           const running =
@@ -154,29 +155,33 @@ export const OverviewPanel: React.FC<OverviewPanelProps> = ({
         }
       }
     },
-    [houseId, historyAccess, onUnreadCountChange],
+    [houseId, historyAccess, onUnreadCountChange, refreshRobot],
   );
 
   useEffect(() => {
+    if (historyAccess !== 'allowed') setActiveRunningMission(null);
     if (!foreground) return;
     const controller = new AbortController();
     setLoading(true);
-    void loadData(false, controller.signal);
-    const timer = setInterval(() => {
-      void loadData(false, controller.signal);
-    }, 5000);
+    let timer: ReturnType<typeof setTimeout>;
+    const refresh = async () => {
+      await loadData(false, controller.signal);
+      if (!controller.signal.aborted) timer = setTimeout(refresh, 5000);
+    };
+    void refresh();
     return () => {
       controller.abort();
-      clearInterval(timer);
+      clearTimeout(timer);
     };
-  }, [loadData, foreground]);
+  }, [loadData, foreground, historyAccess]);
 
   const primaryStatus = statuses.find((s) => s.online) ?? statuses[0] ?? null;
   const primaryRobot = robots.find((r) => r.robotId === primaryStatus?.robotId) ?? robots[0] ?? null;
   const envRaw = primaryStatus?.environment;
   const env = envRaw ? (envRaw.readings ?? envRaw) : null;
 
-  const isOnline = Boolean(primaryStatus?.online);
+  const activeRunningMission = historyAccess === 'allowed' && running?.robotId === primaryStatus?.robotId ? running : null;
+  const isOnline = robotKnown && Boolean(primaryStatus?.online);
   const isMapping = isOnline && String(primaryStatus?.mode?.mode || '').toUpperCase() === 'MAPPING';
   const isPatrolling =
     isOnline &&
@@ -188,7 +193,7 @@ export const OverviewPanel: React.FC<OverviewPanelProps> = ({
       ? Math.max(0, Math.min(100, Math.round(rawBattery)))
       : null;
 
-  const robotStateLabel = !isOnline
+  const robotStateLabel = !robotKnown ? (vi ? "Đang kiểm tra" : "Checking") : !isOnline
     ? vi
       ? 'Ngoại tuyến'
       : 'Offline'
@@ -212,7 +217,7 @@ export const OverviewPanel: React.FC<OverviewPanelProps> = ({
     ? '#2563EB'
     : '#10B981';
 
-  const robotStateSub = !isOnline
+  const robotStateSub = !robotKnown ? (vi ? "Đang cập nhật trạng thái robot" : "Updating robot status") : !isOnline
     ? vi
       ? 'Chưa có kết nối tới robot'
       : 'Robot is currently offline'
@@ -234,6 +239,8 @@ export const OverviewPanel: React.FC<OverviewPanelProps> = ({
     ? 'Sẵn sàng nhận nhiệm vụ mới'
     : 'Ready for new missions';
 
+  const lpg = gasPpmReading(env?.mq2RawAdc, envRaw?.mq2, 'PROPANE_EQ');
+  const co2 = gasPpmReading(env?.mq135RawAdc, envRaw?.mq135, 'CO2_EQ');
   const gasPpm = (ppm?: number | null) =>
     ppm == null ? '--' : ppm.toLocaleString(vi ? 'vi-VN' : 'en', { maximumFractionDigits: 1 });
 
@@ -242,6 +249,7 @@ export const OverviewPanel: React.FC<OverviewPanelProps> = ({
     label: string;
     valueText: string;
     unitText?: string;
+    status?: string;
     ageMs?: number | null;
     icon: React.ReactNode;
     accentBg: string;
@@ -254,7 +262,8 @@ export const OverviewPanel: React.FC<OverviewPanelProps> = ({
           ? `${env.temperatureC.value}°C`
           : '-- °C',
       ageMs: env?.temperatureC?.ageMs,
-      icon: <Thermometer size={18} color="#D97706" />,
+      status: env?.temperatureC?.status,
+      icon: <Thermometer size={18} color={ink("#D97706")} />,
       accentBg: '#FEF3C7',
     },
     {
@@ -265,25 +274,28 @@ export const OverviewPanel: React.FC<OverviewPanelProps> = ({
           ? `${env.humidityPct.value}%`
           : '-- %',
       ageMs: env?.humidityPct?.ageMs,
-      icon: <Droplets size={18} color="#0284C7" />,
+      status: env?.humidityPct?.status,
+      icon: <Droplets size={18} color={ink("#0284C7")} />,
       accentBg: '#E0F2FE',
     },
     {
       key: 'smoke',
       label: vi ? 'Khói & Khí cháy' : 'Smoke & Gas',
-      valueText: gasPpm(gasPpmReading(env?.mq2RawAdc, envRaw?.mq2, 'PROPANE_EQ')?.value),
+      valueText: gasPpm(lpg?.value),
       unitText: 'ppm',
+      status: lpg?.status,
       ageMs: env?.mq2RawAdc?.ageMs,
-      icon: <Flame size={18} color="#E11D48" />,
+      icon: <Flame size={18} color={ink("#E11D48")} />,
       accentBg: '#FFE4E6',
     },
     {
       key: 'air',
       label: vi ? 'Chất lượng khí' : 'Air Quality',
-      valueText: gasPpm(gasPpmReading(env?.mq135RawAdc, envRaw?.mq135, 'CO2_EQ')?.value),
+      valueText: gasPpm(co2?.value),
       unitText: 'ppm',
+      status: co2?.status,
       ageMs: env?.mq135RawAdc?.ageMs,
-      icon: <Wind size={18} color="#0D9488" />,
+      icon: <Wind size={18} color={ink("#0D9488")} />,
       accentBg: '#CCFBF1',
     },
   ];
@@ -293,6 +305,12 @@ export const OverviewPanel: React.FC<OverviewPanelProps> = ({
     if (ms < 1000) return vi ? 'Vừa xong' : `${ms} ms`;
     const seconds = ms / 1000;
     return seconds < 90 ? `${seconds.toFixed(1)} ${vi ? 'giây' : 's'}` : `${Math.round(seconds / 60)} ${vi ? 'phút' : 'min'}`;
+  };
+
+  const statusBadge = (status?: string) => {
+    if (status === 'LIVE') return { text: vi ? 'Đang đo' : 'Live', bg: colors.successSoft, fg: colors.successDark };
+    if (status === 'STALE') return { text: vi ? 'Dữ liệu cũ' : 'Older', bg: colors.warningSoft, fg: colors.warningDark };
+    return { text: vi ? 'Đang chờ' : 'Waiting', bg: colors.surfaceMuted, fg: colors.textMuted };
   };
 
   const quickActions: Array<{
@@ -323,7 +341,7 @@ export const OverviewPanel: React.FC<OverviewPanelProps> = ({
       key: 'assistant',
       title: vi ? 'Trợ lý Robot' : 'Robot Assistant',
       sub: robotCommandAccess === 'denied' ? (vi ? 'Chưa cấp quyền' : 'Locked') : vi ? 'Ra lệnh nhanh' : 'Quick commands',
-      icon: <MessageSquareText size={20} color="#0284C7" />,
+      icon: <MessageSquareText size={20} color={ink("#0284C7")} />,
       iconBg: '#E0F2FE',
       locked: robotCommandAccess === 'denied',
       onPress: () => {
@@ -345,7 +363,7 @@ export const OverviewPanel: React.FC<OverviewPanelProps> = ({
           : vi
           ? 'Chọn & chạy'
           : 'Run workflows',
-      icon: <Route size={20} color="#7C3AED" />,
+      icon: <Route size={20} color={ink("#7C3AED")} />,
       iconBg: '#F3E8FF',
       locked: missionRunAccess === 'denied' && historyAccess === 'denied',
       onPress: () => {
@@ -360,7 +378,7 @@ export const OverviewPanel: React.FC<OverviewPanelProps> = ({
       key: 'logs',
       title: vi ? 'Nhật ký' : 'Logs',
       sub: historyAccess === 'denied' ? (vi ? 'Chưa cấp quyền' : 'Locked') : vi ? 'Cảnh báo & sự cố' : 'Incidents & alerts',
-      icon: <ClipboardList size={20} color="#D97706" />,
+      icon: <ClipboardList size={20} color={ink("#D97706")} />,
       iconBg: '#FEF3C7',
       locked: historyAccess === 'denied',
       onPress: () => {
@@ -375,7 +393,7 @@ export const OverviewPanel: React.FC<OverviewPanelProps> = ({
       key: 'sensors',
       title: vi ? 'Cảm biến' : 'Sensors',
       sub: vi ? '4 chỉ số an toàn' : 'Safety levels',
-      icon: <ShieldCheck size={20} color="#059669" />,
+      icon: <ShieldCheck size={20} color={ink("#059669")} />,
       iconBg: '#DCFCE7',
       onPress: onOpenSensors,
     },
@@ -394,7 +412,7 @@ export const OverviewPanel: React.FC<OverviewPanelProps> = ({
           : vi
           ? 'Mở nhanh nhiệm vụ'
           : 'Quick missions',
-      icon: <Activity size={20} color="#0284C7" />,
+      icon: <Activity size={20} color={ink("#0284C7")} />,
       iconBg: '#E0F2FE',
       locked: missionRunAccess === 'denied' && historyAccess === 'denied',
       onPress: () => {
@@ -413,47 +431,35 @@ export const OverviewPanel: React.FC<OverviewPanelProps> = ({
       contentContainerStyle={styles.content}
       showsVerticalScrollIndicator={false}
       refreshControl={
-        <RefreshControl refreshing={refreshing} onRefresh={() => void loadData(true)} tintColor={colors.primary} />
+        <RefreshControl refreshing={refreshing} onRefresh={() => void loadData(true)} tintColor={ink(colors.primary)} />
       }
     >
       {(houseLoading || loading) && robots.length === 0 && statuses.length === 0 ? (
         <OverviewSkeleton />
       ) : (
         <>
-          {/* Personalized Greeting + House Selector */}
-          <View style={styles.greetingRow}>
-            <View style={{ flex: 1 }}>
-              <Text style={styles.greetingText}>
-                {getGreeting(vi)}, {firstName}
-              </Text>
+          <View style={styles.greeting}>
+            <Text style={styles.greetingText}>
+              {getGreeting(vi)}, {firstName}
+            </Text>
+            <Text style={styles.greetingSub}>
+              {house
+                ? house.house.houseName
+                : vi
+                ? 'Chưa tham gia ngôi nhà nào'
+                : 'No home connected yet'}
+            </Text>
+            {primaryStatus?.online && Boolean(primaryStatus.currentZone?.zoneName?.trim()) && (
               <Text style={styles.greetingSub}>
-                {house
-                  ? house.house.houseName
-                  : vi
-                  ? 'Chưa tham gia ngôi nhà nào'
-                  : 'No home connected yet'}
+                {vi ? 'Khu vực robot' : 'Robot area'}: {primaryStatus.currentZone?.zoneName}
               </Text>
-              {primaryStatus?.online && Boolean(primaryStatus.currentZone?.zoneName?.trim()) && (
-                <Text style={styles.greetingSub}>
-                  {vi ? 'Khu vực robot' : 'Robot area'}: {primaryStatus.currentZone?.zoneName}
-                </Text>
-              )}
-            </View>
-            {houses.length > 1 && onOpenHousePicker && (
-              <Pressable
-                onPress={onOpenHousePicker}
-                style={({ pressed }) => [styles.houseSwitchBtn, pressed && styles.houseSwitchBtnPressed]}
-              >
-                <Text style={styles.houseSwitchText}>{vi ? 'Đổi nhà' : 'Switch'}</Text>
-                <ChevronDown size={14} color={colors.primaryDark} />
-              </Pressable>
             )}
           </View>
 
           {!houseId ? (
             <View style={styles.emptyCard}>
               <View style={styles.emptyIconWrap}>
-                <Bot size={30} color={colors.primary} />
+                <Bot size={30} color={ink(colors.primary)} />
               </View>
               <Text style={styles.emptyTitle}>
                 {vi ? 'Bạn chưa kết nối với ngôi nhà nào' : 'No Home Linked Yet'}
@@ -492,12 +498,13 @@ export const OverviewPanel: React.FC<OverviewPanelProps> = ({
                   style={({ pressed }) => [styles.sectionLinkBtn, pressed && styles.sectionLinkBtnPressed]}
                 >
                   <Text style={styles.sectionLinkText}>{vi ? 'Xem ngưỡng' : 'Thresholds'}</Text>
-                  <ChevronRight size={14} color={colors.primary} />
+                  <ChevronRight size={14} color={ink(colors.primary)} />
                 </Pressable>
               </View>
 
               <View style={styles.sensorGrid}>
                 {sensorCards.map((card) => {
+                  const badge = statusBadge(readingState(card.status, primaryStatus, snapshot?.fetchedAt ?? 0, Date.now()));
                   return (
                     <Pressable
                       key={card.key}
@@ -505,8 +512,11 @@ export const OverviewPanel: React.FC<OverviewPanelProps> = ({
                       style={({ pressed }) => [styles.sensorCard, pressed && styles.cardPressed]}
                     >
                       <View style={styles.sensorTop}>
-                        <View style={[styles.sensorIconBox, { backgroundColor: card.accentBg }]}>
+                        <View style={[styles.sensorIconBox, { backgroundColor: surface(card.accentBg) }]}>
                           {card.icon}
+                        </View>
+                        <View style={[styles.sensorBadge, { backgroundColor: surface(badge.bg) }]}>
+                          <Text style={[styles.sensorBadgeText, { color: ink(badge.fg) }]}>{badge.text}</Text>
                         </View>
                       </View>
                       <Text style={styles.sensorVal} numberOfLines={1} adjustsFontSizeToFit minimumFontScale={0.85}>
@@ -539,7 +549,7 @@ export const OverviewPanel: React.FC<OverviewPanelProps> = ({
                 <View style={styles.robotStatusTopRow}>
                   <View style={styles.robotStatusIdentity}>
                     <View style={styles.robotStatusIconBox}>
-                      <Bot size={20} color="#0284C7" />
+                      <Bot size={20} color={ink("#0284C7")} />
                     </View>
                     <Text style={styles.robotStatusName} numberOfLines={1}>
                       {primaryRobot?.robotName || (vi ? 'Trạng thái Robot' : 'Robot Status')}
@@ -549,8 +559,8 @@ export const OverviewPanel: React.FC<OverviewPanelProps> = ({
                     style={[
                       styles.robotConnBadge,
                       {
-                        backgroundColor: isOnline ? colors.successSoft : colors.surfaceMuted,
-                        borderColor: isOnline ? '#BBF7D0' : colors.border,
+                        backgroundColor: surface(isOnline ? colors.successSoft : colors.surfaceMuted),
+                        borderColor: edge(isOnline ? '#BBF7D0' : colors.border),
                       },
                     ]}
                   >
@@ -563,10 +573,10 @@ export const OverviewPanel: React.FC<OverviewPanelProps> = ({
                     <Text
                       style={[
                         styles.robotConnBadgeText,
-                        { color: isOnline ? colors.successDark : colors.textMuted },
+                        { color: ink(isOnline ? colors.successDark : colors.textMuted) },
                       ]}
                     >
-                      {isOnline ? (vi ? 'Trực tuyến' : 'Online') : vi ? 'Ngoại tuyến' : 'Offline'}
+                      {!robotKnown ? (vi ? 'Đang kiểm tra' : 'Checking') : isOnline ? (vi ? 'Trực tuyến' : 'Online') : vi ? 'Ngoại tuyến' : 'Offline'}
                     </Text>
                   </View>
                 </View>
@@ -588,7 +598,7 @@ export const OverviewPanel: React.FC<OverviewPanelProps> = ({
                       {robotStateSub}
                     </Text>
                   </View>
-                  <ChevronRight size={18} color={colors.textLight} />
+                  <ChevronRight size={18} color={ink(colors.textLight)} />
                 </View>
               </Pressable>
 
@@ -611,12 +621,12 @@ export const OverviewPanel: React.FC<OverviewPanelProps> = ({
                     ]}
                   >
                     <View style={styles.quickCardTopRow}>
-                      <View style={[styles.quickIconBox, { backgroundColor: act.iconBg }]}>
+                      <View style={[styles.quickIconBox, { backgroundColor: surface(act.iconBg) }]}>
                         {act.icon}
                       </View>
                       {act.locked && (
                         <View style={styles.quickLockBadge}>
-                          <Lock size={12} color={colors.textMuted} />
+                          <Lock size={12} color={ink(colors.textMuted)} />
                         </View>
                       )}
                     </View>
@@ -637,34 +647,12 @@ export const OverviewPanel: React.FC<OverviewPanelProps> = ({
   );
 };
 
-const styles = StyleSheet.create({
+const lightStyles = StyleSheet.create({
   container: { flex: 1, backgroundColor: colors.bg },
   content: { padding: 16, paddingBottom: 28, gap: 14 },
-  greetingRow: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'space-between',
-    gap: 12,
-    paddingHorizontal: 2,
-  },
+  greeting: { paddingHorizontal: 2 },
   greetingText: { fontSize: 20, fontWeight: '800', color: colors.text, letterSpacing: -0.3 },
   greetingSub: { fontSize: 13, fontWeight: '600', color: colors.textMuted, marginTop: 2 },
-  houseSwitchBtn: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 4,
-    paddingHorizontal: 12,
-    paddingVertical: 7,
-    borderRadius: radius.pill,
-    backgroundColor: colors.primarySoft,
-    borderWidth: 1,
-    borderColor: colors.primaryBorder,
-  },
-  houseSwitchBtnPressed: {
-    backgroundColor: '#CBD5E1',
-    borderColor: '#94A3B8',
-  },
-  houseSwitchText: { fontSize: 12, fontWeight: '700', color: colors.primaryDark },
   emptyCard: {
     backgroundColor: colors.surface,
     borderRadius: radius.xl,
@@ -875,6 +863,8 @@ const styles = StyleSheet.create({
   },
   sensorTop: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', marginBottom: 10 },
   sensorIconBox: { width: 34, height: 34, borderRadius: 11, alignItems: 'center', justifyContent: 'center' },
+  sensorBadge: { paddingHorizontal: 8, paddingVertical: 3, borderRadius: radius.pill },
+  sensorBadgeText: { fontSize: 10, fontWeight: '700' },
   sensorAge: { fontSize: 10, color: colors.textMuted, marginTop: 4 },
   sensorVal: { fontSize: 16, fontWeight: '800', color: colors.text },
   sensorUnit: { fontSize: 11, fontWeight: '600', color: colors.textMuted },

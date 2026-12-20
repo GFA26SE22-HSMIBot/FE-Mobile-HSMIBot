@@ -199,9 +199,52 @@ export function matchSpokenOptions(
 
 export function parseVoiceIntent(transcript: string): VoiceIntent {
   const text = normalizeSpokenText(transcript);
-  if (/^(khong|huy|giu nguyen|tu choi|khong dong y)(\s|$)/.test(text)) return 'no';
-  if (/^(xac nhan|dong y|duoc|tiep tuc|chap nhan|ok|okay)(\s|$)/.test(text)) return 'yes';
+  // A sentence beginning with "OK" is not consent to run or cancel a mission.
+  if (/^(?:khong(?: giu nguyen| dong y| xac nhan)?|huy(?: bo| lenh)?|giu nguyen(?: nhiem vu)?|tu choi|no|cancel|keep current task)(?: nhe| a)?$/.test(text)) return 'no';
+  if (/^(?:xac nhan|dong y|duoc|tiep tuc|chap nhan|ok|okay|yes|confirm|proceed)(?: tiep tuc| thuc hien| nhe| di| a| robot)?$/.test(text)) return 'yes';
   return 'unknown';
+}
+
+// Apply only to new requests. A selected place, a confirmation, or the message
+// dictated for the robot's speaker belongs to an existing interaction.
+export function isGreeting(value: string) {
+  return /^(?:(?:xin )?chao|alo|hello|hi|hey)(?: ban| robot| hsmi ?bot)?(?: oi)?$|^(?:robot|hsmi ?bot) oi$/.test(normalizeSpokenText(value));
+}
+
+export function localAssistantReply(value: string, vi: boolean): string | null {
+  const text = normalizeSpokenText(value);
+  if (isGreeting(value)) {
+    return vi ? 'Xin chào! Bạn muốn mình kiểm tra khu vực nào trong nhà?'
+      : 'Hello! Which part of your home would you like me to check?';
+  }
+  if (/^(?:cam on|cam on ban|cam on robot|thank you|thanks)(?: nhe)?$/.test(text)) {
+    return vi ? 'Rất vui được giúp bạn!' : 'Happy to help!';
+  }
+  if (/^(?:ban la ai|ban lam duoc gi|huong dan|tro giup|help|who are you|what can you do)$/.test(text)) {
+    return vi ? 'Mình có thể tuần tra, kiểm tra một khu vực, đến một vị trí, về trạm sạc hoặc phát lời nhắn qua loa robot.'
+      : 'I can patrol, check a room, go to a location, return to the dock or play a message on the robot.';
+  }
+
+  // Keep accents for standalone "tới". Folding "tôi" into "toi" must never
+  // turn statements like "Tôi đang ở phòng khách" into movement requests.
+  const command = text.replace(/^(?:(?:xin chao|chao|hey|hello|hi|robot|hsmi ?bot|oi|hay|vui long|lam on|nho|(?:giup|ho|cho)(?: toi| minh)?|toi muon|minh muon|ban co the|ban|bat dau|please|can you|could you) )+/, '');
+  const movement = /^(?:(?:di )?(?:tuan tra|kiem tra|kiem sat|canh gioi|den)|di toi|(?:quay |di |tro )?ve (?:tram sac|diem cho|dock|wait|start)|patrol|inspect|check|navigate to|go to|return to (?:dock|wait))(?: |$)/;
+  const speaker = /^(?:noi qua loa|noi cho toi nghe|phat(?: tieng| am thanh| loi nhan| qua loa| loa| thong bao)|truyen (?:tieng|am thanh|loi nhan)|doc (?:qua loa|loi nhan|thong bao)|speak|say|play audio)(?: |$)/;
+  const casualTopic = /\b(?:thoi tiet|troi mua|du bao|tin tuc|bong da|gia vang|ty gia|chung khoan|xo so|ke chuyen|hat mot bai|weather|forecast|stock price|football|news)\b/;
+  const original = value.normalize('NFC');
+  const toPlace = command.startsWith('toi ') && /(?:^|\s)tới\s/iu.test(original);
+  const light = command.startsWith('den ') && /(?:^|\s)đèn\s/iu.test(original);
+  const dictate = /^noi (?!chuyen\b|ve\b|cho (?:toi|minh) biet\b)/.test(command)
+    && /(?:^|\s)nói\s/iu.test(original);
+  if (speaker.test(command) || dictate || /^(noi|phat|doc)$/.test(command)) return null;
+  if ((movement.test(command) || toPlace) && !light && !casualTopic.test(command)) return null;
+
+  if (!text || /^([a-z0-9])\1*$/.test(text) || /^[a-z0-9]{1,3}$/.test(text) || /^(?:asdf|qwer|xyz|abc|123)/.test(text)) {
+    return vi ? 'Mình chưa hiểu yêu cầu. Bạn thử nói hoặc nhập lại, chẳng hạn “Tuần tra phòng khách”.'
+      : 'I didn’t catch that. Try saying or typing “Patrol the living room”.';
+  }
+  return vi ? 'Mình chỉ hỗ trợ điều khiển robot trong nhà. Bạn có thể nói “Kiểm tra phòng khách” hoặc “Về trạm sạc”.'
+    : 'I can help with your home robot. Try “Check the living room” or “Return to dock”.';
 }
 
 export function robotPositionFreshness(status: RobotStatus | null | undefined): RobotPositionFreshness {
@@ -248,6 +291,8 @@ export function formatMissionStatusForUser(status: string, vi: boolean): string 
   const labels: Record<string, { vi: string; en: string }> = {
     QUEUED: { vi: 'đang chờ thực hiện', en: 'queued' },
     RUNNING: { vi: 'đang chạy', en: 'running' },
+    PAUSED: { vi: 'đang tạm dừng', en: 'paused' },
+    RECONCILING: { vi: 'đang kiểm tra trạng thái', en: 'checking status' },
     CANCELLING: { vi: 'đang dừng', en: 'stopping' },
     CANCEL_REQUESTED: { vi: 'đang dừng', en: 'stopping' },
     CANCELLED: { vi: 'đã dừng', en: 'canceled' },
@@ -589,6 +634,16 @@ export function resolveTextFollowUp(
   const options = context.result.options ?? [];
   if (options.length > 0) {
     const matches = matchSpokenOptions(trimmed, options);
+    // Only accept a list of choices, not a new sentence mentioning a room.
+    if (matches.length) {
+      let rest = ` ${normalizeSpokenText(trimmed)} `;
+      const labels = matches.flatMap(o => [o.label, o.parentZoneLabel || ''])
+        .map(normalizeSpokenText).filter(Boolean).sort((a, b) => b.length - a.length);
+      for (const label of labels) rest = rest.replaceAll(` ${label} `, ' ');
+      if (rest.replace(/\b(?:chon|va|roi|sau do|tiep theo|giup minh|nhe|please|and|then|select)\b/g, '').trim()) {
+        return { kind: 'new_command' };
+      }
+    }
     if (matches.length === 1) {
       const option = matches[0];
       const continuation: CommandContinuation = {
@@ -667,8 +722,17 @@ export function mergeVoiceTranscriptIntoDraft(baseDraft: string, spoken: string)
   return `${base} ${next}`;
 }
 
-export function formatSpeechErrorMessage(errorCode: string | null | undefined, vi: boolean): string {
+export function formatSpeechErrorMessage(
+  errorCode: string | null | undefined,
+  vi: boolean,
+  options?: { noAudioDetected?: boolean },
+): string {
   const code = String(errorCode || '').trim().toLowerCase();
+  if ((code === 'no-speech' || code === 'speech-timeout') && options?.noAudioDetected) {
+    return vi
+      ? 'Micro không thu được âm thanh. Hãy kiểm tra xem có cuộc gọi hoặc ứng dụng thoại khác đang dùng micro không rồi thử lại.'
+      : 'No sound reached the microphone. Check if another call or voice app is using the mic, then try again.';
+  }
   const map: Record<string, { vi: string; en: string }> = {
     'not-allowed': {
       vi: 'Quyền sử dụng micro đang bị tắt. Hãy cấp quyền Micro trong Cài đặt ứng dụng để nói lệnh.',
@@ -681,6 +745,26 @@ export function formatSpeechErrorMessage(errorCode: string | null | undefined, v
     'no-speech': {
       vi: 'Chưa nghe thấy giọng nói. Hãy nhấn lại biểu tượng micro và nói rõ hơn.',
       en: 'No speech detected. Tap the microphone again and speak clearly.',
+    },
+    'speech-timeout': {
+      vi: 'Hết thời gian chờ giọng nói. Hãy nhấn micro và nói lệnh ngay nhé.',
+      en: 'Timed out waiting for speech. Tap the microphone and speak your command.',
+    },
+    busy: {
+      vi: 'Micro đang bận bởi ứng dụng khác. Hãy đóng cuộc gọi hoặc thử lại sau vài giây.',
+      en: 'The microphone is busy in another app. Close any active call or try again in a moment.',
+    },
+    interrupted: {
+      vi: 'Quá trình nghe bị gián đoạn. Hãy nhấn micro để thử lại.',
+      en: 'Listening was interrupted. Tap the microphone to try again.',
+    },
+    'too-many-requests': {
+      vi: 'Bạn vừa thử quá nhanh. Hãy chờ vài giây rồi nhấn micro lại nhé.',
+      en: 'Too many voice attempts. Please wait a few seconds and try again.',
+    },
+    client: {
+      vi: 'Chưa kết nối được với micro. Hãy thử nhấn micro lại nhé.',
+      en: 'Could not connect to the microphone. Please tap the microphone to try again.',
     },
     network: {
       vi: 'Kết nối mạng không ổn định nên chưa nhận dạng được giọng nói. Vui lòng thử lại.',

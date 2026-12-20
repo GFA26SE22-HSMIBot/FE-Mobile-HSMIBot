@@ -1,6 +1,8 @@
+import { useAppTheme } from '../../theme/ThemeProvider';
 import React, { useCallback, useEffect, useRef, useState } from 'react';
 import {
   ActivityIndicator,
+  BackHandler,
   Animated,
   Easing,
   FlatList,
@@ -68,6 +70,8 @@ export const AlertsPanel: React.FC<AlertsPanelProps> = ({
   mediaAccess,
   onRetryAccess,
 }) => {
+  const { themed, ink, surface } = useAppTheme();
+  const styles = themed(lightStyles);
   const vi = lang === 'vi';
   const [items, setItems] = useState<AlertItem[]>([]);
   const [historyDenied, setHistoryDenied] = useState(false);
@@ -122,6 +126,7 @@ export const AlertsPanel: React.FC<AlertsPanelProps> = ({
 
   useEffect(() => {
     if (mediaAccess !== 'allowed') {
+      setPreviewPhoto(null);
       loadedThumbRef.current.clear();
       setListThumbnails({});
       return;
@@ -316,6 +321,15 @@ export const AlertsPanel: React.FC<AlertsPanelProps> = ({
     }
   }, [fetchPage, gasRefreshSignal, selectedAlertId]);
 
+  useEffect(() => {
+    if (!selectedAlertId) return;
+    const sub = BackHandler.addEventListener('hardwareBackPress', () => {
+      setSelected(null);
+      return true;
+    });
+    return () => sub.remove();
+  }, [selectedAlertId]);
+
   const loadMore = () => {
     if (loading || loadingMore || refreshing) return;
     if (page + 1 >= totalPages) return;
@@ -326,6 +340,7 @@ export const AlertsPanel: React.FC<AlertsPanelProps> = ({
   const openDetail = async (item: AlertItem) => {
     const optimisticReadAt = item.readAt || new Date().toISOString();
     const initialSelected = item.readAt ? item : { ...item, readAt: optimisticReadAt };
+    setPreviewPhoto(null);
     setSelected(initialSelected);
     setMediaList([]);
     setMediaPreviews({});
@@ -511,7 +526,7 @@ export const AlertsPanel: React.FC<AlertsPanelProps> = ({
         label: vi ? 'NGUY CẤP' : 'CRITICAL',
         bg: '#FEE2E2',
         fg: '#DC2626',
-        icon: <ShieldAlert size={18} color="#DC2626" />,
+        icon: <ShieldAlert size={18} color={ink("#DC2626")} />,
       };
     }
     if (s === 'WARNING' || s === 'HIGH') {
@@ -519,14 +534,14 @@ export const AlertsPanel: React.FC<AlertsPanelProps> = ({
         label: s === 'HIGH' ? (vi ? 'MỨC CAO' : 'HIGH') : (vi ? 'CẢNH BÁO' : 'WARNING'),
         bg: '#FEF3C7',
         fg: '#D97706',
-        icon: <CircleAlert size={18} color="#D97706" />,
+        icon: <CircleAlert size={18} color={ink("#D97706")} />,
       };
     }
     return {
       label: vi ? 'THÔNG TIN' : 'INFO',
       bg: '#DBEAFE',
       fg: '#2563EB',
-      icon: <Info size={18} color="#2563EB" />,
+      icon: <Info size={18} color={ink("#2563EB")} />,
     };
   };
 
@@ -555,19 +570,19 @@ export const AlertsPanel: React.FC<AlertsPanelProps> = ({
             onPress={() => setSelected(null)}
             style={({ pressed }) => [styles.backBtn, pressed && styles.pressedGreyChip]}
           >
-            <ArrowLeft size={18} color="#0F172A" />
+            <ArrowLeft size={18} color={ink("#0F172A")} />
             <Text style={styles.backBtnText}>{vi ? 'Quay lại' : 'Back'}</Text>
           </Pressable>
 
-          <View style={[styles.detailSevPill, { backgroundColor: meta.bg }]}>
-            <Text style={[styles.detailSevText, { color: meta.fg }]}>{meta.label}</Text>
+          <View style={[styles.detailSevPill, { backgroundColor: surface(meta.bg) }]}>
+            <Text style={[styles.detailSevText, { color: ink(meta.fg) }]}>{meta.label}</Text>
           </View>
         </View>
 
         <ScrollView contentContainerStyle={styles.detailContent} showsVerticalScrollIndicator={false}>
           <View style={styles.detailHeroCard}>
             <View style={styles.detailTitleRow}>
-              <View style={[styles.iconBox, { backgroundColor: meta.bg }]}>{meta.icon}</View>
+              <View style={[styles.iconBox, { backgroundColor: surface(meta.bg) }]}>{meta.icon}</View>
               <View style={{ flex: 1 }}>
                 <Text style={styles.detailTitle}>{selected.title}</Text>
                 <Text style={styles.detailId}>
@@ -581,13 +596,13 @@ export const AlertsPanel: React.FC<AlertsPanelProps> = ({
 
             <View style={styles.metaGrid}>
               <View style={styles.metaChip}>
-                <Clock size={13} color="#64748B" />
+                <Clock size={13} color={ink("#64748B")} />
                 <Text style={styles.metaChipText}>
                   {formatDateTime(selected.firstDetectedAt || selected.createdAt, vi)}
                 </Text>
               </View>
               <View style={styles.metaChip}>
-                <Radio size={13} color="#64748B" />
+                <Radio size={13} color={ink("#64748B")} />
                 <Text style={styles.metaChipText}>
                   {formatAlertSource(selected.source, vi)}
                 </Text>
@@ -597,7 +612,7 @@ export const AlertsPanel: React.FC<AlertsPanelProps> = ({
 
           <View style={styles.mediaSection}>
             <View style={styles.mediaHeader}>
-              <ImageIcon size={16} color="#1E293B" />
+              <ImageIcon size={16} color={ink("#1E293B")} />
               <Text style={styles.mediaTitle}>
                 {mediaAccess === 'allowed'
                   ? vi
@@ -618,7 +633,7 @@ export const AlertsPanel: React.FC<AlertsPanelProps> = ({
                 onRetry={onRetryAccess}
               />
             ) : mediaLoading ? (
-              <ActivityIndicator color="#2563EB" style={{ marginVertical: 20 }} />
+              <ActivityIndicator color={ink("#2563EB")} style={{ marginVertical: 20 }} />
             ) : Object.keys(mediaPreviews).length > 0 ? (
               <View style={{ gap: 10 }}>
                 {mediaList.map((m) =>
@@ -658,8 +673,8 @@ export const AlertsPanel: React.FC<AlertsPanelProps> = ({
         </ScrollView>
 
         <ZoomableImageModal
-          visible={Boolean(previewPhoto)}
-          uri={previewPhoto?.uri ?? null}
+          visible={mediaAccess === 'allowed' && Boolean(previewPhoto)}
+          uri={mediaAccess === 'allowed' ? previewPhoto?.uri ?? null : null}
           title={previewPhoto?.title}
           lang={lang}
           onClose={() => setPreviewPhoto(null)}
@@ -684,7 +699,7 @@ export const AlertsPanel: React.FC<AlertsPanelProps> = ({
                 setInfiniteEnabled(false);
                 void fetchPage(0, 'refresh');
               }}
-              tintColor="#2563EB"
+              tintColor={ink("#2563EB")}
             />
           }
           onEndReached={() => {
@@ -693,7 +708,7 @@ export const AlertsPanel: React.FC<AlertsPanelProps> = ({
           onEndReachedThreshold={0.35}
           ListEmptyComponent={
             <View style={styles.empty}>
-              <ShieldAlert size={30} color="#94A3B8" />
+              <ShieldAlert size={30} color={ink("#94A3B8")} />
               <Text style={styles.emptyText}>
                 {!houseId
                   ? vi
@@ -709,7 +724,7 @@ export const AlertsPanel: React.FC<AlertsPanelProps> = ({
             items.length > 0 ? (
               <View style={styles.footerLoader}>
                 {loadingMore ? (
-                  <ActivityIndicator size="small" color="#2563EB" />
+                  <ActivityIndicator size="small" color={ink("#2563EB")} />
                 ) : page + 1 < totalPages && !infiniteEnabled ? (
                   <TouchableOpacity
                     onPress={() => {
@@ -748,7 +763,7 @@ export const AlertsPanel: React.FC<AlertsPanelProps> = ({
                   <Animated.View
                     style={[
                       styles.iconBox,
-                      { backgroundColor: meta.bg },
+                      { backgroundColor: surface(meta.bg) },
                       isCriticalUnread ? { opacity: criticalPulse } : undefined,
                     ]}
                   >
@@ -759,7 +774,7 @@ export const AlertsPanel: React.FC<AlertsPanelProps> = ({
                       <Text style={styles.itemTitle} numberOfLines={1}>
                         {item.title}
                       </Text>
-                      <Text style={[styles.sevTag, { color: meta.fg }]}>{meta.label}</Text>
+                      <Text style={[styles.sevTag, { color: ink(meta.fg) }]}>{meta.label}</Text>
                     </View>
                     <Text style={styles.message} numberOfLines={2}>
                       {sanitizeAlertMessage(item, vi)}
@@ -802,7 +817,7 @@ export const AlertsPanel: React.FC<AlertsPanelProps> = ({
             <View style={styles.modalHeader}>
               <View style={styles.modalTitleGroup}>
                 <View style={styles.modalIconBox}>
-                  <SlidersHorizontal size={17} color="#2563EB" />
+                  <SlidersHorizontal size={17} color={ink("#2563EB")} />
                 </View>
                 <Text style={styles.modalTitle}>
                   {vi ? 'Bộ lọc thông minh' : 'Smart Filter'}
@@ -812,7 +827,7 @@ export const AlertsPanel: React.FC<AlertsPanelProps> = ({
                 onPress={() => setShowFilterModal(false)}
                 style={styles.closeBtn}
               >
-                <X size={18} color="#475569" />
+                <X size={18} color={ink("#475569")} />
               </TouchableOpacity>
             </View>
 
@@ -926,9 +941,9 @@ export const AlertsPanel: React.FC<AlertsPanelProps> = ({
                 activeOpacity={0.85}
               >
                 {markingAll ? (
-                  <ActivityIndicator size="small" color="#1D4ED8" />
+                  <ActivityIndicator size="small" color={ink("#1D4ED8")} />
                 ) : (
-                  <CheckCheck size={17} color="#1D4ED8" />
+                  <CheckCheck size={17} color={ink("#1D4ED8")} />
                 )}
                 <Text style={styles.markAllText}>
                   {vi ? 'Đánh dấu tất cả đã đọc' : 'Mark All as Read'}
@@ -945,7 +960,7 @@ export const AlertsPanel: React.FC<AlertsPanelProps> = ({
                   setDraftType('ALL');
                 }}
               >
-                <RotateCcw size={15} color="#475569" />
+                <RotateCcw size={15} color={ink("#475569")} />
                 <Text style={styles.resetBtnText}>{vi ? 'Đặt lại' : 'Reset'}</Text>
               </TouchableOpacity>
 
@@ -968,7 +983,7 @@ export const AlertsPanel: React.FC<AlertsPanelProps> = ({
   );
 };
 
-const styles = StyleSheet.create({
+const lightStyles = StyleSheet.create({
   container: { flex: 1, backgroundColor: '#F8FAFC' },
   listContent: { padding: 16, paddingBottom: 88 },
   item: {

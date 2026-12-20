@@ -1,3 +1,4 @@
+import { useAppTheme } from '../../theme/ThemeProvider';
 import React from 'react';
 import {
   ActivityIndicator,
@@ -47,6 +48,8 @@ export const ActionButton: React.FC<ActionButtonProps> = ({
   compact = false,
   accessibilityLabel,
 }) => {
+  const { themed, surface, edge, ink } = useAppTheme();
+  const styles = themed(lightStyles);
   const palette = VARIANT_STYLES[variant];
   const isBlocked = disabled || loading;
 
@@ -60,8 +63,8 @@ export const ActionButton: React.FC<ActionButtonProps> = ({
         styles.base,
         compact ? styles.compact : styles.regular,
         {
-          backgroundColor: palette.bg,
-          borderColor: palette.border ?? 'transparent',
+          backgroundColor: surface(palette.bg),
+          borderColor: edge(palette.border ?? 'transparent'),
           borderWidth: palette.border ? 1 : 0,
         },
         isBlocked && styles.disabled,
@@ -69,7 +72,7 @@ export const ActionButton: React.FC<ActionButtonProps> = ({
       ]}
     >
       {loading ? (
-        <ActivityIndicator size="small" color={palette.fg} />
+        <ActivityIndicator size="small" color={ink(palette.fg)} />
       ) : (
         icon ?? null
       )}
@@ -77,7 +80,7 @@ export const ActionButton: React.FC<ActionButtonProps> = ({
         numberOfLines={1}
         style={[
           compact ? styles.labelCompact : styles.label,
-          { color: palette.fg },
+          { color: ink(palette.fg) },
           textStyle,
         ]}
       >
@@ -87,7 +90,7 @@ export const ActionButton: React.FC<ActionButtonProps> = ({
   );
 };
 
-const styles = StyleSheet.create({
+const lightStyles = StyleSheet.create({
   base: {
     flexDirection: 'row',
     alignItems: 'center',

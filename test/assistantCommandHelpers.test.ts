@@ -9,11 +9,15 @@ import {
   formatResolvedTargetTypeLabel,
   formatRobotPosition,
   formatSmartMessageTime,
+  formatSpeechErrorMessage,
   formatVoiceIntentLabel,
   formatVoiceStatusLabel,
   getQuickCommandTemplates,
+  localAssistantReply,
   matchSpokenOptions,
+  mergeVoiceTranscriptIntoDraft,
   normalizeSpokenText,
+  normalizeVoiceTranscript,
   parseVoiceIntent,
   resolveTextFollowUp,
   robotPositionFreshness,
@@ -84,6 +88,87 @@ test('normalizeSpokenText, matchSpokenOptions, and parseVoiceIntent match Vietna
     matched.map((m) => m.id),
     ['EP:10', 'EP:11'],
   );
+});
+
+test('normalizeVoiceTranscript corrects Vietnamese command mishearings and keeps other speech intact', () => {
+  assert.equal(normalizeVoiceTranscript('  Tình chà  ', true), 'tuần tra');
+  assert.equal(normalizeVoiceTranscript('Robot hãy tuần trà phòng ngủ hay!', true),
+    'Robot hãy tuần tra phòng ngủ hai!');
+  assert.equal(normalizeVoiceTranscript('tình tra khu vực sân sau', true), 'tuần tra khu vực sân sau');
+  assert.equal(normalizeVoiceTranscript('phòng ngủ hay', true), 'phòng ngủ hai');
+  assert.equal(normalizeVoiceTranscript('Câu chuyện về tình cha', true), 'Câu chuyện về tình cha');
+  assert.equal(normalizeVoiceTranscript('  Patrol the living room.  ', false), 'Patrol the living room.');
+  assert.equal(normalizeVoiceTranscript(' Tình cha ', false), 'Tình cha');
+  assert.equal(normalizeVoiceTranscript('   ', true), '');
+});
+
+test('mergeVoiceTranscriptIntoDraft keeps typed text and replaces interim speech from the same draft', () => {
+  const draft = '  Robot hãy  ';
+  assert.equal(mergeVoiceTranscriptIntoDraft(draft, '  tuần tra  '), 'Robot hãy tuần tra');
+  assert.equal(mergeVoiceTranscriptIntoDraft(draft, 'tuần tra phòng khách'), 'Robot hãy tuần tra phòng khách');
+  assert.equal(mergeVoiceTranscriptIntoDraft('', '  về trạm sạc  '), 'về trạm sạc');
+  assert.equal(mergeVoiceTranscriptIntoDraft(draft, '  '), 'Robot hãy');
+  assert.equal(mergeVoiceTranscriptIntoDraft('', ''), '');
+});
+
+test('formatSpeechErrorMessage explains microphone errors and unknown failures in both languages', () => {
+  const errors: Array<[string, RegExp, RegExp]> = [
+    [' NOT-ALLOWED ', /cấp quyền Micro/i, /enable microphone access/i],
+    ['audio-capture', /micro.*đang bận/i, /microphone.*busy/i],
+    ['no-speech', /chưa nghe thấy giọng nói/i, /no speech detected/i],
+    ['network', /kết nối mạng/i, /stable connection/i],
+    ['service-not-allowed', /chưa sẵn sàng/i, /service is unavailable/i],
+    ['language-not-supported', /chưa hỗ trợ.*ngôn ngữ/i, /language is not supported/i],
+  ];
+  for (const [code, vi, en] of errors) {
+    assert.match(formatSpeechErrorMessage(code, true), vi);
+    assert.match(formatSpeechErrorMessage(code, false), en);
+  }
+  assert.match(formatSpeechErrorMessage(undefined, true), /nhập bằng bàn phím/i);
+  assert.match(formatSpeechErrorMessage('unexpected-error', false), /type your command/i);
+});
+
+test('small talk, unrelated questions and unclear input get local replies in the selected language', () => {
+  assert.match(localAssistantReply('Xin chào robot!', true)!, /Xin chào/);
+  assert.match(localAssistantReply('Bạn làm được gì?', true)!, /tuần tra/);
+  assert.match(localAssistantReply('thanks', false)!, /Happy/);
+  assert.match(localAssistantReply('aaaaaa', true)!, /chưa hiểu/);
+  assert.match(localAssistantReply('Check the weather', false)!, /home robot/);
+  for (const text of ['Tôi đang đói', 'Tôi đang ở phòng khách', 'Tôi đi kiểm tra phòng khách',
+    'Đèn phòng khách', 'Kiểm tra thời tiết', 'Đừng tuần tra phòng khách', 'Nói chuyện với tôi']) {
+    assert.match(localAssistantReply(text, true)!, /điều khiển robot/, text);
+  }
+});
+
+test('supported robot requests still go through the command flow', () => {
+  for (const text of ['Tới phòng khách', 'Robot ơi hãy tuần tra sân', 'Đi kiểm tra phòng khách',
+    'Kiểm tra cổng', 'Giúp tôi kiểm tra phòng ngủ', 'Đi tới bếp', 'Đi về điểm chờ', 'Bắt đầu tuần tra',
+    'Hãy nói xin chào cả nhà', 'Phát tiếng qua loa robot', 'Nói qua loa hôm nay trời mưa', 'Please check the living room', 'Return to wait',
+    ...[true, false].flatMap(vi => getQuickCommandTemplates(vi).map(item => item.text))]) {
+    assert.equal(localAssistantReply(text, true), null, text);
+  }
+});
+
+test('off-topic replies do not confirm, cancel or select a place by accident', () => {
+  const result = { status: 'NEEDS_CONFIRMATION', message: '', options: [] };
+  for (const status of ['NEEDS_CONFIRMATION', 'NEEDS_CANCELLATION_CONFIRMATION']) {
+    for (const reply of ['OK, hôm nay trời mưa không?', 'Không biết mấy giờ rồi', 'Yes, what time is it?']) {
+      const context = { transcript: 'Tuần tra', result: { ...result, status } };
+      assert.equal(resolveTextFollowUp(reply, context, true).kind, 'new_command');
+      assert.ok(localAssistantReply(reply, true));
+    }
+  }
+  const places = {
+    transcript: 'Tuần tra',
+    result: { ...result, status: 'NEEDS_CLARIFICATION', options: [
+      { id: 'ZONE:1', label: 'Phòng khách', type: 'ZONE' },
+      { id: 'ZONE:2', label: 'Phòng bếp', type: 'ZONE' },
+    ] },
+  };
+  assert.equal(resolveTextFollowUp('Tôi đang ở phòng khách', places, true).kind, 'new_command');
+  const selection = resolveTextFollowUp('Phòng bếp và phòng khách', places, true);
+  assert.equal(selection.kind, 'continue');
+  if (selection.kind === 'continue') assert.deepEqual(selection.continuation.selectedOptionIds, ['ZONE:2', 'ZONE:1']);
 });
 
 test('resolveTextFollowUp supports confirmations, cancellations, speaker draft, and multi-option input', () => {
@@ -202,4 +287,29 @@ test('day dividers, smart timestamps, quick templates, and localization errors r
   assert.ok(autoNoMatchEn.includes('home map'));
   assert.doesNotMatch(autoNoMatchVi, JARGON_PATTERN);
   assert.doesNotMatch(autoNoMatchEn, JARGON_PATTERN);
+});
+
+test('formatSpeechErrorMessage handles noAudioDetected and extra error codes in friendly VI & EN', () => {
+  const noAudioVi = formatSpeechErrorMessage('no-speech', true, { noAudioDetected: true });
+  const noAudioEn = formatSpeechErrorMessage('no-speech', false, { noAudioDetected: true });
+  assert.match(noAudioVi, /cuộc gọi|ứng dụng thoại/i);
+  assert.match(noAudioEn, /call|voice app/i);
+  assert.doesNotMatch(noAudioVi, JARGON_PATTERN);
+  assert.doesNotMatch(noAudioEn, JARGON_PATTERN);
+
+  const timeoutNoAudioVi = formatSpeechErrorMessage('speech-timeout', true, { noAudioDetected: true });
+  const timeoutNoAudioEn = formatSpeechErrorMessage('speech-timeout', false, { noAudioDetected: true });
+  assert.equal(timeoutNoAudioVi, noAudioVi);
+  assert.equal(timeoutNoAudioEn, noAudioEn);
+
+  for (const code of ['speech-timeout', 'busy', 'interrupted', 'too-many-requests', 'client']) {
+    const viMsg = formatSpeechErrorMessage(code, true);
+    const enMsg = formatSpeechErrorMessage(code, false);
+    assert.ok(viMsg.length > 0, code);
+    assert.ok(enMsg.length > 0, code);
+    assert.notEqual(viMsg, formatSpeechErrorMessage('unknown-code', true), code);
+    assert.notEqual(enMsg, formatSpeechErrorMessage('unknown-code', false), code);
+    assert.doesNotMatch(viMsg, JARGON_PATTERN, code);
+    assert.doesNotMatch(enMsg, JARGON_PATTERN, code);
+  }
 });
