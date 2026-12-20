@@ -31,7 +31,7 @@ Không áp dụng một kiểu cứng nhắc cho toàn app mà chọn đúng ki�
 | `HISTORY` | Giám sát | Xem Lịch Sử Tuần Tra & Cảnh Báo / *Mission History & Incident Alerts* | Tab **Nhật ký** & khối *Hoạt động / Cảnh báo gần đây* & *Sự kiện gần đây*: **khối khóa gọn**; ẩn badge số đỏ chưa đọc và banner cảnh báo. |
 | `MEDIA` | Giám sát | Xem & Tải Thư Viện Ảnh / Video / *Media Captures & Downloads* | **Khóa cục bộ ngay khung ảnh/video** trong Chi tiết cảnh báo, Chi tiết nhiệm vụ và Sự kiện gần đây. |
 | `TELEOP` | Điều khiển | Lái Robot thủ công / *Manual Driving & E-Stop* | **Ẩn hẳn** cụm `CompactTeleopPad` phía dưới khung Camera để giao diện xem trực tiếp rộng rãi, sạch sẽ. |
-| `MISSION_RUN` | Điều khiển | Chạy Nhiệm vụ & Gọi Robot / *Run Missions & Direct Go-To* | Các nút *Tạo nhiệm vụ*, *Chạy kịch bản*, *Bắt đầu*, *Dừng* trong **Nhiệm vụ**: **mờ + 🔒 + Toast** khi chạm. |
+| `MISSION_RUN` | Điều khiển | Thực hiện nhiệm vụ / Run missions | Khi thiếu quyền, các nút tạo, chạy và hủy nhiệm vụ được làm mờ và hiển thị thông báo khi chạm. |
 | `ROBOT_COMMAND` | Điều khiển | Ra lệnh cho Robot / *Voice & Assistant Commands* | Ô *Trợ lý Robot* ở *Thao tác nhanh*: **mờ + 🔒 + Toast**; nếu mở vào màn hình *Trợ lý Robot* trực tiếp hoặc bị thu hồi giữa chừng: **màn hình khóa gọn**. |
 | `WORKFLOW_MANAGE` | Quản trị nhẹ | Quản lý Quy trình & Lịch trình / *Workflow & Schedule Management* | **Ẩn hẳn** các nút tạo/sửa/kích hoạt quy trình và lịch trình (thực hiện trên Web). |
 

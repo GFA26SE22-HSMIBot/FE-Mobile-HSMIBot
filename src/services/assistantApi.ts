@@ -13,6 +13,7 @@ import type {
 export {
   HISTORY_PAGE_INCREMENT,
   INITIAL_HISTORY_LIMIT,
+  filterConversationHistory,
   sliceConversationHistory,
   type ConversationSummary,
   type HistoryPaginationState,
@@ -44,11 +45,6 @@ export interface ConversationDetail {
   createdAt: string;
   updatedAt: string;
   messages: ConversationMessage[];
-}
-
-export interface ConversationBootstrap {
-  conversations: ConversationSummary[];
-  activeConversation: ConversationDetail | null;
 }
 
 export type LocalizationRequestStatus = 'SENT' | 'ACCEPTED' | 'REJECTED' | 'EXPIRED';
@@ -97,11 +93,6 @@ async function parseOrThrow<T>(res: Response, fallback: string): Promise<T> {
 }
 
 export const assistantApi = {
-  async bootstrap(houseId: number, signal?: AbortSignal): Promise<ConversationBootstrap> {
-    const res = await authApi.authFetch(`/api/houses/${houseId}/ai-conversations/bootstrap`, { method: 'GET', signal });
-    return parseOrThrow<ConversationBootstrap>(res, 'Không thể tải hội thoại.');
-  },
-
   async listConversations(houseId: number, signal?: AbortSignal): Promise<ConversationSummary[]> {
     const res = await authApi.authFetch(`/api/houses/${houseId}/ai-conversations`, { method: 'GET', signal });
     const data = await parseOrThrow<ConversationSummary[]>(res, 'Không thể tải danh sách hội thoại.');

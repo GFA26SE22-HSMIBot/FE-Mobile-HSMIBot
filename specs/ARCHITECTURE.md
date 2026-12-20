@@ -23,6 +23,14 @@ Sau khi người dùng chấp nhận lời mời, Mobile chọn ngay nhà vừa 
 
 Với thành viên, Mobile đọc `GET /api/houses/{houseId}/access-policy` theo nhà đang xem khi đổi màn hình hoặc quay lại ứng dụng, rồi kiểm tra lại khoảng 5 giây một lần trong lúc ứng dụng đang mở. Các yêu cầu đang chờ được hủy khi chuyển nhà hoặc đưa ứng dụng xuống nền. Camera, lịch sử và tệp bằng chứng có thông báo riêng khi đang kiểm tra quyền, bị từ chối hoặc tải quyền thất bại. Backend tiếp tục kiểm tra quyền trên từng yêu cầu dữ liệu.
 
+## Phân quyền thành viên
+
+Màn hình phân quyền chỉ mở cho gia chủ đang hoạt động trong nhà được chọn. Ứng dụng dùng GET và PUT tại `/api/houses/{houseId}/access-policy` cho bảy quyền mặc định. Máy chủ cũ chỉ trả ba quyền thì ứng dụng tạm khóa chỉnh mặc định. GET `/api/houses/{houseId}/member-permissions` lấy quyền từng người và PUT `/api/houses/{houseId}/member-permissions/{houseMemberId}` lưu bảy quyền riêng. Cả hai yêu cầu lưu gửi kèm phiên bản đã đọc. Khi dữ liệu xung đột, ứng dụng tải lại thay vì tự gửi đè. Máy chủ kiểm tra vai trò cho từng yêu cầu.
+
+## Lịch sử Trợ lý Robot
+
+Trợ lý bắt đầu với bản nháp trống theo tài khoản, nhà và quyền sử dụng. Ứng dụng tải danh sách khi mở Lịch sử, chỉ tải nội dung khi chọn một cuộc trò chuyện và hủy yêu cầu đang chờ khi đóng danh sách hoặc chuyển sang trò chuyện mới. Tin nhắn đầu tiên tạo cuộc trò chuyện trên máy chủ. Danh sách chỉ hiển thị những cuộc trò chuyện đã lưu tin nhắn.
+
 ## Giao diện theo thiết bị
 
 `src/theme/ThemeProvider.tsx` đọc khóa `hsmibot.appearance.v1` của AsyncStorage trước khi hiển thị ứng dụng. Giá trị hợp lệ là `light` và `dark`. Nếu không đọc được, ứng dụng dùng giao diện sáng. Khi người dùng đổi giao diện, React cập nhật tại chỗ và đồng bộ với `Appearance.setColorScheme` trên nền tảng hỗ trợ. Không cần thay đổi API hay cơ sở dữ liệu.

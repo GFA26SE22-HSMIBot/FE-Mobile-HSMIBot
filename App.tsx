@@ -108,6 +108,8 @@ import { BackendAccount } from './src/types';
 import { HouseDetail, HouseInvitationView, MemberView, houseApi } from './src/services/houseApi';
 import { houseFromAcceptedInvitation, selectHouseContext } from './src/services/houseSelection';
 import { HouseMembersModal } from './src/components/house/HouseMembersModal';
+import { MemberPermissionsScreen } from './src/components/house/MemberPermissionsScreen';
+import { canManagePermissions } from './src/services/memberPermissions';
 import { HouseInvitationsModal } from './src/components/house/HouseInvitationsModal';
 import { useHouseReadAccess } from './src/components/house/useHouseReadAccess';
 import { featureAccessMessage } from './src/services/houseAccess';
@@ -220,7 +222,7 @@ function MobileApp() {
   const [activeTab, setActiveTab] = useState<MobileTab>('overview');
   const [unreadAlertsCount, setUnreadAlertsCount] = useState<number>(0);
   const [inDetailScreen, setInDetailScreen] = useState<boolean>(false);
-  const [subScreen, setSubScreen] = useState<'none' | 'assistant' | 'sensors'>('none');
+  const [subScreen, setSubScreen] = useState<'none' | 'assistant' | 'sensors' | 'permissions'>('none');
   const [markAllAlertSignal, setMarkAllAlertSignal] = useState<number>(0);
   const [focusAlert, setFocusAlert] = useState<AlertItem | null>(null);
   const [incomingBannerAlert, setIncomingBannerAlert] = useState<AlertItem | null>(null);
@@ -272,6 +274,10 @@ function MobileApp() {
   }, [displayedHouseId]);
   // Quyền UI suy ra duy nhất từ membership của nhà đang chọn (OWNER -> admin, còn lại -> member).
   const role: UserRole = selectedHouse?.membership?.role === 'OWNER' ? 'admin' : 'member';
+  const permissionsAvailable = canManagePermissions(selectedHouse);
+  useEffect(() => {
+    if (subScreen === 'permissions' && !permissionsAvailable) setSubScreen('none');
+  }, [subScreen, permissionsAvailable]);
   const {
     live: liveAccess,
     history: historyAccess,
@@ -389,6 +395,7 @@ function MobileApp() {
   useEffect(() => {
     const sub = BackHandler.addEventListener('hardwareBackPress', () => {
       if (!isAuthenticated && authScreen !== 'login') setAuthScreen('login');
+      else if (subScreen === 'permissions') return false; // The editor handles unsaved changes.
       else if (isAuthenticated && subScreen !== 'none') setSubScreen('none');
       else if (isAuthenticated && !inDetailScreen && activeTab !== 'overview') selectTab('overview');
       else return false;
@@ -1547,14 +1554,11 @@ function MobileApp() {
             key={displayedHouseId}
             userName={userName}
             house={selectedHouse}
-            houses={myHouses}
             houseLoading={isHouseLoading}
             liveAccess={liveAccess}
             historyAccess={historyAccess}
             missionRunAccess={missionRunAccess}
             robotCommandAccess={robotCommandAccess}
-            onSelectHouse={(house) => void loadHouseContext({ preferredHouse: house })}
-            onOpenHousePicker={() => setShowHousePicker(true)}
             onNavigateTab={(target) => selectTab(target)}
             onOpenAssistant={() => setSubScreen('assistant')}
             onOpenSensors={() => setSubScreen('sensors')}
@@ -1806,6 +1810,25 @@ function MobileApp() {
                     </Text>
                   </View>
                   <ChevronRight size={18} color={ink("#94A3B8")} />
+                </Pressable>
+              )}
+
+              {permissionsAvailable && (
+                <Pressable
+                  accessibilityRole="button"
+                  style={({ pressed }) => [styles.settingsItem, pressed && styles.settingsItemPressed]}
+                  onPress={() => setSubScreen('permissions')}
+                >
+                  <View style={[styles.settingsIconBox, { backgroundColor: surface('#ECFDF5') }]}>
+                    <ShieldCheck size={19} color={ink('#047857')} />
+                  </View>
+                  <View style={styles.settingsItemContent}>
+                    <Text style={styles.settingsItemTitle}>{isVI ? 'Phân quyền thành viên' : 'Member permissions'}</Text>
+                    <Text style={styles.settingsItemSub}>
+                      {isVI ? 'Chọn những gì mỗi người được xem và làm' : 'Choose what each person can see and do'}
+                    </Text>
+                  </View>
+                  <ChevronRight size={18} color={ink('#94A3B8')} />
                 </Pressable>
               )}
 
@@ -3102,9 +3125,16 @@ function MobileApp() {
     <SafeAreaView style={styles.container}>
       <StatusBar barStyle={dark ? 'light-content' : 'dark-content'} />
 
-      {subScreen === 'assistant' ? (
+      {subScreen === 'permissions' && permissionsAvailable && selectedHouse ? (
+        <MemberPermissionsScreen
+          key={`${displayedHouseId}:${selectedHouse.membership.houseMemberId}`}
+          house={selectedHouse}
+          vi={isVI}
+          onBack={() => setSubScreen('none')}
+        />
+      ) : subScreen === 'assistant' ? (
         <RobotAssistantScreen
-          key={userAccount?.accountId}
+          key={`${userAccount?.accountId}:${displayedHouseId}:${robotCommandAccess === 'allowed'}`}
           accountId={userAccount?.accountId}
           house={selectedHouse}
           robotConnected={robotConnected}

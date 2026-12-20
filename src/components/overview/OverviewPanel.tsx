@@ -14,7 +14,6 @@ import {
 import {
   Activity,
   Bot,
-  ChevronDown,
   ChevronRight,
   ClipboardList,
   Droplets,
@@ -51,14 +50,11 @@ interface OverviewPanelProps {
   refreshRobot: () => Promise<void>;
   robotKnown: boolean;
   house: HouseDetail | null;
-  houses: HouseDetail[];
   houseLoading?: boolean;
   liveAccess: AccessState;
   historyAccess: AccessState;
   missionRunAccess: AccessState;
   robotCommandAccess: AccessState;
-  onSelectHouse: (house: HouseDetail) => void;
-  onOpenHousePicker?: () => void;
   onNavigateTab: (tab: OverviewTargetTab) => void;
   onOpenAssistant: () => void;
   onOpenSensors: () => void;
@@ -79,13 +75,11 @@ export const OverviewPanel: React.FC<OverviewPanelProps> = ({
   userName,
   house,
   snapshot, refreshRobot, robotKnown,
-  houses,
   houseLoading = false,
   liveAccess,
   historyAccess,
   missionRunAccess,
   robotCommandAccess,
-  onOpenHousePicker,
   onNavigateTab,
   onOpenAssistant,
   onOpenSensors,
@@ -439,33 +433,21 @@ export const OverviewPanel: React.FC<OverviewPanelProps> = ({
         <OverviewSkeleton />
       ) : (
         <>
-          {/* Personalized Greeting + House Selector */}
-          <View style={styles.greetingRow}>
-            <View style={{ flex: 1 }}>
-              <Text style={styles.greetingText}>
-                {getGreeting(vi)}, {firstName}
-              </Text>
+          <View style={styles.greeting}>
+            <Text style={styles.greetingText}>
+              {getGreeting(vi)}, {firstName}
+            </Text>
+            <Text style={styles.greetingSub}>
+              {house
+                ? house.house.houseName
+                : vi
+                ? 'Chưa tham gia ngôi nhà nào'
+                : 'No home connected yet'}
+            </Text>
+            {primaryStatus?.online && Boolean(primaryStatus.currentZone?.zoneName?.trim()) && (
               <Text style={styles.greetingSub}>
-                {house
-                  ? house.house.houseName
-                  : vi
-                  ? 'Chưa tham gia ngôi nhà nào'
-                  : 'No home connected yet'}
+                {vi ? 'Khu vực robot' : 'Robot area'}: {primaryStatus.currentZone?.zoneName}
               </Text>
-              {primaryStatus?.online && Boolean(primaryStatus.currentZone?.zoneName?.trim()) && (
-                <Text style={styles.greetingSub}>
-                  {vi ? 'Khu vực robot' : 'Robot area'}: {primaryStatus.currentZone?.zoneName}
-                </Text>
-              )}
-            </View>
-            {houses.length > 1 && onOpenHousePicker && (
-              <Pressable
-                onPress={onOpenHousePicker}
-                style={({ pressed }) => [styles.houseSwitchBtn, pressed && styles.houseSwitchBtnPressed]}
-              >
-                <Text style={styles.houseSwitchText}>{vi ? 'Đổi nhà' : 'Switch'}</Text>
-                <ChevronDown size={14} color={ink(colors.primaryDark)} />
-              </Pressable>
             )}
           </View>
 
@@ -662,31 +644,9 @@ export const OverviewPanel: React.FC<OverviewPanelProps> = ({
 const lightStyles = StyleSheet.create({
   container: { flex: 1, backgroundColor: colors.bg },
   content: { padding: 16, paddingBottom: 28, gap: 14 },
-  greetingRow: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'space-between',
-    gap: 12,
-    paddingHorizontal: 2,
-  },
+  greeting: { paddingHorizontal: 2 },
   greetingText: { fontSize: 20, fontWeight: '800', color: colors.text, letterSpacing: -0.3 },
   greetingSub: { fontSize: 13, fontWeight: '600', color: colors.textMuted, marginTop: 2 },
-  houseSwitchBtn: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 4,
-    paddingHorizontal: 12,
-    paddingVertical: 7,
-    borderRadius: radius.pill,
-    backgroundColor: colors.primarySoft,
-    borderWidth: 1,
-    borderColor: colors.primaryBorder,
-  },
-  houseSwitchBtnPressed: {
-    backgroundColor: '#CBD5E1',
-    borderColor: '#94A3B8',
-  },
-  houseSwitchText: { fontSize: 12, fontWeight: '700', color: colors.primaryDark },
   emptyCard: {
     backgroundColor: colors.surface,
     borderRadius: radius.xl,

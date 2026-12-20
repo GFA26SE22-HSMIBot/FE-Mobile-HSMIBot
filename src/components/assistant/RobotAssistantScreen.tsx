@@ -42,7 +42,6 @@ import {
   type AccessState,
 } from '../../services/houseAccess';
 import { HouseAccessNotice } from '../common/HouseAccessNotice';
-import { AssistantMessagesSkeleton } from '../common/Skeleton';
 import {
   assistantApi,
   ConversationDetail,
@@ -50,6 +49,7 @@ import {
   ConversationSummary,
   HISTORY_PAGE_INCREMENT,
   INITIAL_HISTORY_LIMIT,
+  filterConversationHistory,
   LocalizationRequestView,
   sliceConversationHistory,
   VoiceCommandOption,
@@ -199,8 +199,7 @@ export const RobotAssistantScreen: React.FC<RobotAssistantScreenProps> = ({
   const [messages, setMessages] = useState<ChatMessageView[]>([]);
   const [pendingContext, setPendingContext] = useState<PendingCommandContext | null>(null);
 
-  const [bootstrapping, setBootstrapping] = useState(true);
-  const [loadingConversation, setLoadingConversation] = useState(false);
+  const [historyState, setHistoryState] = useState<'loading' | 'ready' | 'error'>('loading');
   const [sending, setSending] = useState(false);
   const [processingLabel, setProcessingLabel] = useState('');
   const [loadingConvId, setLoadingConvId] = useState<number | null>(null);
@@ -224,6 +223,8 @@ export const RobotAssistantScreen: React.FC<RobotAssistantScreenProps> = ({
   const [loadingMoreHistory, setLoadingMoreHistory] = useState(false);
 
   const mountedRef = useRef(true);
+  const detailRequest = useRef<AbortController | null>(null);
+  const sendingRef = useRef(false);
   const scrollRef = useRef<any>(null);
   const composerRef = useRef<any>(null);
   const loadMoreTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
@@ -239,6 +240,7 @@ export const RobotAssistantScreen: React.FC<RobotAssistantScreenProps> = ({
     });
     return () => {
       mountedRef.current = false;
+      detailRequest.current?.abort();
       sub.remove();
       stopSpeechRecognition();
       if (loadMoreTimerRef.current) clearTimeout(loadMoreTimerRef.current);
@@ -347,9 +349,7 @@ export const RobotAssistantScreen: React.FC<RobotAssistantScreenProps> = ({
         next[item.id] = item.voiceCommand.speechText ?? '';
       }
     }
-    if (Object.keys(next).length > 0) {
-      setSpeechDrafts((prev) => ({ ...next, ...prev }));
-    }
+    setSpeechDrafts(next);
   }, []);
 
   const derivePendingContext = useCallback((items: ChatMessageView[]): PendingCommandContext | null => {
@@ -374,50 +374,27 @@ export const RobotAssistantScreen: React.FC<RobotAssistantScreenProps> = ({
     return null;
   }, []);
 
-  const refreshHistoryList = useCallback(async () => {
-    if (!houseId) return;
-    const list = await assistantApi.listConversations(houseId).catch(() => null);
-    if (list && mountedRef.current) setConversations(list);
-  }, [houseId]);
-
+  // Start with a local draft. Only an explicit history selection restores a conversation.
   useEffect(() => {
-    if (!houseId || !canUseAssistant) {
-      setConversations([]);
-      setActiveConversation(null);
-      setMessages([]);
-      setPendingContext(null);
-      setBootstrapping(false);
-      return;
-    }
+    if (!historyOpen || !houseId || !canUseAssistant) return;
     const controller = new AbortController();
-    setBootstrapping(true);
-    setPendingContext(null);
-    setSpeechDrafts({});
-    setLocationSelections({});
     assistantApi
-      .bootstrap(houseId, controller.signal)
-      .then((res) => {
-        if (controller.signal.aborted || !mountedRef.current) return;
-        setConversations(res.conversations || []);
-        setActiveConversation(res.activeConversation);
-        const mapped = (res.activeConversation?.messages || []).map(mapConversationMessage);
-        setMessages(mapped);
-        syncSpeechDrafts(mapped);
-        setPendingContext(derivePendingContext(mapped));
+      .listConversations(houseId, controller.signal)
+      .then((list) => {
+        if (controller.signal.aborted) return;
+        setConversations(list);
+        setHistoryState('ready');
       })
       .catch((err) => {
-        if (!controller.signal.aborted && mountedRef.current) {
+        if (controller.signal.aborted) return;
+        setHistoryState('error');
+        if (isHousePolicyDenied(err)) {
           setConversations([]);
-          if (isHousePolicyDenied(err)) {
-            onRetryAccess();
-          }
+          onRetryAccess();
         }
-      })
-      .finally(() => {
-        if (!controller.signal.aborted && mountedRef.current) setBootstrapping(false);
       });
     return () => controller.abort();
-  }, [canUseAssistant, derivePendingContext, houseId, onRetryAccess, syncSpeechDrafts]);
+  }, [historyOpen, canUseAssistant, houseId, onRetryAccess, sending]);
 
   useEffect(() => {
     setVisibleCount(INITIAL_HISTORY_LIMIT);
@@ -425,22 +402,25 @@ export const RobotAssistantScreen: React.FC<RobotAssistantScreenProps> = ({
   }, [houseId, searchQuery]);
 
   const openHistoryDrawer = () => {
+    setSearchQuery('');
+    setHistoryState('loading');
     setVisibleCount(INITIAL_HISTORY_LIMIT);
     setHasClickedShowMore(false);
     setLoadingMoreHistory(false);
     setHistoryOpen(true);
-    void refreshHistoryList();
   };
 
-  const filteredConversations = useMemo(() => {
-    const q = searchQuery.trim().toLowerCase();
-    if (!q) return conversations;
-    return conversations.filter(
-      (c) =>
-        (c.title || '').toLowerCase().includes(q) ||
-        (c.lastMessage || '').toLowerCase().includes(q),
-    );
-  }, [conversations, searchQuery]);
+  const closeHistoryDrawer = () => {
+    detailRequest.current?.abort();
+    detailRequest.current = null;
+    setLoadingConvId(null);
+    setHistoryOpen(false);
+  };
+
+  const filteredConversations = useMemo(
+    () => filterConversationHistory(conversations, searchQuery),
+    [conversations, searchQuery],
+  );
 
   const historyPagination = useMemo(
     () => sliceConversationHistory(filteredConversations, visibleCount, hasClickedShowMore),
@@ -463,35 +443,45 @@ export const RobotAssistantScreen: React.FC<RobotAssistantScreenProps> = ({
     }, 220);
   };
 
-  // Draft New Chat mode (like Web & ChatGPT): clears active view without creating an empty server row.
-  const handleNewConversation = () => {
-    if (!houseId || sending) return;
+  const displayConversation = (detail: ConversationDetail | null) => {
     void replyVoice.stop();
-    setActiveConversation(null);
-    setMessages([]);
-    setPendingContext(null);
+    receivingVoice.current = false;
+    if (isListening) stopSpeechRecognition();
+    setIsListening(false);
+    setSpeechNotice('');
+    setSpeechError(false);
+    setMicPermissionBlocked(false);
+    voiceDraft.current = false;
+    voiceDraftBaseRef.current = '';
+    setInputText('');
+    const mapped = (detail?.messages ?? []).map(mapConversationMessage);
+    setActiveConversation(detail);
+    setMessages(mapped);
+    syncSpeechDrafts(mapped);
+    setPendingContext(derivePendingContext(mapped));
     setLocationSelections({});
-    setHistoryOpen(false);
+  };
+
+  const handleNewConversation = () => {
+    if (!houseId || sendingRef.current) return;
+    closeHistoryDrawer();
+    displayConversation(null);
     setTimeout(() => composerRef.current?.focus(), 120);
   };
 
   const handleSelectConversation = async (item: ConversationSummary) => {
-    if (!houseId || loadingConvId === item.id || sending) return;
+    if (!houseId || !canUseAssistant || loadingConvId === item.id || sendingRef.current) return;
+    detailRequest.current?.abort();
+    const controller = new AbortController();
+    detailRequest.current = controller;
     setLoadingConvId(item.id);
-    setLoadingConversation(true);
-    setPendingContext(null);
-    setLocationSelections({});
     try {
-      const detail = await assistantApi.getConversation(houseId, item.id);
-      if (!mountedRef.current) return;
-      setActiveConversation(detail);
-      const mapped = (detail.messages || []).map(mapConversationMessage);
-      setMessages(mapped);
-      syncSpeechDrafts(mapped);
-      setPendingContext(derivePendingContext(mapped));
-      setHistoryOpen(false);
+      const detail = await assistantApi.getConversation(houseId, item.id, controller.signal);
+      if (controller.signal.aborted) return;
+      displayConversation(detail);
+      closeHistoryDrawer();
     } catch (err: any) {
-      if (!mountedRef.current) return;
+      if (controller.signal.aborted) return;
       const denied = isHousePolicyDenied(err);
       const msg = denied
         ? featureAccessMessage('robotCommand', 'denied', vi)
@@ -504,9 +494,9 @@ export const RobotAssistantScreen: React.FC<RobotAssistantScreenProps> = ({
         toast.error(msg, vi ? 'Lỗi' : 'Error');
       }
     } finally {
-      if (mountedRef.current) {
+      if (!controller.signal.aborted) {
+        detailRequest.current = null;
         setLoadingConvId(null);
-        setLoadingConversation(false);
       }
     }
   };
@@ -519,11 +509,7 @@ export const RobotAssistantScreen: React.FC<RobotAssistantScreenProps> = ({
       await assistantApi.deleteConversation(houseId, convId);
       if (!mountedRef.current) return;
       setConversations((prev) => prev.filter((c) => c.id !== convId));
-      if (activeConversation?.id === convId) {
-        setActiveConversation(null);
-        setMessages([]);
-        setPendingContext(null);
-      }
+      if (activeConversation?.id === convId) displayConversation(null);
       setPendingDeleteConv(null);
       toast.info(vi ? 'Đã xóa cuộc trò chuyện.' : 'Conversation deleted.', vi ? 'Trợ lý' : 'Assistant');
     } catch (err: any) {
@@ -601,7 +587,7 @@ export const RobotAssistantScreen: React.FC<RobotAssistantScreenProps> = ({
     inputType: 'VOICE' | 'TEXT' = 'TEXT',
   ) => {
     const trimmed = rawText.trim();
-    if (!houseId || !canUseAssistant || !trimmed || sending || loadingConversation || bootstrapping) return;
+    if (!houseId || !canUseAssistant || !trimmed || sendingRef.current || historyOpen) return;
     if (isListening) stopSpeechRecognition();
     receivingVoice.current = false;
     void replyVoice.stop();
@@ -638,6 +624,7 @@ export const RobotAssistantScreen: React.FC<RobotAssistantScreenProps> = ({
       correlationId,
     };
 
+    sendingRef.current = true;
     setSending(true);
     setPendingContext(null);
     setProcessingLabel(localReply ? '' : vi ? 'Đang phân tích yêu cầu…' : 'Analyzing request…');
@@ -660,9 +647,8 @@ export const RobotAssistantScreen: React.FC<RobotAssistantScreenProps> = ({
       if (!convId) {
         const draftTitle = trimmed.slice(0, 48) || (vi ? 'Cuộc trò chuyện mới' : 'New chat');
         const created = await assistantApi.createConversation(houseId, draftTitle);
-        if (!mountedRef.current) return;
         convId = created.id;
-        setActiveConversation(created);
+        if (mountedRef.current) setActiveConversation(created);
       }
 
       const userPersistPromise = assistantApi
@@ -686,18 +672,23 @@ export const RobotAssistantScreen: React.FC<RobotAssistantScreenProps> = ({
             setMessages((prev) => prev.map((m) => (m.id === userMsgId ? persisted : m)));
             setActiveConversation((prev) => (prev ? { ...prev, title: saved.title, updatedAt: saved.updatedAt } : prev));
           }
+          return true;
         })
-        .catch(() => null);
+        .catch(() => {
+          if (mountedRef.current) toast.info(vi ? 'Chưa lưu được cuộc trò chuyện.' : 'Could not save the conversation.');
+          return false;
+        });
 
       if (localReply) {
-        await userPersistPromise;
+        if (!(await userPersistPromise)) return;
         await assistantApi.appendMessage(houseId, convId, {
           sender: 'ASSISTANT', text: localReply, inputType: 'TEXT', metadata: { correlationId },
         });
-        void refreshHistoryList();
         return;
       }
 
+      // Finish saving a submitted message even on quick exit, but never start a robot command after leaving.
+      if (!mountedRef.current) return;
       let progressMsgId: string | null = null;
       const localizationRequestIds: string[] = [];
       let currentStage: VoiceCommandStage = 'ANALYZING';
@@ -729,6 +720,7 @@ export const RobotAssistantScreen: React.FC<RobotAssistantScreenProps> = ({
         if (robots.length === 1) resolvedRobotId = robots[0].robotId;
       }
 
+      if (!mountedRef.current) return;
       let result = await assistantApi.sendCommand(houseId, {
         transcript: effectiveTranscript,
         confirmed: Boolean(continuation?.confirmed),
@@ -978,7 +970,7 @@ export const RobotAssistantScreen: React.FC<RobotAssistantScreenProps> = ({
         setPendingContext(null);
       }
 
-      await userPersistPromise;
+      if (!(await userPersistPromise)) return;
       await assistantApi
         .appendMessage(houseId, convId, {
           sender: 'ASSISTANT',
@@ -1006,9 +998,9 @@ export const RobotAssistantScreen: React.FC<RobotAssistantScreenProps> = ({
             }
           }
         })
-        .catch(() => null);
-
-      void refreshHistoryList();
+        .catch(() => {
+          if (mountedRef.current) toast.info(vi ? 'Chưa lưu được câu trả lời.' : 'Could not save the reply.');
+        });
     } catch (err: any) {
       if (err?.message === 'ABORTED' || !mountedRef.current) return;
       const denied = isHousePolicyDenied(err);
@@ -1059,6 +1051,7 @@ export const RobotAssistantScreen: React.FC<RobotAssistantScreenProps> = ({
         toast.error(errMsg, vi ? 'Trợ lý Robot' : 'Assistant');
       }
     } finally {
+      sendingRef.current = false;
       if (mountedRef.current) {
         setSending(false);
         setProcessingLabel('');
@@ -1539,10 +1532,6 @@ export const RobotAssistantScreen: React.FC<RobotAssistantScreenProps> = ({
               onRetry={onRetryAccess}
             />
           </View>
-        ) : bootstrapping || loadingConversation ? (
-          <ScrollView style={styles.flexOne} contentContainerStyle={{ paddingVertical: 8 }}>
-            <AssistantMessagesSkeleton rows={4} />
-          </ScrollView>
         ) : (
           <ScrollView
             ref={scrollRef}
@@ -1833,7 +1822,7 @@ export const RobotAssistantScreen: React.FC<RobotAssistantScreenProps> = ({
         visible={historyOpen}
         transparent
         animationType="fade"
-        onRequestClose={() => setHistoryOpen(false)}
+        onRequestClose={closeHistoryDrawer}
       >
         <View style={styles.drawerBackdrop}>
           <View style={styles.drawerPanel}>
@@ -1841,7 +1830,7 @@ export const RobotAssistantScreen: React.FC<RobotAssistantScreenProps> = ({
               <Text style={styles.drawerTitle}>
                 {vi ? 'Lịch sử trò chuyện' : 'Chat History'}
               </Text>
-              <TouchableOpacity onPress={() => setHistoryOpen(false)} style={styles.headerIconBtn}>
+              <TouchableOpacity onPress={closeHistoryDrawer} style={styles.headerIconBtn}>
                 <X size={18} color={ink(colors.text)} />
               </TouchableOpacity>
             </View>
@@ -1874,13 +1863,19 @@ export const RobotAssistantScreen: React.FC<RobotAssistantScreenProps> = ({
             </View>
 
             <FlatList
-              data={historyPagination.items}
+              data={historyState === 'error' ? [] : historyPagination.items}
               keyExtractor={(item) => String(item.id)}
               contentContainerStyle={styles.drawerListContent}
               onEndReached={handleLoadMoreOnScroll}
               onEndReachedThreshold={0.2}
               ListEmptyComponent={
-                <Text style={styles.drawerEmpty}>
+                historyState === 'loading' ? (
+                  <ActivityIndicator color={ink(colors.primary)} />
+                ) : historyState === 'error' ? (
+                  <Text style={styles.drawerEmpty}>
+                    {vi ? 'Chưa tải được lịch sử. Hãy mở lại sau.' : 'Could not load your chats. Please try again later.'}
+                  </Text>
+                ) : <Text style={styles.drawerEmpty}>
                   {searchQuery.trim()
                     ? vi
                       ? 'Không tìm thấy cuộc trò chuyện nào.'
@@ -1964,7 +1959,7 @@ export const RobotAssistantScreen: React.FC<RobotAssistantScreenProps> = ({
           <TouchableOpacity
             style={styles.drawerScrim}
             activeOpacity={1}
-            onPress={() => setHistoryOpen(false)}
+            onPress={closeHistoryDrawer}
           />
         </View>
       </Modal>

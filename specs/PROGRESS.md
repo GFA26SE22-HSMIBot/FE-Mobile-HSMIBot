@@ -1,6 +1,30 @@
 # Tiến Độ & Nhật Ký Kiểm Tra (`FE-Mobile-HSMIBot`)
 
-Cập nhật lần cuối: **2026-12-18** (Asia/Ho_Chi_Minh).
+Cập nhật ngày 20/12/2026 (Asia/Ho_Chi_Minh).
+
+## Bảy quyền mặc định (20/12/2026)
+
+- Dùng tên “Thực hiện nhiệm vụ” trong quyền mặc định, quyền riêng và thông báo thiếu quyền. Mô tả nêu rõ tính năng chọn điểm đến trên bản đồ có trên web.
+- Gia chủ có thể chọn từ 0 đến 7 quyền, hoàn tác và lưu. Nhà mới bật ba quyền xem. Cấu hình riêng của từng thành viên được giữ nguyên.
+- Đã thử trên máy ảo Android với dữ liệu cục bộ. Sau khi lưu 7/7, mở lại rồi chọn Chỉ xem và lưu 3/7, chỉ thành viên dùng mặc định thay đổi. Ba người có quyền riêng vẫn giữ 6/7, 4/7 và 0/7.
+- Đã kiểm tra TypeScript và 129 bài kiểm thử, bao gồm đọc và ghi đủ 128 tổ hợp quyền. Cần triển khai máy chủ hỗ trợ bảy quyền trước khi cập nhật ứng dụng.
+
+## Phân quyền thành viên trên mobile (20/12/2026)
+
+- Chỉ gia chủ của nhà đang xem có mục Phân quyền thành viên trong Cài đặt. Có thể tìm theo tên hoặc email, chỉnh bảy quyền riêng và ba quyền mặc định, chọn nhanh, hoàn tác và lưu.
+- Đã kiểm tra trên máy ảo Android với dữ liệu thử cục bộ. Khi chuyển sang nhà khác với vai trò thành viên, mục phân quyền biến mất. Đã thử thay đổi quyền riêng, lưu quyền mặc định, mở lại, chọn nhanh, hoàn tác và cảnh báo khi thoát chưa lưu ở giao diện sáng hoặc tối.
+- Kiểm tra TypeScript và 129/129 bài kiểm thử đều đạt. Bản debug Android biên dịch thành công. Chưa ghi thay đổi quyền lên máy chủ thật.
+
+## Trò chuyện mới trong Trợ lý Robot (20/12/2026)
+
+- Mỗi lần vào Trợ lý Robot mở một bản nháp trống. Chỉ khôi phục nội dung và lệnh chờ xác nhận khi người dùng chọn một cuộc trò chuyện cũ.
+- Đã kiểm tra TypeScript và 125/125 bài kiểm thử. Với dữ liệu mô phỏng, đã thử mở lại màn hình, chọn và nhắn tiếp cuộc trò chuyện cũ, nhấn gửi liên tiếp, thoát ngay sau khi gửi lời chào và tạo bản nháp mới khi lịch sử tải chậm.
+
+## Chuyển nhà trong Cài đặt (20/12/2026)
+
+- Đã bỏ nút Đổi nhà trên màn hình Tổng quan ở cả tiếng Việt và tiếng Anh. Tên nhà đang xem và khu vực của robot vẫn hiển thị như trước.
+- Người dùng có thể chuyển nhà tại Cài đặt → Ngôi nhà của tôi. Ứng dụng vẫn ghi nhớ nhà đã chọn.
+- Kiểm tra TypeScript không có lỗi và 124/124 bài kiểm thử đều đạt.
 
 ## Giao diện sáng và tối trên Mobile (18/12/2026)
 
