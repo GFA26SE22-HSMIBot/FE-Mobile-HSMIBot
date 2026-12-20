@@ -1547,14 +1547,11 @@ function MobileApp() {
             key={displayedHouseId}
             userName={userName}
             house={selectedHouse}
-            houses={myHouses}
             houseLoading={isHouseLoading}
             liveAccess={liveAccess}
             historyAccess={historyAccess}
             missionRunAccess={missionRunAccess}
             robotCommandAccess={robotCommandAccess}
-            onSelectHouse={(house) => void loadHouseContext({ preferredHouse: house })}
-            onOpenHousePicker={() => setShowHousePicker(true)}
             onNavigateTab={(target) => selectTab(target)}
             onOpenAssistant={() => setSubScreen('assistant')}
             onOpenSensors={() => setSubScreen('sensors')}
