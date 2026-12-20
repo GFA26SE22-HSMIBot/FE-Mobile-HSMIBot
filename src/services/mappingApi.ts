@@ -19,6 +19,7 @@ export interface MapView {
   imageSha256?: string | null;
 }
 export interface ZoneView {
+  zoneType?: string;
   zoneId: number;
   zoneKey: string;
   name: string;
@@ -27,6 +28,9 @@ export interface ZoneView {
   polygon: Point[];
 }
 export interface EndpointView {
+  zoneId?: number | null;
+  navigationBlocked?: boolean;
+  endpointType?: string;
   endpointId: number;
   endpointKey: string;
   name: string;
@@ -42,7 +46,7 @@ const mapImageCache = new Map<number, string>();
 async function read<T>(path: string, signal?: AbortSignal): Promise<T> {
   const res = await authApi.authFetch(path, { signal });
   const json = await res.json().catch(() => null);
-  if (!res.ok) throw new Error(json?.message || 'Không thể tải bản đồ.');
+  if (!res.ok) throw Object.assign(new Error(json?.message || 'Không thể tải bản đồ.'), { code: json?.code });
   return json?.data as T;
 }
 

@@ -2,6 +2,12 @@
 
 Cập nhật ngày 20/12/2026 (Asia/Ho_Chi_Minh).
 
+## Trợ lý Robot và chọn khu vực (20/12/2026)
+
+- Thêm lựa chọn nhanh, gợi ý tên gần đúng, chọn nhiều khu vực, xác nhận di chuyển và xử lý nhiệm vụ đang chạy. Khi nhận kết quả hủy khác nhiệm vụ đã xác nhận, trợ lý yêu cầu người dùng kiểm tra lại.
+- Kiểm tra TypeScript, 134 bài kiểm thử mobile và 35 bài kiểm thử backend đều đạt. Trên máy ảo Android đã thử với dữ liệu cục bộ gồm lời chào khi rảnh và bận, tên sai hoặc trùng, xác nhận, hủy, đổi nhiệm vụ, chọn điểm đến và xem trạm sạc. Chưa điều khiển robot thật.
+- Cần triển khai phần đọc trạng thái của trợ lý trên máy chủ để người không có quyền xem nhật ký cũng nhận được thông báo robot bận.
+
 ## Bảy quyền mặc định (20/12/2026)
 
 - Dùng tên “Thực hiện nhiệm vụ” trong quyền mặc định, quyền riêng và thông báo thiếu quyền. Mô tả nêu rõ tính năng chọn điểm đến trên bản đồ có trên web.
