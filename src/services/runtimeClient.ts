@@ -21,6 +21,8 @@ export interface GasEstimate {
   ppm: number | null;
 }
 export interface RobotEnvironment {
+  mq2Adc?: EnvironmentReading | null;
+  mq135Adc?: EnvironmentReading | null;
   receivedAt?: string | null;
   ageMs?: number | null;
   sampleAgeMs?: number | null;
