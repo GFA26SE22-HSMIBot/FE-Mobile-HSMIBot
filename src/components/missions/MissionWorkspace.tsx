@@ -1088,6 +1088,11 @@ function HouseWorkspace({
                 {route === null && !detailError && <RouteMapSkeleton />}
                 {route && !route.plan && <Text style={styles.message}>{c.routeNone}</Text>}
                 {route?.plan && routeList(route.plan, route)}
+                {route?.progress?.endpointTracking?.currentZoneName && (
+                  <Text style={styles.stepSub}>
+                    {vi ? 'Khu vực đã xác nhận qua Endpoint' : 'Area confirmed at the last Endpoint'}: {route.progress.endpointTracking.currentZoneName}
+                  </Text>
+                )}
                 {Boolean(route?.live?.currentZone?.zoneName?.trim()) && (
                   <Text style={styles.stepSub}>
                     {vi ? 'Khu vực' : 'Area'}: {route?.live?.currentZone?.zoneName}

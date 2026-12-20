@@ -24,6 +24,7 @@ import {
   Clock,
   Image as ImageIcon,
   Info,
+  MapPin,
   Radio,
   RotateCcw,
   ShieldAlert,
@@ -45,7 +46,7 @@ interface AlertsPanelProps {
   onUnreadCountChange?: (count: number) => void;
   onDetailChange?: (isDetail: boolean) => void;
   markAllSignal?: number;
-  gasRefreshSignal?: number;
+  alertRefreshSignal?: number;
   focusAlert?: AlertItem | null;
   onClearFocusAlert?: () => void;
   mediaAccess: AccessState;
@@ -64,7 +65,7 @@ export const AlertsPanel: React.FC<AlertsPanelProps> = ({
   onUnreadCountChange,
   onDetailChange,
   markAllSignal = 0,
-  gasRefreshSignal = 0,
+  alertRefreshSignal = 0,
   focusAlert,
   onClearFocusAlert,
   mediaAccess,
@@ -278,7 +279,7 @@ export const AlertsPanel: React.FC<AlertsPanelProps> = ({
     void fetchPage(0, 'initial');
   }, [fetchPage]);
 
-  const lastGasRefresh = useRef(gasRefreshSignal);
+  const lastAlertRefresh = useRef(alertRefreshSignal);
   const selectedAlertId = selected?.id;
   const pendingAreaIds = [...new Set([...items, ...(selected ? [selected] : [])]
     .filter(alert => alert.locationStatus === 'PENDING').map(alert => alert.id))].join(',');
@@ -311,15 +312,15 @@ export const AlertsPanel: React.FC<AlertsPanelProps> = ({
     return () => { active = false; clearTimeout(timer); };
   }, [houseId, pendingAreaIds]);
   useEffect(() => {
-    if (lastGasRefresh.current === gasRefreshSignal) return;
-    lastGasRefresh.current = gasRefreshSignal;
+    if (lastAlertRefresh.current === alertRefreshSignal) return;
+    lastAlertRefresh.current = alertRefreshSignal;
     void fetchPage(0, 'refresh');
     if (selectedAlertId !== undefined) {
       void alertApi.getAlert(selectedAlertId).then(updated => {
         setSelected(current => current?.id === updated.id ? updated : current);
       }).catch(() => {});
     }
-  }, [fetchPage, gasRefreshSignal, selectedAlertId]);
+  }, [fetchPage, alertRefreshSignal, selectedAlertId]);
 
   useEffect(() => {
     if (!selectedAlertId) return;
@@ -592,7 +593,6 @@ export const AlertsPanel: React.FC<AlertsPanelProps> = ({
             </View>
 
             <Text style={styles.detailMessage}>{sanitizeAlertMessage(selected, vi)}</Text>
-            {alertAreaLabel(selected, vi) && <Text style={styles.meta}>{alertAreaLabel(selected, vi)}</Text>}
 
             <View style={styles.metaGrid}>
               <View style={styles.metaChip}>
@@ -607,6 +607,12 @@ export const AlertsPanel: React.FC<AlertsPanelProps> = ({
                   {formatAlertSource(selected.source, vi)}
                 </Text>
               </View>
+              {alertAreaLabel(selected, vi) && (
+                <View style={styles.metaChip}>
+                  <MapPin size={13} color={ink("#64748B")} />
+                  <Text style={styles.metaChipText}>{alertAreaLabel(selected, vi)}</Text>
+                </View>
+              )}
             </View>
           </View>
 

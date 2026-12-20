@@ -26,7 +26,6 @@ export interface AlertItem {
   readAt: string | null;
   zoneNameSnapshot?: string | null;
   locationStatus?: string | null;
-  location?: { zoneName?: string | null } | null;
   evidence?: AlertEvidence[];
   severityHistory?: {
     previousSeverity: string | null;

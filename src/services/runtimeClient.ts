@@ -77,7 +77,12 @@ export interface RouteStep { missionStepId: number | null; workflowStepId: numbe
 export interface RoutePlan { schemaVersion: number; planVersion: number; mapId: number; mapName: string; snapshotPolicy: string; policies: RoutePolicy[]; steps: RouteStep[]; targets: RouteTarget[]; segments?: RouteSegment[]; warnings: RouteIssue[]; }
 export interface RouteView {
   missionId: number; missionStatus: string; plan: RoutePlan | null;
-  progress: { currentTargetSeq: number | null; steps: Array<{ workflowStepId: number; status: string }>; targets: Array<{ seq: number; status: string; source: string }> } | null;
+  progress: {
+    currentTargetSeq: number | null;
+    steps: Array<{ workflowStepId: number; status: string }>;
+    targets: Array<{ seq: number; status: string; source: string }>;
+    endpointTracking?: { currentZoneName: string | null } | null;
+  } | null;
   live: { pose: { x: number; y: number; yaw: number }; currentZone?: RobotCurrentZone | null; navigationPlan?: { frameId?: string; ageMs?: number; points?: Array<{ x: number; y: number }> } | null; activePolicyIds: string[]; effectiveMaxLinearVelocity: number; effectiveMaxAngularVelocity: number; velocityReported: boolean } | null;
   observedTrajectory?: { sampleIntervalSeconds?: number; points?: number[][] } | null;
 }

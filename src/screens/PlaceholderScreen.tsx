@@ -36,8 +36,8 @@ export const PlaceholderScreen: React.FC<PlaceholderScreenProps> = ({
           icon: MapPin,
           color: 'text-emerald-600 bg-emerald-50',
           desc: lang === 'vi'
-            ? 'Bản đồ SLAM thu nhỏ theo thời gian thực, đánh dấu điểm Waypoints và điều khiển robot chỉ đường 1-chạm.'
-            : 'Real-time 2D SLAM mini floorplan with waypoint markers and 1-touch navigation dispatch.'
+            ? 'Bản đồ SLAM thu nhỏ theo thời gian thực, đánh dấu Endpoint và điều khiển robot chỉ đường 1-chạm.'
+            : 'Real-time 2D SLAM mini floorplan with Endpoint markers and 1-touch navigation dispatch.'
         };
       case 'incidents':
         return {

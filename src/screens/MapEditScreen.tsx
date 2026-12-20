@@ -992,7 +992,7 @@ export const MapEditScreen: React.FC<MapEditScreenProps> = ({
                       <span>{lang === 'vi' ? '+ Khu Vực Hợp Lệ (Allowed)' : '+ Allowed Patrol Zone'}</span>
                     </div>
                     <div className="text-[10px] text-emerald-700 font-medium">
-                      {lang === 'vi' ? 'Đường nét đứt xanh • Cho phép robot tuần tra' : 'Green dashed • Syncs to waypoints'}
+                      {lang === 'vi' ? 'Đường nét đứt xanh • Cho phép robot tuần tra' : 'Green dashed • Syncs to Endpoints'}
                     </div>
                   </div>
                 </div>
@@ -1091,7 +1091,7 @@ export const MapEditScreen: React.FC<MapEditScreenProps> = ({
                 <span className="font-bold font-mono">{walls.length} tường</span>
               </div>
               <div className="flex justify-between text-slate-700">
-                <span>{lang === 'vi' ? 'Điểm tuần tra đồng bộ:' : 'Patrol Waypoints:'}</span>
+                <span>{lang === 'vi' ? 'Điểm tuần tra đồng bộ:' : 'Patrol Endpoints:'}</span>
                 <span className="font-bold font-mono">{waypoints.length} điểm</span>
               </div>
             </div>
