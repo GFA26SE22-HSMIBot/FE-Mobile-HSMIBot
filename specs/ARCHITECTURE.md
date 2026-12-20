@@ -31,6 +31,12 @@ Màn hình phân quyền chỉ mở cho gia chủ đang hoạt động trong nh�
 
 Trợ lý bắt đầu với bản nháp trống theo tài khoản, nhà và quyền sử dụng. Ứng dụng tải danh sách khi mở Lịch sử, chỉ tải nội dung khi chọn một cuộc trò chuyện và hủy yêu cầu đang chờ khi đóng danh sách hoặc chuyển sang trò chuyện mới. Tin nhắn đầu tiên tạo cuộc trò chuyện trên máy chủ. Danh sách chỉ hiển thị những cuộc trò chuyện đã lưu tin nhắn.
 
+## Lựa chọn và xác nhận trong Trợ lý Robot
+
+- `useAssistantGuide` đọc trạng thái khi mở trợ lý, khi chào và mỗi 6 giây lúc màn hình hoạt động. GET `/api/houses/{houseId}/voice-commands/activity?robotId=…` yêu cầu quyền ra lệnh. Máy chủ chỉ trả chi tiết nhiệm vụ cho người có quyền xem nhật ký. Máy chủ cũ trả 404 hoặc 405 thì chỉ người có quyền xem nhật ký mới có thể dùng danh sách nhiệm vụ thay thế.
+- `assistantGuide` ghép khu vực và điểm đến của bản đồ hiện tại. Chỉ tên khớp duy nhất mới mở xác nhận trực tiếp. Tên gần giống chỉ dùng để gợi ý. Lời chào không gửi lệnh điều khiển. Lệnh dùng mã lựa chọn theo bản đồ và giữ thứ tự các khu vực đã chọn.
+- `assistantRuntime` kiểm tra lại robot, quyền, bản đồ và nhiệm vụ trước khi gửi. Khi đổi nhiệm vụ, yêu cầu mang mã nhiệm vụ cũ đã xác nhận. Kiểm tra lại sau khi robot dừng và trước khi gửi lệnh cuối. Thay đổi quyền xem, quyền ra lệnh hoặc nhà đang chọn sẽ đặt lại màn hình.
+
 ## Giao diện theo thiết bị
 
 `src/theme/ThemeProvider.tsx` đọc khóa `hsmibot.appearance.v1` của AsyncStorage trước khi hiển thị ứng dụng. Giá trị hợp lệ là `light` và `dark`. Nếu không đọc được, ứng dụng dùng giao diện sáng. Khi người dùng đổi giao diện, React cập nhật tại chỗ và đồng bộ với `Appearance.setColorScheme` trên nền tảng hỗ trợ. Không cần thay đổi API hay cơ sở dữ liệu.

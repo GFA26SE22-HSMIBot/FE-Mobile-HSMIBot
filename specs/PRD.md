@@ -21,6 +21,9 @@
 
 - Mỗi lần mở Trợ lý Robot, người dùng bắt đầu với khung trò chuyện trống. Mở màn hình, nhập nháp hoặc chọn Cuộc trò chuyện mới chưa tạo mục lịch sử.
 - Tin nhắn đầu tiên bắt đầu cuộc trò chuyện. Người dùng chọn một cuộc trò chuyện trong Lịch sử để xem và nhắn tiếp.
+- Khi robot rảnh, trợ lý gợi ý tuần tra, đi đến một vị trí hoặc về trạm sạc. Lời chào hiển thị các khu vực có thể tuần tra trên bản đồ hiện tại. Khi tên sai hoặc trùng, trợ lý gợi ý lựa chọn và chờ người dùng chọn. Giữ tên địa điểm do gia chủ đặt.
+- Chọn tối đa 12 khu vực theo thứ tự tuần tra. Mỗi yêu cầu di chuyển phải có xác nhận trước khi gửi. Khi robot ngoại tuyến, có thể xem các lựa chọn nhưng không thể xác nhận.
+- Khi robot bận, trợ lý hiển thị nhiệm vụ cho người có quyền xem nhật ký. Người được phép hủy có thể giữ nhiệm vụ, xác nhận hủy hoặc chuyển sang yêu cầu mới. Chỉ chạy yêu cầu mới sau khi xác nhận nhiệm vụ cũ đã dừng.
 
 ## Xác thực (`Auth`)
 - Đăng nhập Email/Mật khẩu, Đăng ký + xác minh OTP 6 chữ số, và **Tiếp tục với Google** (nút pill xám nhạt với logo Google 4 màu).

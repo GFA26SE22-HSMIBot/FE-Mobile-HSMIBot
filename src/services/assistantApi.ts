@@ -93,6 +93,11 @@ async function parseOrThrow<T>(res: Response, fallback: string): Promise<T> {
 }
 
 export const assistantApi = {
+  async activity(houseId: number, robotId: number, signal?: AbortSignal) {
+    const res = await authApi.authFetch(`/api/houses/${houseId}/voice-commands/activity?robotId=${robotId}`,
+      { signal, cache: 'no-store' });
+    return parseOrThrow<{busy: boolean; mission?: import('./runtimeClient').Mission | null}>(res, 'Chưa kiểm tra được nhiệm vụ.');
+  },
   async listConversations(houseId: number, signal?: AbortSignal): Promise<ConversationSummary[]> {
     const res = await authApi.authFetch(`/api/houses/${houseId}/ai-conversations`, { method: 'GET', signal });
     const data = await parseOrThrow<ConversationSummary[]>(res, 'Không thể tải danh sách hội thoại.');

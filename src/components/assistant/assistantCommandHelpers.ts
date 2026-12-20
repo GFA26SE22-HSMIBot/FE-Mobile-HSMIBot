@@ -207,9 +207,13 @@ export function parseVoiceIntent(transcript: string): VoiceIntent {
 
 // Apply only to new requests. A selected place, a confirmation, or the message
 // dictated for the robot's speaker belongs to an existing interaction.
+export function isGreeting(value: string) {
+  return /^(?:(?:xin )?chao|alo|hello|hi|hey)(?: ban| robot| hsmi ?bot)?(?: oi)?$|^(?:robot|hsmi ?bot) oi$/.test(normalizeSpokenText(value));
+}
+
 export function localAssistantReply(value: string, vi: boolean): string | null {
   const text = normalizeSpokenText(value);
-  if (/^(?:(?:xin )?chao|alo|hello|hi|hey)(?: ban| robot| hsmi ?bot)?(?: oi)?$|^(?:robot|hsmi ?bot) oi$/.test(text)) {
+  if (isGreeting(value)) {
     return vi ? 'Xin chào! Bạn muốn mình kiểm tra khu vực nào trong nhà?'
       : 'Hello! Which part of your home would you like me to check?';
   }
@@ -287,6 +291,8 @@ export function formatMissionStatusForUser(status: string, vi: boolean): string 
   const labels: Record<string, { vi: string; en: string }> = {
     QUEUED: { vi: 'đang chờ thực hiện', en: 'queued' },
     RUNNING: { vi: 'đang chạy', en: 'running' },
+    PAUSED: { vi: 'đang tạm dừng', en: 'paused' },
+    RECONCILING: { vi: 'đang kiểm tra trạng thái', en: 'checking status' },
     CANCELLING: { vi: 'đang dừng', en: 'stopping' },
     CANCEL_REQUESTED: { vi: 'đang dừng', en: 'stopping' },
     CANCELLED: { vi: 'đã dừng', en: 'canceled' },

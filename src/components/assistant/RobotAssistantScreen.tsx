@@ -2,6 +2,7 @@ import { useAppTheme } from '../../theme/ThemeProvider';
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   ActivityIndicator,
+  AppState,
   FlatList,
   Keyboard,
   KeyboardAvoidingView,
@@ -20,8 +21,6 @@ import {
   AlertTriangle,
   ArrowLeft,
   Bot,
-  Check,
-  CheckCircle2,
   MessageSquarePlus,
   Mic,
   MicOff,
@@ -52,7 +51,6 @@ import {
   filterConversationHistory,
   LocalizationRequestView,
   sliceConversationHistory,
-  VoiceCommandOption,
   VoiceCommandResult,
   VoiceCommandStage,
 } from '../../services/assistantApi';
@@ -88,11 +86,15 @@ import {
   normalizeVoiceTranscript,
   PendingCommandContext,
   resolveTextFollowUp,
-  toggleLocationSelection,
   voiceControlStatus,
 } from './assistantCommandHelpers';
 import { useReplyVoice } from './useReplyVoice';
 import { VoiceSheet } from './VoiceSheet';
+import type { RobotSnapshot } from '../overview/useRobotSnapshot';
+import { AssistantPanel, AssistantReview } from './AssistantPanel';
+import { useAssistantGuide } from './useAssistantGuide';
+import { actionName, commandText, selectedTarget, type Plan } from './assistantGuide';
+import { guideError, ReviewError, validateAction } from './assistantRuntime';
 
 function formatAssistantReply(raw: string, vi: boolean): string {
   const cleaned = raw
@@ -173,6 +175,10 @@ interface RobotAssistantScreenProps {
   accountId?: number | null;
   house: HouseDetail | null;
   robotConnected: boolean;
+  snapshot?: RobotSnapshot;
+  refreshRobot: () => Promise<void>;
+  canReadHistory: boolean;
+  canRunMission: boolean;
   robotCommandAccess: AccessState;
   onRetryAccess: () => void;
   lang: 'vi' | 'en';
@@ -183,6 +189,7 @@ export const RobotAssistantScreen: React.FC<RobotAssistantScreenProps> = ({
   accountId,
   house,
   robotConnected,
+  snapshot, refreshRobot, canReadHistory, canRunMission,
   robotCommandAccess,
   onRetryAccess,
   lang,
@@ -207,7 +214,6 @@ export const RobotAssistantScreen: React.FC<RobotAssistantScreenProps> = ({
   const [pendingDeleteConv, setPendingDeleteConv] = useState<ConversationSummary | null>(null);
   const [inputText, setInputText] = useState('');
   const [speechDrafts, setSpeechDrafts] = useState<Record<string, string>>({});
-  const [locationSelections, setLocationSelections] = useState<Record<string, string[]>>({});
   const [isListening, setIsListening] = useState(false);
   const [speechNotice, setSpeechNotice] = useState('');
   const [speechError, setSpeechError] = useState(false);
@@ -292,7 +298,7 @@ export const RobotAssistantScreen: React.FC<RobotAssistantScreenProps> = ({
   });
 
   const handleToggleMic = async () => {
-    if (!houseId || sending) return;
+    if (!houseId || guide.locked) return;
     if (isListening) {
       speechErrorRef.current = false;
       stopSpeechRecognition();
@@ -357,7 +363,7 @@ export const RobotAssistantScreen: React.FC<RobotAssistantScreenProps> = ({
     if (
       last &&
       last.sender === 'ASSISTANT' &&
-      last.voiceCommand &&
+      last.voiceCommand?.intent === 'SPEAK_TEXT' && last.voiceCommand.status !== 'NEEDS_CANCELLATION_CONFIRMATION' &&
       ['NEEDS_CLARIFICATION', 'NEEDS_CONFIRMATION', 'NEEDS_CANCELLATION_CONFIRMATION'].includes(
         last.voiceCommand.status,
       )
@@ -402,6 +408,7 @@ export const RobotAssistantScreen: React.FC<RobotAssistantScreenProps> = ({
   }, [houseId, searchQuery]);
 
   const openHistoryDrawer = () => {
+    if (guide.locked) return;
     setSearchQuery('');
     setHistoryState('loading');
     setVisibleCount(INITIAL_HISTORY_LIMIT);
@@ -459,11 +466,11 @@ export const RobotAssistantScreen: React.FC<RobotAssistantScreenProps> = ({
     setMessages(mapped);
     syncSpeechDrafts(mapped);
     setPendingContext(derivePendingContext(mapped));
-    setLocationSelections({});
+    guide.reset();
   };
 
   const handleNewConversation = () => {
-    if (!houseId || sendingRef.current) return;
+    if (!houseId || sendingRef.current || guide.busy) return;
     closeHistoryDrawer();
     displayConversation(null);
     setTimeout(() => composerRef.current?.focus(), 120);
@@ -585,6 +592,8 @@ export const RobotAssistantScreen: React.FC<RobotAssistantScreenProps> = ({
     rawText: string,
     explicitContinuation?: CommandContinuation,
     inputType: 'VOICE' | 'TEXT' = 'TEXT',
+    answer?: string,
+    plan?: Plan,
   ) => {
     const trimmed = rawText.trim();
     if (!houseId || !canUseAssistant || !trimmed || sendingRef.current || historyOpen) return;
@@ -595,9 +604,9 @@ export const RobotAssistantScreen: React.FC<RobotAssistantScreenProps> = ({
     let effectiveTranscript = trimmed;
     let userDisplayText = explicitContinuation?.displayText ?? trimmed;
     let continuation = explicitContinuation;
-    let localReply: string | null = null;
+    let localReply: string | null = answer ?? null;
 
-    if (!continuation) {
+    if (!continuation && !localReply) {
       const followUp = resolveTextFollowUp(trimmed, pendingContext, vi);
       if (followUp.kind === 'error') {
         toast.warning(followUp.message, vi ? 'Trợ lý Robot' : 'Assistant');
@@ -714,7 +723,19 @@ export const RobotAssistantScreen: React.FC<RobotAssistantScreenProps> = ({
         });
       };
 
-      let resolvedRobotId = continuation?.robotId ?? null;
+      const checkBeforeSend = async (beforeSwitch=false) => {
+        if (!mountedRef.current || AppState.currentState !== 'active') throw new Error('ABORTED');
+        if (plan && house) {
+          await validateAction(house,plan.robotId,canReadHistory,beforeSwitch ? plan.replace : undefined,plan);
+        }
+        if (!mountedRef.current || AppState.currentState !== 'active') throw new Error('ABORTED');
+      };
+      // Only a fresh review may authorize movement or replace an existing task.
+      if (!plan && (continuation?.cancelConfirmed || (continuation?.confirmed && !continuation.speechText))) {
+        throw new ReviewError('changed');
+      }
+      await checkBeforeSend(true);
+      let resolvedRobotId = continuation?.robotId ?? guide.robot?.robotId ?? null;
       if (!resolvedRobotId) {
         const robots = await runtimeApi.robots(houseId).catch(() => []);
         if (robots.length === 1) resolvedRobotId = robots[0].robotId;
@@ -737,7 +758,7 @@ export const RobotAssistantScreen: React.FC<RobotAssistantScreenProps> = ({
 
       if (result.status === 'CANCELLATION_PENDING') {
         const missionId = result.missionId;
-        if (!missionId || !continuation?.cancelConfirmed) {
+        if (!missionId || !continuation?.cancelConfirmed || missionId !== plan?.replace?.id) {
           throw new Error(
             vi
               ? 'Chưa có xác nhận hủy cho nhiệm vụ hiện tại.'
@@ -762,6 +783,7 @@ export const RobotAssistantScreen: React.FC<RobotAssistantScreenProps> = ({
           vi ? 'Nhiệm vụ cũ đã dừng. Đang chuẩn bị lệnh mới…' : 'Previous task stopped. Preparing your new command…',
           'CANCELLATION_CONFIRMED',
         );
+        await checkBeforeSend();
         result = await assistantApi.sendCommand(houseId, {
           transcript: effectiveTranscript,
           confirmed: Boolean(continuation?.confirmed),
@@ -776,7 +798,13 @@ export const RobotAssistantScreen: React.FC<RobotAssistantScreenProps> = ({
         });
       }
 
+      if (result.status === 'NEEDS_CANCELLATION_CONFIRMATION') {
+        // Never persist or offer a newly discovered mission as an authorized cancellation.
+        throw new ReviewError('changed');
+      }
       if (result.status === 'READY_FOR_LOCALIZATION') {
+        if (!continuation?.confirmed || (plan && result.robotId && result.robotId !== plan.robotId)) throw new ReviewError('changed');
+        if (plan?.replace) await checkBeforeSend();
         let robotId = resolvedRobotId ?? result.robotId ?? null;
         if (!robotId) {
           const robots = await runtimeApi.robots(houseId).catch(() => []);
@@ -850,6 +878,7 @@ export const RobotAssistantScreen: React.FC<RobotAssistantScreenProps> = ({
             vi ? 'Đã xác nhận vị trí. Đang gửi lệnh cho Robot…' : 'Location confirmed. Sending command to robot…',
             'LOCALIZATION_CONFIRMED',
           );
+          await checkBeforeSend();
           result = await assistantApi.sendCommand(houseId, {
             transcript: effectiveTranscript,
             confirmed: true,
@@ -867,6 +896,7 @@ export const RobotAssistantScreen: React.FC<RobotAssistantScreenProps> = ({
               vi ? 'Đang gửi lệnh tới Robot…' : 'Sending command to robot…',
               'EXECUTING',
             );
+            await checkBeforeSend();
             result = await assistantApi.sendCommand(houseId, {
               transcript: effectiveTranscript,
               confirmed: true,
@@ -886,14 +916,14 @@ export const RobotAssistantScreen: React.FC<RobotAssistantScreenProps> = ({
       // Append live robot position telemetry for the target robot (plain customer copy, no raw coords)
       let posText = '';
       let locationRobotId = resolvedRobotId ?? result.robotId ?? result.activeMission?.robotId ?? null;
-      if (!locationRobotId && result.missionId) {
+      if (canReadHistory && !locationRobotId && result.missionId) {
         try {
           locationRobotId = (await runtimeApi.mission(result.missionId)).robotId;
         } catch {
           // supplementary position info
         }
       }
-      if (locationRobotId && result.status === 'ACCEPTED' && result.intent !== 'SPEAK_TEXT') {
+      if (!plan && locationRobotId && result.status === 'ACCEPTED' && result.intent !== 'SPEAK_TEXT') {
         try {
           const statuses = await runtimeApi.robotStatuses(houseId);
           const robotStatus = statuses.find((s) => s.robotId === locationRobotId);
@@ -915,7 +945,26 @@ export const RobotAssistantScreen: React.FC<RobotAssistantScreenProps> = ({
           ? 'Đã tiếp nhận yêu cầu.'
           : 'Command received.');
       const formattedBaseReply = formatAssistantReply(rawBaseReply, vi) || rawBaseReply;
-      const finalReplyText = posText ? `${formattedBaseReply}\n\n${posText}` : formattedBaseReply;
+      let finalReplyText = posText ? `${formattedBaseReply}\n\n${posText}` : formattedBaseReply;
+      if (plan) {
+        const target=plan.places.map(p=>p.name).join(', ');
+        if (result.status==='ACCEPTED' && result.missionId) {
+          const state=result.missionStatus || result.executionState;
+          if (state==='RUNNING') {
+            finalReplyText=vi?'Mình đã bắt đầu '+actionName(plan.action,true).toLocaleLowerCase('vi-VN')+
+              (plan.action==='dock'||plan.action==='wait'?'':' '+target)+'.':'Started '+actionName(plan.action,false).toLowerCase()+' · '+target+'.';
+          } else if (state==='COMPLETED' || state==='SUCCEEDED') {
+            finalReplyText=vi?'Mình đã hoàn thành nhiệm vụ.':'Mission complete.';
+          } else if (state==='FAILED' || state==='CANCELLED') {
+            finalReplyText=vi?'Mình chưa thể hoàn thành nhiệm vụ.':'I couldn’t complete the mission.';
+          } else {
+            finalReplyText=vi?'Mình đã gửi yêu cầu và đang chờ robot bắt đầu.':'Request sent. Waiting for the robot to start.';
+          }
+          guide.watch(result.missionId);
+        } else {
+          finalReplyText=vi?'Chưa thể bắt đầu. Bạn kiểm tra lại điểm đến và trạng thái robot nhé.':'Could not start. Please check the destination and robot status.';
+        }
+      }
       const finalCommandStage: VoiceCommandStage =
         result.stage ??
         (result.executionState === 'RUNNING' || result.executionState === 'QUEUED'
@@ -953,7 +1002,7 @@ export const RobotAssistantScreen: React.FC<RobotAssistantScreenProps> = ({
       if (result.intent === 'SPEAK_TEXT') {
         setSpeechDrafts((prev) => ({ ...prev, [assistantMsgId]: result.speechText ?? '' }));
       }
-      if (
+      if (result.intent==='SPEAK_TEXT' &&
         ['NEEDS_CLARIFICATION', 'NEEDS_CONFIRMATION', 'NEEDS_CANCELLATION_CONFIRMATION'].includes(
           result.status,
         )
@@ -1002,18 +1051,26 @@ export const RobotAssistantScreen: React.FC<RobotAssistantScreenProps> = ({
           if (mountedRef.current) toast.info(vi ? 'Chưa lưu được câu trả lời.' : 'Could not save the reply.');
         });
     } catch (err: any) {
-      if (err?.message === 'ABORTED' || !mountedRef.current) return;
+      if (!mountedRef.current) return;
+      if (err?.message === 'ABORTED') {
+        setMessages(prev => prev.map(m => m.correlationId === correlationId && m.sender==='ASSISTANT'
+          ? {...m,commandStage:'FAILED',text:vi?'Yêu cầu bị gián đoạn. Hãy kiểm tra trạng thái robot trước khi thử lại.':'Request interrupted. Check the robot before trying again.'}
+          : m));
+        return;
+      }
       const denied = isHousePolicyDenied(err);
       if (localReply) {
         if (denied) onRetryAccess();
         else toast.info(vi ? 'Chưa lưu được cuộc trò chuyện.' : 'Could not save the conversation.');
         return;
       }
-      const errMsg = denied
+      const errMsg = err instanceof ReviewError ? guideError(err,vi) : denied
         ? featureAccessMessage('robotCommand', 'denied', vi)
         : describeMissionError(err?.message, vi) ||
           (vi ? 'Chưa gửi được yêu cầu tới Robot.' : 'Could not send command.');
 
+      if (err instanceof ReviewError && err.message==='access') onRetryAccess();
+      if (plan) setMessages(prev => prev.filter(m=>m.correlationId!==correlationId || m.sender==='USER'));
       const failedMsgId = `pending-err-${Date.now()}`;
       const failedMsg: ChatMessageView = {
         id: failedMsgId,
@@ -1059,9 +1116,25 @@ export const RobotAssistantScreen: React.FC<RobotAssistantScreenProps> = ({
     }
   };
 
-  const quickPrompts = vi
-    ? ['Đi kiểm tra phòng khách', 'Tuần tra nhà bếp', 'Quay về trạm sạc']
-    : ['Check the living room', 'Patrol the kitchen', 'Return to dock'];
+  const guide = useAssistantGuide({
+    house, vi, history:canReadHistory, run:canRunMission, enabled:canUseAssistant && !historyOpen,
+    statuses:snapshot?.statuses, online:robotConnected, refresh:refreshRobot, retry:onRetryAccess, sending,
+    say:text=>{void replyVoice.read(makeCorrelationId(),text);},
+    stopReading:()=>{void replyVoice.stop();if(receivingVoice.current){receivingVoice.current=false;stopSpeechRecognition();setIsListening(false);}},
+    reply:(text,answer,type)=>dispatchCommand(text,undefined,type,answer),
+    legacy:(text,type)=>dispatchCommand(text,undefined,type),
+    waitForStop:id=>waitForMissionCancellation(id,()=>{}),
+    send:plan=>{
+      const names=plan.places.map(p=>p.name).join(', ');
+      const label=actionName(plan.action,vi)+(plan.action==='dock'||plan.action==='wait'?'':' '+names);
+      return dispatchCommand(commandText[plan.action],{
+        ...selectedTarget(plan), robotId:plan.robotId, confirmed:true, prepareOnly:true,
+        displayText:(plan.replace?(vi?'Hủy nhiệm vụ cũ và bắt đầu · ':'Cancel and start · '):'')+label,
+        cancelMissionId:plan.replace?.id, cancelConfirmed:!!plan.replace,
+      },'TEXT',undefined,plan);
+    },
+  });
+  const robotStatus=snapshot?.statuses.find(item=>item.robotId===guide.robot?.robotId);
 
   const stageBadgeStyle = (stage: VoiceCommandStage) => {
     if (['FAILED', 'LOCALIZATION_REJECTED', 'CANCELLATION_FAILED'].includes(stage)) {
@@ -1079,12 +1152,13 @@ export const RobotAssistantScreen: React.FC<RobotAssistantScreenProps> = ({
   const renderVoiceCard = (msg: ChatMessageView, isLatestMessage: boolean) => {
     const vc = msg.voiceCommand;
     if (!vc) return null;
-    const options = vc.options ?? [];
-    const robotOptions = options.filter((o) => o.type === 'ROBOT');
-    const zoneOptions = options.filter((o) => o.type === 'ZONE');
-    const endpointOptions = options.filter((o) => o.type === 'ENDPOINT');
-    const selectedLocs = locationSelections[msg.id] ?? msg.selectedOptionIds ?? [];
-    const interactiveDisabled = sending || !isLatestMessage;
+    if (vc.intent!=='SPEAK_TEXT') {
+      if (!isLatestMessage || !msg.commandTranscript || !['NEEDS_CONFIRMATION','NEEDS_CLARIFICATION','NEEDS_CANCELLATION_CONFIRMATION'].includes(vc.status)) return null;
+      return <TouchableOpacity disabled={guide.locked} style={styles.promptChip}
+        onPress={()=>void guide.ask(msg.commandTranscript!)}>
+        <Text style={styles.promptChipText}>{vi?'Kiểm tra lại yêu cầu':'Review request'}</Text>
+      </TouchableOpacity>;
+    }
 
     const statusPillStyle =
       vc.status === 'ACCEPTED'
@@ -1092,19 +1166,6 @@ export const RobotAssistantScreen: React.FC<RobotAssistantScreenProps> = ({
         : vc.status === 'REJECTED' || vc.status === 'CANCELLATION_FAILED'
         ? { bg: '#FFF1F2', fg: '#BE123C' }
         : { bg: '#FFFBEB', fg: '#B45309' };
-
-    const handleToggle = (optId: string, optType: 'ZONE' | 'ENDPOINT') => {
-      setLocationSelections((prev) => ({
-        ...prev,
-        [msg.id]: toggleLocationSelection(
-          prev[msg.id] ?? [],
-          optId,
-          optType,
-          zoneOptions,
-          endpointOptions,
-        ),
-      }));
-    };
 
     return (
       <View style={styles.vcCard}>
@@ -1184,233 +1245,6 @@ export const RobotAssistantScreen: React.FC<RobotAssistantScreenProps> = ({
           </View>
         )}
 
-        {options.length > 0 && isLatestMessage && (
-          vc.status === 'NEEDS_CLARIFICATION' &&
-          vc.intent !== 'PATROL_LOCATION' &&
-          robotOptions.length === 0 ? (
-            <View style={styles.optionChipsWrap}>
-              {options.map((option) => (
-                <TouchableOpacity
-                  key={option.id}
-                  disabled={interactiveDisabled}
-                  onPress={() =>
-                    void dispatchCommand(msg.commandTranscript || option.label, {
-                      correlationId: msg.correlationId ?? vc.correlationId ?? undefined,
-                      selectedOptionId: option.id,
-                      prepareOnly: true,
-                      displayText: `${vi ? 'Đã chọn' : 'Selected'}: ${
-                        option.parentZoneLabel ? `${option.parentZoneLabel} · ` : ''
-                      }${option.label}`,
-                    })
-                  }
-                  style={[styles.optionChip, interactiveDisabled && styles.disabledBtn]}
-                >
-                  <Text style={styles.optionChipText}>
-                    {option.parentZoneLabel ? `${option.parentZoneLabel} · ` : ''}
-                    {option.label}
-                  </Text>
-                </TouchableOpacity>
-              ))}
-            </View>
-          ) : robotOptions.length > 0 ? (
-            <View style={styles.optionChipsWrap}>
-              {robotOptions.map((option) => (
-                <TouchableOpacity
-                  key={option.id}
-                  disabled={interactiveDisabled}
-                  onPress={() =>
-                    void dispatchCommand(msg.commandTranscript || option.label, {
-                      correlationId: msg.correlationId ?? vc.correlationId ?? undefined,
-                      selectedOptionIds: selectedLocs.length ? selectedLocs : undefined,
-                      selectedOptionId: vc.resolvedTarget?.id ?? undefined,
-                      robotId: Number(option.id.replace('ROBOT:', '')),
-                      confirmed: vc.intent === 'SPEAK_TEXT',
-                      speechText:
-                        vc.intent === 'SPEAK_TEXT'
-                          ? speechDrafts[msg.id] ?? vc.speechText ?? ''
-                          : undefined,
-                      prepareOnly: true,
-                      displayText: `${vi ? 'Đã chọn Robot' : 'Selected Robot'}: ${option.label}`,
-                    })
-                  }
-                  style={[styles.optionChip, interactiveDisabled && styles.disabledBtn]}
-                >
-                  <Text style={styles.optionChipText}>{option.label}</Text>
-                </TouchableOpacity>
-              ))}
-            </View>
-          ) : (
-            <View style={styles.multiLocationBox}>
-              {zoneOptions.map((zone) => {
-                const children = endpointOptions.filter((opt) => opt.parentZoneId === zone.id);
-                const zoneSelected = selectedLocs.includes(zone.id);
-                return (
-                  <View key={zone.id} style={styles.zoneGroupBox}>
-                    <TouchableOpacity
-                      disabled={interactiveDisabled}
-                      onPress={() => handleToggle(zone.id, 'ZONE')}
-                      style={[styles.zonePill, zoneSelected && styles.zonePillSelected]}
-                    >
-                      {zoneSelected && <Check size={13} color={ink("#5B21B6")} />}
-                      <Text style={[styles.zonePillText, zoneSelected && styles.zonePillTextSelected]}>
-                        {vi ? 'Khu vực' : 'Area'}: {zone.label}
-                      </Text>
-                    </TouchableOpacity>
-                    {children.length > 0 && (
-                      <View style={styles.childEndpointWrap}>
-                        {children.map((child) => {
-                          const childSelected = selectedLocs.includes(child.id);
-                          const disabled = interactiveDisabled || zoneSelected;
-                          return (
-                            <TouchableOpacity
-                              key={child.id}
-                              disabled={disabled}
-                              onPress={() => handleToggle(child.id, 'ENDPOINT')}
-                              style={[
-                                styles.endpointPill,
-                                childSelected && styles.endpointPillSelected,
-                                zoneSelected && styles.endpointPillMuted,
-                              ]}
-                            >
-                              {childSelected && <Check size={12} color={ink("#0369A1")} />}
-                              <Text
-                                style={[
-                                  styles.endpointPillText,
-                                  childSelected && styles.endpointPillTextSelected,
-                                ]}
-                              >
-                                {child.label}
-                              </Text>
-                            </TouchableOpacity>
-                          );
-                        })}
-                      </View>
-                    )}
-                  </View>
-                );
-              })}
-
-              {endpointOptions
-                .filter(
-                  (opt) =>
-                    !opt.parentZoneId || !zoneOptions.some((z) => z.id === opt.parentZoneId),
-                )
-                .map((opt) => {
-                  const selected = selectedLocs.includes(opt.id);
-                  return (
-                    <TouchableOpacity
-                      key={opt.id}
-                      disabled={interactiveDisabled}
-                      onPress={() => handleToggle(opt.id, 'ENDPOINT')}
-                      style={[styles.endpointPill, selected && styles.endpointPillSelected]}
-                    >
-                      {selected && <Check size={12} color={ink("#0369A1")} />}
-                      <Text
-                        style={[styles.endpointPillText, selected && styles.endpointPillTextSelected]}
-                      >
-                        {opt.parentZoneLabel ? `${opt.parentZoneLabel} · ` : ''}
-                        {opt.label}
-                      </Text>
-                    </TouchableOpacity>
-                  );
-                })}
-
-              <TouchableOpacity
-                disabled={interactiveDisabled || selectedLocs.length === 0}
-                onPress={() => {
-                  const selectedLabels = [...zoneOptions, ...endpointOptions]
-                    .filter((o) => selectedLocs.includes(o.id))
-                    .map((o) => o.label)
-                    .join(', ');
-                  void dispatchCommand(msg.commandTranscript || selectedLabels, {
-                    correlationId: msg.correlationId ?? vc.correlationId ?? undefined,
-                    selectedOptionIds: selectedLocs,
-                    prepareOnly: true,
-                    displayText: `${vi ? 'Đã chọn vị trí' : 'Selected'}: ${selectedLabels}`,
-                  });
-                }}
-                style={[
-                  styles.continueMultiBtn,
-                  (interactiveDisabled || selectedLocs.length === 0) && styles.disabledBtn,
-                ]}
-              >
-                <Text style={styles.continueMultiBtnText}>
-                  {vi
-                    ? `Tiếp tục với ${selectedLocs.length} lựa chọn`
-                    : `Continue (${selectedLocs.length} selected)`}
-                </Text>
-              </TouchableOpacity>
-            </View>
-          )
-        )}
-
-        {vc.status === 'NEEDS_CONFIRMATION' && isLatestMessage && (
-          <TouchableOpacity
-            disabled={interactiveDisabled}
-            onPress={() =>
-              void dispatchCommand(msg.commandTranscript || (vi ? 'xác nhận' : 'confirm'), {
-                correlationId: msg.correlationId ?? vc.correlationId ?? undefined,
-                confirmed: true,
-                prepareOnly: true,
-                displayText: vi ? 'Xác nhận yêu cầu' : 'Confirm request',
-              })
-            }
-            style={[styles.confirmCommandBtn, interactiveDisabled && styles.disabledBtn]}
-          >
-            <CheckCircle2 size={16} color={colors.white} />
-            <Text style={styles.confirmCommandText}>{vi ? 'Xác nhận' : 'Confirm'}</Text>
-          </TouchableOpacity>
-        )}
-
-        {vc.status === 'NEEDS_CANCELLATION_CONFIRMATION' &&
-          vc.activeMission &&
-          isLatestMessage && (
-            <View style={styles.cancelConfirmBox}>
-              <Text style={styles.cancelConfirmPrompt}>
-                {vi
-                  ? `Robot đang thực hiện “${vc.activeMission.name}”. Dừng nhiệm vụ này để chạy lệnh mới?`
-                  : `Robot is running “${vc.activeMission.name}”. Stop it to run the new command?`}
-              </Text>
-              <View style={styles.cancelConfirmActions}>
-                <TouchableOpacity
-                  disabled={interactiveDisabled}
-                  onPress={() =>
-                    void dispatchCommand(msg.commandTranscript || '', {
-                      correlationId: msg.correlationId ?? vc.correlationId ?? undefined,
-                      robotId: vc.activeMission?.robotId,
-                      cancelMissionId: vc.activeMission?.id,
-                      cancelConfirmed: true,
-                      prepareOnly: true,
-                      displayText: vi ? 'Đồng ý dừng nhiệm vụ đang chạy' : 'Stop current task',
-                    })
-                  }
-                  style={[styles.cancelYesBtn, interactiveDisabled && styles.disabledBtn]}
-                >
-                  <Text style={styles.cancelYesText}>
-                    {vi ? 'Dừng và tiếp tục' : 'Stop & continue'}
-                  </Text>
-                </TouchableOpacity>
-                <TouchableOpacity
-                  disabled={interactiveDisabled}
-                  onPress={() =>
-                    void dispatchCommand(msg.commandTranscript || '', {
-                      correlationId: msg.correlationId ?? vc.correlationId ?? undefined,
-                      robotId: vc.activeMission?.robotId,
-                      cancelMissionId: vc.activeMission?.id,
-                      cancelDeclined: true,
-                      prepareOnly: true,
-                      displayText: vi ? 'Giữ nguyên nhiệm vụ đang chạy' : 'Keep current task',
-                    })
-                  }
-                  style={[styles.cancelNoBtn, interactiveDisabled && styles.disabledBtn]}
-                >
-                  <Text style={styles.cancelNoText}>
-                    {vi ? 'Giữ nguyên' : 'Keep running'}
-                  </Text>
-                </TouchableOpacity>
-              </View>
-            </View>
-          )}
       </View>
     );
   };
@@ -1467,8 +1301,8 @@ export const RobotAssistantScreen: React.FC<RobotAssistantScreenProps> = ({
                   : 'Working...'
                 : robotConnected
                 ? vi
-                  ? 'Sẵn sàng'
-                  : 'Ready'
+                  ? guide.activity?.busy?'Đang làm nhiệm vụ':'Trực tuyến'
+                  : guide.activity?.busy?'On a mission':'Online'
                 : vi
                 ? 'Ngoại tuyến'
                 : 'Offline'}
@@ -1494,8 +1328,8 @@ export const RobotAssistantScreen: React.FC<RobotAssistantScreenProps> = ({
             </TouchableOpacity>
             <TouchableOpacity
               onPress={handleNewConversation}
-              disabled={!houseId || sending}
-              style={[styles.newChatBtn, (!houseId || sending) && styles.disabledBtn]}
+              disabled={!houseId || guide.locked}
+              style={[styles.newChatBtn, (!houseId || guide.locked) && styles.disabledBtn]}
               accessibilityLabel={vi ? 'Cuộc trò chuyện mới' : 'New chat'}
             >
               <MessageSquarePlus size={18} color={ink(colors.primary)} />
@@ -1546,26 +1380,13 @@ export const RobotAssistantScreen: React.FC<RobotAssistantScreenProps> = ({
                   <Sparkles size={26} color={ink(colors.primary)} />
                 </View>
                 <Text style={styles.welcomeTitle}>
-                  {vi ? 'Tôi có thể giúp gì cho ngôi nhà của bạn?' : 'How can I help around your home?'}
+                  {guide.hello}
                 </Text>
                 <Text style={styles.welcomeSub}>
-                  {vi
-                    ? 'Nhập yêu cầu tự nhiên để điều Robot tuần tra, kiểm tra phòng, về trạm sạc hoặc phát loa.'
-                    : 'Type a natural command to send your robot to a room, dock, or speak on its speaker.'}
+                  {guide.activity?.busy
+                    ? (vi?'Mình đang làm nhiệm vụ. Bạn có thể xem trạng thái bên dưới.':'I’m on a mission. See my status below.')
+                    : (vi?'Bạn muốn mình làm gì hôm nay? Chọn bên dưới, nhập yêu cầu hoặc nhấn micro để nói.':'How can I help? Choose below, type a request or tap the microphone.')}
                 </Text>
-
-                <View style={styles.promptGrid}>
-                  {quickPrompts.map((p) => (
-                    <TouchableOpacity
-                      key={p}
-                      disabled={sending}
-                      onPress={() => void dispatchCommand(p)}
-                      style={styles.promptChip}
-                    >
-                      <Text style={styles.promptChipText}>{p}</Text>
-                    </TouchableOpacity>
-                  ))}
-                </View>
               </View>
             ) : (
               messages.map((msg, idx) => {
@@ -1676,6 +1497,7 @@ export const RobotAssistantScreen: React.FC<RobotAssistantScreenProps> = ({
               })
             )}
 
+            {(!sending || !processingLabel) && <AssistantPanel g={guide} status={robotStatus}/>}
             {sending && !!processingLabel && (
               <View style={[styles.bubbleRow, styles.bubbleRowBot]}>
                 <View style={styles.botAvatar}>
@@ -1776,7 +1598,7 @@ export const RobotAssistantScreen: React.FC<RobotAssistantScreenProps> = ({
                   setInputText(txt);
                   if (isListening) voiceDraftBaseRef.current = txt;
                 }}
-                editable={!sending && Boolean(houseId)}
+                editable={!guide.locked && Boolean(houseId)}
                 placeholder={
                   isListening
                     ? vi
@@ -1792,13 +1614,16 @@ export const RobotAssistantScreen: React.FC<RobotAssistantScreenProps> = ({
                 maxLength={500}
               />
               <TouchableOpacity
-                disabled={!houseId || sending || !inputText.trim()}
+                disabled={!houseId || guide.locked || !inputText.trim()}
                 onPress={() => {
-                  void dispatchCommand(inputText, undefined, voiceDraft.current ? 'VOICE' : 'TEXT');
+                  const type=voiceDraft.current ? 'VOICE' : 'TEXT';
+                  if(pendingContext?.result.intent==='SPEAK_TEXT' && resolveTextFollowUp(inputText,pendingContext,vi).kind!=='new_command') {
+                    void dispatchCommand(inputText,undefined,type);
+                  } else void guide.ask(inputText,type);
                 }}
                 style={[
                   styles.sendBtn,
-                  (!houseId || sending || !inputText.trim()) && styles.disabledBtn,
+                  (!houseId || guide.locked || !inputText.trim()) && styles.disabledBtn,
                 ]}
                 accessibilityLabel={vi ? 'Gửi lệnh' : 'Send'}
               >
@@ -1813,6 +1638,7 @@ export const RobotAssistantScreen: React.FC<RobotAssistantScreenProps> = ({
         )}
       </KeyboardAvoidingView>
 
+      {canUseAssistant && <AssistantReview g={guide} status={robotStatus}/>}
       {voiceOpen && canUseAssistant && (
         <VoiceSheet vi={vi} voice={replyVoice} onClose={() => setVoiceOpen(false)} />
       )}

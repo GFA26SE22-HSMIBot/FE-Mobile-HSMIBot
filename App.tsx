@@ -3134,8 +3134,12 @@ function MobileApp() {
         />
       ) : subScreen === 'assistant' ? (
         <RobotAssistantScreen
-          key={`${userAccount?.accountId}:${displayedHouseId}:${robotCommandAccess === 'allowed'}`}
+          key={`${userAccount?.accountId}:${displayedHouseId}:${robotCommandAccess === 'allowed'}:${historyAccess === 'allowed'}:${missionRunAccess === 'allowed'}`}
           accountId={userAccount?.accountId}
+          canReadHistory={historyAccess === 'allowed'}
+          canRunMission={missionRunAccess === 'allowed'}
+          snapshot={snapshot}
+          refreshRobot={refreshRobot}
           house={selectedHouse}
           robotConnected={robotConnected}
           robotCommandAccess={robotCommandAccess}
