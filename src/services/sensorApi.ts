@@ -25,7 +25,31 @@ function unwrap<T>(json: any): T {
   return (json && typeof json === 'object' && 'data' in json ? json.data : json) as T;
 }
 
+export type MqSensor = 'MQ2' | 'MQ135';
+export interface MqReading {
+  sensorType: MqSensor;
+  adc: number | null;
+  status: string;
+  observedAt: string | null;
+  policy: { enabled: boolean; warning: number | null; critical: number | null;
+    warningClear: number | null; criticalClear: number | null; direction: 'RISE' | 'FALL' | null };
+}
+export interface MqHistoryPoint { adc: number; status: string; observedAt: string }
+
+async function adcData<T>(path: string, signal?: AbortSignal): Promise<T> {
+  const res = await authApi.authFetch(path, { method: 'GET', signal });
+  const json = await res.json().catch(() => null);
+  if (!res.ok) throw new RuntimeApiError(json?.message || 'Không thể tải dữ liệu ADC.', res.status, json?.code);
+  return unwrap<T>(json);
+}
+
 export const sensorApi = {
+  mqAdc(house: number, robot: number, signal?: AbortSignal) {
+    return adcData<MqReading[]>(`/api/houses/${house}/mq-adc/robots/${robot}`, signal);
+  },
+  mqHistory(house: number, robot: number, sensor: MqSensor, signal?: AbortSignal) {
+    return adcData<MqHistoryPoint[]>(`/api/houses/${house}/mq-adc/robots/${robot}/${sensor}/history`, signal);
+  },
   async getThresholds(houseId: number, signal?: AbortSignal): Promise<SensorThresholdItem[]> {
     const res = await authApi.authFetch(`/api/houses/${houseId}/sensor-thresholds`, { method: 'GET', signal });
     const json = await res.json().catch(() => null);

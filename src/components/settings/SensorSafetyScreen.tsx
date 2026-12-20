@@ -25,8 +25,8 @@ import { HouseDetail } from '../../services/houseApi';
 import { type AccessState } from '../../services/houseAccess';
 import { alertApi, AlertItem } from '../../services/alertApi';
 import { sanitizeAlertMessage } from '../../services/alertDisplay';
-import { EnvironmentReading, gasPpmReading } from '../../services/runtimeClient';
-import { sensorApi, SensorMetricCatalogItem, SensorThresholdItem } from '../../services/sensorApi';
+import { EnvironmentReading } from '../../services/runtimeClient';
+import { sensorApi, SensorMetricCatalogItem, SensorThresholdItem, MqReading, MqHistoryPoint, MqSensor } from '../../services/sensorApi';
 import { cardShadow, colors, radius } from '../../theme/tokens';
 import { formatDateTime } from '../../utils/dateTime';
 
@@ -41,14 +41,14 @@ interface SensorSafetyScreenProps {
   onBack: () => void;
 }
 
-type MetricKey = 'TEMPERATURE' | 'HUMIDITY' | 'LPG_PPM' | 'AIR_QUALITY_PPM';
+type MetricKey = 'TEMPERATURE' | 'HUMIDITY' | 'MQ2' | 'MQ135';
 
 function matchAlertForMetric(alerts: AlertItem[], key: MetricKey): AlertItem | null {
   const keywords: Record<MetricKey, RegExp> = {
     TEMPERATURE: /temp|nhiệt|nóng|fire|cháy/i,
     HUMIDITY: /humid|ẩm/i,
-    LPG_PPM: /gas|propane|mq-?2\b/i,
-    AIR_QUALITY_PPM: /air_quality|không khí|mq-?135|CO₂/i,
+    MQ2: /gas|propane|mq-?2\b/i,
+    MQ135: /air_quality|không khí|mq-?135|CO₂/i,
   };
   const rx = keywords[key];
   return (
@@ -117,6 +117,45 @@ export const SensorSafetyScreen: React.FC<SensorSafetyScreenProps> = ({
     return () => controller.abort();
   }, [loadData, historyAccess]);
 
+  const robotId = status?.robotId ?? null;
+  const [mq, setMq] = useState<MqReading[]>([]);
+  const [historySensor, setHistorySensor] = useState<MqSensor | null>(null);
+  const [mqHistory, setMqHistory] = useState<MqHistoryPoint[] | null>(null);
+  const [historyError, setHistoryError] = useState(false);
+  useEffect(() => {
+    setMq([]);
+    setHistorySensor(null);
+    if (!houseId || !robotId) return;
+    const controller = new AbortController();
+    let pending = false;
+    const refresh = async () => {
+      if (pending) return;
+      pending = true;
+      try {
+        const data = await sensorApi.mqAdc(houseId, robotId, controller.signal);
+        if (!controller.signal.aborted) setMq(data);
+      } catch {
+        if (!controller.signal.aborted) setMq([]);
+      } finally { pending = false; }
+    };
+    void refresh();
+    const timer = setInterval(refresh, 5000);
+    return () => { controller.abort(); clearInterval(timer); };
+  }, [houseId, robotId]);
+
+  useEffect(() => {
+    setMqHistory(null);
+    setHistoryError(false);
+    if (!houseId || !robotId || !historySensor) return;
+    const controller = new AbortController();
+    sensorApi.mqHistory(houseId, robotId, historySensor, controller.signal).then(data => {
+      if (!controller.signal.aborted) setMqHistory(data);
+    }).catch(() => {
+      if (!controller.signal.aborted) setHistoryError(true);
+    });
+    return () => controller.abort();
+  }, [houseId, robotId, historySensor]);
+
   const envRaw = status?.environment;
   const env = envRaw ? (envRaw.readings ?? envRaw) : null;
 
@@ -148,22 +187,22 @@ export const SensorSafetyScreen: React.FC<SensorSafetyScreenProps> = ({
       friendlyValue: (val) => (val !== null && val !== undefined ? `${val}%` : '-- %'),
     },
     {
-      key: 'LPG_PPM',
-      title: vi ? 'Khí gas LPG' : 'LPG gas',
-      reading: gasPpmReading(env?.mq2RawAdc, envRaw?.mq2, 'PROPANE_EQ'),
-      unitLabel: 'ppm',
+      key: 'MQ2',
+      title: 'MQ-2',
+      reading: envRaw?.mq2Adc,
+      unitLabel: 'ADC',
       icon: <Flame size={20} color={ink("#E11D48")} />,
       accentBg: '#FFE4E6',
-      friendlyValue: (val) => `${val ?? '--'} ppm`,
+      friendlyValue: (val) => `${val ?? '--'} ADC`,
     },
     {
-      key: 'AIR_QUALITY_PPM',
-      title: vi ? 'CO₂ tương đương' : 'CO₂ equivalent',
-      reading: gasPpmReading(env?.mq135RawAdc, envRaw?.mq135, 'CO2_EQ'),
-      unitLabel: 'ppm',
+      key: 'MQ135',
+      title: 'MQ-135',
+      reading: envRaw?.mq135Adc,
+      unitLabel: 'ADC',
       icon: <Wind size={20} color={ink("#0D9488")} />,
       accentBg: '#CCFBF1',
-      friendlyValue: (val) => `${val ?? '--'} ppm`,
+      friendlyValue: (val) => `${val ?? '--'} ADC`,
     },
   ];
 
@@ -236,6 +275,8 @@ export const SensorSafetyScreen: React.FC<SensorSafetyScreenProps> = ({
           </View>
         ) : (
           items.map((item) => {
+            const adc = item.key === 'MQ2' || item.key === 'MQ135';
+            const adcReading = adc ? mq.find(row => row.sensorType === item.key) : undefined;
             const th = thresholdFor(item.key);
             const catalog = metrics[item.key];
             const relatedAlert = historyAccess === 'allowed' ? matchAlertForMetric(alerts, item.key) : null;
@@ -253,10 +294,10 @@ export const SensorSafetyScreen: React.FC<SensorSafetyScreenProps> = ({
                   <View style={[styles.iconBox, { backgroundColor: surface(item.accentBg) }]}>{item.icon}</View>
                   <View style={{ flex: 1 }}>
                     <Text style={styles.cardTitle}>{item.title}</Text>
-                    <Text style={styles.cardValue}>{item.friendlyValue(item.reading?.value)}</Text>
+                    <Text style={styles.cardValue}>{item.friendlyValue(adc ? adcReading?.adc : item.reading?.value)}</Text>
                   </View>
                   <View style={[styles.badgePill, { backgroundColor: surface(badge.bg) }]}>
-                    <Text style={[styles.badgeText, { color: ink(badge.fg) }]}>{badge.text}</Text>
+                    <Text style={[styles.badgeText, { color: ink(badge.fg) }]}>{adc ? adcReading?.status ?? 'UNAVAILABLE' : badge.text}</Text>
                   </View>
                 </View>
 
@@ -265,7 +306,30 @@ export const SensorSafetyScreen: React.FC<SensorSafetyScreenProps> = ({
                   <Text style={styles.thresholdHeading}>
                     {vi ? 'Ngưỡng cảnh báo đang áp dụng' : 'Configured Safety Thresholds'}
                   </Text>
-                  {th ? (
+                  {adc ? (
+                    <>
+                      {adcReading?.policy.warning == null ? (
+                        <Text style={styles.thresholdEmpty}>{vi ? 'Chưa đặt ngưỡng riêng.' : 'No custom thresholds.'}</Text>
+                      ) : (
+                        <Text style={styles.thresholdVal}>
+                          {vi ? 'Cảnh báo' : 'Warning'} {adcReading.policy.warning} · {vi ? 'Nghiêm trọng' : 'Critical'} {adcReading.policy.critical} ADC
+                          {'\n'}{vi ? 'Ngưỡng hạ mức' : 'Clear limits'} {adcReading.policy.warningClear} / {adcReading.policy.criticalClear} ADC
+                        </Text>
+                      )}
+                      <TouchableOpacity onPress={() => setHistorySensor(current => current === item.key ? null : item.key as MqSensor)}>
+                        <Text style={styles.thresholdLabel}>{vi ? 'Lịch sử ADC' : 'ADC history'}</Text>
+                      </TouchableOpacity>
+                      {historySensor === item.key && (historyError ?
+                        <Text style={styles.thresholdEmpty}>{vi ? 'Không tải được lịch sử.' : 'History unavailable.'}</Text>
+                        : mqHistory?.length ? mqHistory.slice(0, 10).map(point => (
+                          <Text style={styles.thresholdLabel} key={point.observedAt}>
+                            {formatDateTime(point.observedAt, vi)} · {point.adc} ADC · {point.status}
+                          </Text>
+                        )) : <Text style={styles.thresholdEmpty}>
+                          {mqHistory ? (vi ? 'Chưa có mẫu.' : 'No samples yet.') : (vi ? 'Đang tải…' : 'Loading…')}
+                        </Text>)}
+                    </>
+                  ) : th ? (
                     <View style={styles.thresholdRow}>
                       <View style={styles.thresholdCol}>
                         <Text style={styles.thresholdLabel}>{vi ? 'Cảnh báo sớm' : 'Warning'}</Text>

@@ -32,7 +32,7 @@ import { toast } from '../common/ToastHost';
 import { alertApi } from '../../services/alertApi';
 import { OverviewSkeleton } from '../common/Skeleton';
 import { runtimeApi } from '../../services/runtimeApi';
-import { gasPpmReading, Mission, Robot } from '../../services/runtimeClient';
+import { Mission, Robot } from '../../services/runtimeClient';
 import { cardShadow, colors, radius } from '../../theme/tokens';
 
 const ACTIVE_RUNNING_MISSION_STATUSES = new Set([
@@ -239,10 +239,8 @@ export const OverviewPanel: React.FC<OverviewPanelProps> = ({
     ? 'Sẵn sàng nhận nhiệm vụ mới'
     : 'Ready for new missions';
 
-  const lpg = gasPpmReading(env?.mq2RawAdc, envRaw?.mq2, 'PROPANE_EQ');
-  const co2 = gasPpmReading(env?.mq135RawAdc, envRaw?.mq135, 'CO2_EQ');
-  const gasPpm = (ppm?: number | null) =>
-    ppm == null ? '--' : ppm.toLocaleString(vi ? 'vi-VN' : 'en', { maximumFractionDigits: 1 });
+  const mq2 = envRaw?.mq2Adc;
+  const mq135 = envRaw?.mq135Adc;
 
   const sensorCards: Array<{
     key: string;
@@ -280,21 +278,21 @@ export const OverviewPanel: React.FC<OverviewPanelProps> = ({
     },
     {
       key: 'smoke',
-      label: vi ? 'Khói & Khí cháy' : 'Smoke & Gas',
-      valueText: gasPpm(lpg?.value),
-      unitText: 'ppm',
-      status: lpg?.status,
-      ageMs: env?.mq2RawAdc?.ageMs,
+      label: 'MQ-2',
+      valueText: String(mq2?.value ?? '--'),
+      unitText: 'ADC',
+      status: mq2?.status,
+      ageMs: mq2?.ageMs,
       icon: <Flame size={18} color={ink("#E11D48")} />,
       accentBg: '#FFE4E6',
     },
     {
       key: 'air',
-      label: vi ? 'Chất lượng khí' : 'Air Quality',
-      valueText: gasPpm(co2?.value),
-      unitText: 'ppm',
-      status: co2?.status,
-      ageMs: env?.mq135RawAdc?.ageMs,
+      label: 'MQ-135',
+      valueText: String(mq135?.value ?? '--'),
+      unitText: 'ADC',
+      status: mq135?.status,
+      ageMs: mq135?.ageMs,
       icon: <Wind size={18} color={ink("#0D9488")} />,
       accentBg: '#CCFBF1',
     },
