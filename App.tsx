@@ -3101,7 +3101,7 @@ function MobileApp() {
 
       {subScreen === 'assistant' ? (
         <RobotAssistantScreen
-          key={userAccount?.accountId}
+          key={`${userAccount?.accountId}:${displayedHouseId}:${robotCommandAccess === 'allowed'}`}
           accountId={userAccount?.accountId}
           house={selectedHouse}
           robotConnected={robotConnected}

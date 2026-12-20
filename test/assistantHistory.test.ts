@@ -3,6 +3,7 @@ import assert from 'node:assert/strict';
 import {
   HISTORY_PAGE_INCREMENT,
   INITIAL_HISTORY_LIMIT,
+  filterConversationHistory,
   sliceConversationHistory,
   type ConversationSummary,
 } from '../src/services/assistantPagination.ts';
@@ -17,6 +18,19 @@ function makeConversations(count: number): ConversationSummary[] {
     lastMessage: `Message ${idx + 1}`,
   }));
 }
+
+test('history and search only show chats with a saved message, before pagination', () => {
+  const rows = makeConversations(8);
+  const drafts = [null, undefined, '   '].map((lastMessage, i) => ({
+    ...rows[0], id: i + 20, title: 'New chat', lastMessage,
+  }));
+  const all = [...drafts, ...rows];
+  assert.deepEqual(filterConversationHistory(all, ''), rows);
+  assert.deepEqual(filterConversationHistory(all, 'new chat'), []);
+  assert.deepEqual(filterConversationHistory(all, ' CHAT 2 '), [rows[1]]);
+  assert.deepEqual(filterConversationHistory(all, 'message 8'), [rows[7]]);
+  assert.equal(sliceConversationHistory(filterConversationHistory(all, ''), 7, false).items[6].id, 7);
+});
 
 test('conversation history paginates 7 -> button disappears +10 -> infinite scroll +10', () => {
   const all = makeConversations(25);

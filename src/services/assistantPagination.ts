@@ -17,6 +17,14 @@ export interface HistoryPaginationState {
 export const INITIAL_HISTORY_LIMIT = 7;
 export const HISTORY_PAGE_INCREMENT = 10;
 
+export function filterConversationHistory(rows: ConversationSummary[], search: string): ConversationSummary[] {
+  const query = search.trim().toLowerCase();
+  // Creating a conversation and saving its first message are separate requests.
+  return rows.filter(({ title, lastMessage }) =>
+    lastMessage?.trim() && (!query || title?.toLowerCase().includes(query) || lastMessage.toLowerCase().includes(query)),
+  );
+}
+
 export function sliceConversationHistory(
   all: ConversationSummary[],
   visibleCount: number,
