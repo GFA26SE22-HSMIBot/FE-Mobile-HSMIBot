@@ -157,7 +157,7 @@ export function stillValid(plan: Plan, current: Catalog) {
   return (
     plan.mapId === current.mapId &&
     plan.places.length > 0 &&
-    plan.places.length <= (plan.action === 'patrol' ? 12 : 1) &&
+    plan.places.length <= (plan.action === 'dock' || plan.action === 'wait' ? 1 : 12) &&
     new Set(plan.places.map((p) => p.id)).size === plan.places.length &&
     plan.places.every((p) =>
       list.some((row) => row.id === p.id && row.name === p.name && row.key === p.key && row.group === p.group),
@@ -186,4 +186,81 @@ export function selectedTarget(plan: Plan) {
   return plan.places.length === 1
     ? { selectedOptionId: plan.places[0].id }
     : { selectedOptionIds: plan.places.map((p) => p.id) };
+}
+
+// A conversational answer can only propose a route. Dispatch always needs a fresh review.
+export type PlacePrompt = {
+  action: Action;
+  mapId: number;
+  items: Place[];
+  all: Place[];
+  suggestion?: boolean;
+  prefix?: Place[];
+  suffix?: Place[];
+};
+
+function splitPlaces(places: Place[], query: string) {
+  // A homeowner may have named one place "Bếp và phòng ăn".
+  if (places.some(p => fold(p.name) === fold(query))) return [query];
+  return query.split(/\s*[,;→&]\s*|\s+(?:và sau đó|rồi đến|rồi tới|sau đó|tiếp theo|sau đấy|và|rồi|xong|va|roi|sau do|and then|then|and)\s+/iu)
+    .map(part => part.trim().replace(/^(?:rồi |sau đó |và |and |then )?(?:đến |tới |khu vực |phòng số |the )?/iu, '').trim())
+    .filter(Boolean);
+}
+
+export function resolveRoute(places: Place[], query: string) {
+  const parts = splitPlaces(places, query);
+  if (parts.length < 2) return null;
+  const results = parts.map(part => choices(places, part));
+  const exact = results.flatMap(match => match.kind === 'exact' ? match.items : []);
+  const unresolved = results.findIndex(match => match.kind !== 'exact');
+  if (parts.length > 12 || new Set(exact.map(p => p.id)).size !== exact.length)
+    return { kind: 'invalid' } as const;
+  if (unresolved === -1) return { kind: 'route', places: exact } as const;
+  const issue = results[unresolved];
+  const single = exact.length === parts.length - 1;
+  const options = issue.items.filter(item => !exact.some(p => p.id === item.id));
+  return {
+    kind: 'clarify', name: parts[unresolved], single,
+    options: single && options.length ? options : places,
+    prefix: single ? exact.slice(0, unresolved) : [],
+    suffix: single ? exact.slice(unresolved) : [],
+  } as const;
+}
+
+export function answerPlaces(prompt: PlacePrompt, raw: string): Place[] | null {
+  const text = fold(raw);
+  const clean = raw.trim().replace(/^(?:(?:mình|tôi|em|tớ) )?(?:chọn |muốn |lấy |cho mình |cho tôi |i choose |i want )/iu, '')
+    .replace(/[.?!]+$/u, '').replace(/\s+(?:nhé|nha|đi|giúp mình|giúp tôi|please)$/iu, '').trim();
+  const q = fold(clean);
+  const { all, items, suggestion } = prompt;
+  if (!q) return null;
+  if (/^(ca hai|ca 2|ca hai phong|ca hai khu vuc|both|both of them)$/.test(q))
+    return items.length === 2 ? items : null;
+  if (/^(tat ca|tat ca cac phong|tat ca khu vuc|all|all of them)$/.test(q))
+    return items.length <= 12 ? items : null;
+  if (/^(dung|dung roi|dong y|ok|okay|vang|yes|that one)$/.test(text))
+    return suggestion && items.length === 1 ? items : null;
+  const ordinal = /^(?:(?:cai|muc|vi tri|lua chon|khu vuc|phong|the) )?(?:(?:thu|so|number) )?(dau tien|nhat|mot|hai|ba|bon|first|second|third|fourth|\d{1,2})(?: one)?$/.exec(q);
+  if (ordinal) {
+    const numbers: Record<string, number> = { 'dau tien': 1, nhat: 1, mot: 1, hai: 2, ba: 3, bon: 4, first: 1, second: 2, third: 3, fourth: 4 };
+    const place = items[(numbers[ordinal[1]] ?? Number(ordinal[1])) - 1];
+    return place ? [place] : null;
+  }
+  const match = choices(all, clean);
+  if (match.kind === 'exact') return match.items;
+  const route = resolveRoute(all, clean);
+  return route?.kind === 'route' ? route.places : null;
+}
+
+export function completeRoute(prompt: PlacePrompt, answer: Place[]) {
+  const route = [...(prompt.prefix ?? []), ...answer, ...(prompt.suffix ?? [])];
+  return route.length <= 12 && new Set(route.map(p => p.id)).size === route.length ? route : [];
+}
+
+export function missionReply(raw: string) {
+  const q = fold(raw);
+  if (/^(?:giu nguyen|tiep tuc|cu tiep tuc|tiep tuc nhiem vu|giu nhiem vu cu|khong huy|keep going|continue|keep current mission)$/.test(q)) return 'keep';
+  if (/^(?:huy|dung|huy nhiem vu|dung nhiem vu|huy nhiem vu hien tai|huy nhiem vu cu|cancel mission|cancel current mission|stop mission)$/.test(q)
+    && !/^đúng/iu.test(raw.trim())) return 'review-stop';
+  return null;
 }

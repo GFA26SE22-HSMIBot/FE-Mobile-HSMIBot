@@ -722,8 +722,17 @@ export function mergeVoiceTranscriptIntoDraft(baseDraft: string, spoken: string)
   return `${base} ${next}`;
 }
 
-export function formatSpeechErrorMessage(errorCode: string | null | undefined, vi: boolean): string {
+export function formatSpeechErrorMessage(
+  errorCode: string | null | undefined,
+  vi: boolean,
+  options?: { noAudioDetected?: boolean },
+): string {
   const code = String(errorCode || '').trim().toLowerCase();
+  if ((code === 'no-speech' || code === 'speech-timeout') && options?.noAudioDetected) {
+    return vi
+      ? 'Micro không thu được âm thanh. Hãy kiểm tra xem có cuộc gọi hoặc ứng dụng thoại khác đang dùng micro không rồi thử lại.'
+      : 'No sound reached the microphone. Check if another call or voice app is using the mic, then try again.';
+  }
   const map: Record<string, { vi: string; en: string }> = {
     'not-allowed': {
       vi: 'Quyền sử dụng micro đang bị tắt. Hãy cấp quyền Micro trong Cài đặt ứng dụng để nói lệnh.',
@@ -736,6 +745,26 @@ export function formatSpeechErrorMessage(errorCode: string | null | undefined, v
     'no-speech': {
       vi: 'Chưa nghe thấy giọng nói. Hãy nhấn lại biểu tượng micro và nói rõ hơn.',
       en: 'No speech detected. Tap the microphone again and speak clearly.',
+    },
+    'speech-timeout': {
+      vi: 'Hết thời gian chờ giọng nói. Hãy nhấn micro và nói lệnh ngay nhé.',
+      en: 'Timed out waiting for speech. Tap the microphone and speak your command.',
+    },
+    busy: {
+      vi: 'Micro đang bận bởi ứng dụng khác. Hãy đóng cuộc gọi hoặc thử lại sau vài giây.',
+      en: 'The microphone is busy in another app. Close any active call or try again in a moment.',
+    },
+    interrupted: {
+      vi: 'Quá trình nghe bị gián đoạn. Hãy nhấn micro để thử lại.',
+      en: 'Listening was interrupted. Tap the microphone to try again.',
+    },
+    'too-many-requests': {
+      vi: 'Bạn vừa thử quá nhanh. Hãy chờ vài giây rồi nhấn micro lại nhé.',
+      en: 'Too many voice attempts. Please wait a few seconds and try again.',
+    },
+    client: {
+      vi: 'Chưa kết nối được với micro. Hãy thử nhấn micro lại nhé.',
+      en: 'Could not connect to the microphone. Please tap the microphone to try again.',
     },
     network: {
       vi: 'Kết nối mạng không ổn định nên chưa nhận dạng được giọng nói. Vui lòng thử lại.',

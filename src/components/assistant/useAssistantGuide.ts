@@ -8,6 +8,11 @@ import { cancelOutcome } from '../missions/missionGuards';
 import { isGreeting, localAssistantReply } from './assistantCommandHelpers';
 import {
   actionName,
+  answerPlaces,
+  completeRoute,
+  missionReply,
+  resolveRoute,
+  type PlacePrompt,
   available,
   choices,
   movement,
@@ -26,7 +31,7 @@ import {
   validateAction,
 } from './assistantRuntime';
 
-type Picker = { action: Action; mapId: number; items: Place[]; all: Place[] };
+type Picker = PlacePrompt;
 type Review =
   { kind: 'stop'; mission: Mission } | { kind: 'start'; plan: Plan } | { kind: 'detail'; mission: Mission };
 type Input = 'VOICE' | 'TEXT';
@@ -45,7 +50,7 @@ interface Options {
   stopReading: () => void;
   reply: (text: string, answer: string, type: Input) => Promise<void>;
   send: (plan: Plan) => Promise<void>;
-  waitForStop: (id: number) => Promise<void>;
+  waitForStop: (mission: Mission) => Promise<void>;
   legacy: (text: string, type: Input) => Promise<void>;
 }
 
@@ -219,7 +224,12 @@ export function useAssistantGuide(o: Options) {
       o.say(t('Bạn muốn mình hủy nhiệm vụ hiện tại?', 'Cancel the current mission?'));
   }
   const choose = (places: Place[], source = picker, current = activity) => {
-    if (!source || !robotId || !places.length || places.length > 12) return;
+    if (!source || !robotId || !places.length) return;
+    places = completeRoute(source, places);
+    if (!places.length) {
+      setInfo(t('Chọn tối đa 12 địa điểm khác nhau nhé.', 'Choose up to 12 different places.'));
+      return;
+    }
     if (current?.busy && (!current.mission || !allowed(current.mission))) {
       setInfo(busyText(vi));
       return;
@@ -238,7 +248,7 @@ export function useAssistantGuide(o: Options) {
   function instructions(action: Action, c: Catalog, query: string) {
     const all = available(c, action);
     const match = choices(all, query);
-    const next = { action, all, items: match.items, mapId: c.mapId };
+    const next: Picker = { action, all, items: match.items, mapId: c.mapId, suggestion: match.kind === 'suggest' };
     if (!all.length) {
       const missing =
         action === 'dock'
@@ -257,6 +267,24 @@ export function useAssistantGuide(o: Options) {
         : action === 'inspect'
           ? t('Bạn muốn mình kiểm tra vị trí nào?', 'Which place should I check?')
           : t('Bạn muốn mình đi đến đâu?', 'Where should I go?');
+    const route = resolveRoute(all, query);
+    if (route?.kind === 'invalid') return { next, message: t(
+      'Hãy chọn tối đa 12 địa điểm khác nhau theo thứ tự bạn muốn.',
+      'Please choose up to 12 different places in the order you want.',
+    ) };
+    if (route?.kind === 'route') return {
+      next: { ...next, items: route.places }, auto: true,
+      message: t('Mình sẽ đi theo thứ tự này nếu bạn xác nhận. ', 'Please confirm this order. ') +
+        route.places.map(p => p.name).join(' → '),
+    };
+    if (route?.kind === 'clarify') return {
+      next: { ...next, items: route.options, prefix: route.prefix, suffix: route.suffix },
+      message: route.single ? (vi
+        ? 'Mình chưa xác định được “' + route.name + '”. Bạn chọn địa điểm thay thế nhé. Mình sẽ giữ thứ tự các nơi còn lại.'
+        : 'I couldn’t identify “' + route.name + '”. Choose a replacement. I’ll keep the other stops in order.')
+        : t('Có vài nơi mình chưa xác định được. Bạn chọn lại cả lộ trình nhé.',
+            'Some places are unclear. Please select the entire route again.'),
+    };
     if (match.kind === 'exact' || action === 'dock' || action === 'wait')
       return {
         next,
@@ -291,7 +319,7 @@ export function useAssistantGuide(o: Options) {
 
   const ask = async (text: string, type: Input = 'TEXT', action?: Action) => {
     const raw = text.trim();
-    if (!raw || !houseId || !start()) return;
+    if (!raw || !houseId || review || !start()) return;
     if (!robotId) {
       try {
         await o.reply(
@@ -319,7 +347,23 @@ export function useAssistantGuide(o: Options) {
         : !local
           ? movement(raw)
           : null;
-    if (!request && picker && choices(picker.all, raw).kind === 'exact')
+    const decision = !action && !greet && active && canCancel ? missionReply(raw) : null;
+    if (decision && active) {
+      try {
+        setPicker(undefined);
+        setOffered(undefined);
+        if (decision === 'keep') {
+          await o.reply(raw, t('Mình sẽ tiếp tục nhiệm vụ hiện tại.', 'I’ll keep the current mission running.'), type);
+        } else {
+          await o.reply(raw, t('Bạn kiểm tra nhiệm vụ và xác nhận hủy nhé.', 'Please review the mission before cancelling.'), type);
+          if (mounted.current) open({ kind: 'stop', mission: active });
+        }
+      } finally { done(); }
+      return;
+    }
+    const follow = !request && local && picker ? answerPlaces(picker, raw) : null;
+    if (follow && picker) request = { action: picker.action, query: raw };
+    else if (!request && local && picker && (choices(picker.all, raw).kind !== 'missing' || resolveRoute(picker.all, raw)?.kind === 'clarify'))
       request = { action: picker.action, query: raw };
     setPicker(undefined);
     setOffered(undefined);
@@ -353,6 +397,22 @@ export function useAssistantGuide(o: Options) {
       }
       const catalog = await placesForHouse(houseId);
       if (!mounted.current) return;
+      if (follow && picker) {
+        const fresh = available(catalog, picker.action);
+        const route = completeRoute(picker, follow);
+        if (!route.length || picker.mapId !== catalog.mapId || !route.every(p => fresh.some(
+          x => x.id === p.id && x.key === p.key && x.name === p.name && x.group === p.group))) {
+          setPicker({ action: picker.action, all: fresh, items: fresh, mapId: catalog.mapId });
+          await o.reply(raw, t('Hãy kiểm tra và chọn lại các địa điểm trên bản đồ hiện tại.',
+            'Please choose the places again on the current map.'), type);
+          return;
+        }
+        setPicker(picker);
+        await o.reply(raw, t('Bạn xác nhận lộ trình này nhé. ', 'Please confirm this route. ') +
+          route.map(p => p.name).join(' → '), type);
+        if (mounted.current) choose(follow, picker, current);
+        return;
+      }
       const { next, auto, message } = instructions(request.action, catalog, request.query);
       const offline = connected
         ? ''
@@ -402,7 +462,7 @@ export function useAssistantGuide(o: Options) {
         if (result === 'unknown') throw new ReviewError('changed');
         if (result === 'pending') {
           setInfo(t('Đang chờ robot dừng…', 'Waiting for the robot to stop…'));
-          await o.waitForStop(expected.id);
+          await o.waitForStop(expected);
         }
         if (!mounted.current) return;
         setTracked(undefined);

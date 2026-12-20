@@ -88,10 +88,9 @@ async function persistAuthSession(
   account: BackendAccount
 ): Promise<MobileUserProfile> {
   const user = accountToMobileUser(account);
+  await authStorage.saveTokens(accessToken, refreshToken);
   await Promise.all([
-    accessToken ? authStorage.setAccessToken(accessToken) : Promise.resolve(),
-    refreshToken ? authStorage.setRefreshToken(refreshToken) : Promise.resolve(),
-    account ? authStorage.setBackendAccount(account) : Promise.resolve(),
+    authStorage.setBackendAccount(account),
     authStorage.setUser(user),
   ]);
   return user;
@@ -380,7 +379,7 @@ export const authApi = {
    * Method: POST /api/auth/logout
    */
   async logout(): Promise<void> {
-    const refreshToken = await authStorage.getRefreshToken();
+    const refreshToken = await authStorage.getRefreshToken().catch(() => null);
     const baseUrl = getApiBaseUrl();
     await authStorage.clearAll();
     if (refreshToken) {

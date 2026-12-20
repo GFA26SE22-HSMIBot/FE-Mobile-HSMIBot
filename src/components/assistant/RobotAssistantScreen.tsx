@@ -60,6 +60,7 @@ import { formatDateTime } from '../../utils/dateTime';
 import { toast } from '../common/ToastHost';
 import { describeMissionError } from '../missions/missionDisplay';
 import {
+  abortSpeechRecognition,
   isSpeechRecognitionAvailable,
   requestSpeechPermission,
   startSpeechRecognition,
@@ -236,6 +237,8 @@ export const RobotAssistantScreen: React.FC<RobotAssistantScreenProps> = ({
   const loadMoreTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const voiceDraft = useRef(false);
   const receivingVoice = useRef(false);
+  const micStartingRef = useRef(false);
+  const heardAudioRef = useRef(false);
   const voiceDraftBaseRef = useRef('');
   const speechErrorRef = useRef(false);
 
@@ -248,13 +251,16 @@ export const RobotAssistantScreen: React.FC<RobotAssistantScreenProps> = ({
       mountedRef.current = false;
       detailRequest.current?.abort();
       sub.remove();
-      stopSpeechRecognition();
+      micStartingRef.current = false;
+      receivingVoice.current = false;
+      abortSpeechRecognition();
       if (loadMoreTimerRef.current) clearTimeout(loadMoreTimerRef.current);
     };
   }, []);
 
   useSpeechRecognitionEvent('start', () => {
     if (!mountedRef.current) return;
+    micStartingRef.current = false;
     speechErrorRef.current = false;
     setIsListening(true);
     setSpeechError(false);
@@ -264,8 +270,23 @@ export const RobotAssistantScreen: React.FC<RobotAssistantScreenProps> = ({
     );
   });
 
+  useSpeechRecognitionEvent('speechstart', () => {
+    if (!mountedRef.current || !receivingVoice.current) return;
+    heardAudioRef.current = true;
+    setSpeechNotice(vi ? 'Đang nhận giọng nói...' : 'Hearing your voice...');
+  });
+
+  useSpeechRecognitionEvent('volumechange', (event) => {
+    if (!mountedRef.current || !receivingVoice.current) return;
+    if (typeof event?.value === 'number' && event.value > 0) {
+      heardAudioRef.current = true;
+    }
+  });
+
   useSpeechRecognitionEvent('end', () => {
     if (!mountedRef.current) return;
+    micStartingRef.current = false;
+    receivingVoice.current = false;
     setIsListening(false);
     if (!speechErrorRef.current) {
       setSpeechNotice('');
@@ -277,6 +298,7 @@ export const RobotAssistantScreen: React.FC<RobotAssistantScreenProps> = ({
     if (!receivingVoice.current) return;
     const rawTranscript = String(event?.results?.[0]?.transcript ?? '').trim();
     if (!rawTranscript) return;
+    heardAudioRef.current = true;
     const normalized = normalizeVoiceTranscript(rawTranscript, vi);
     if (!normalized) return;
     voiceDraft.current = true;
@@ -286,25 +308,37 @@ export const RobotAssistantScreen: React.FC<RobotAssistantScreenProps> = ({
   useSpeechRecognitionEvent('error', (event) => {
     if (!mountedRef.current) return;
     const errCode = String(event?.error ?? '').toLowerCase();
+    micStartingRef.current = false;
+    receivingVoice.current = false;
     if (errCode === 'aborted') {
       setIsListening(false);
+      if (!speechErrorRef.current) setSpeechNotice('');
       return;
     }
     speechErrorRef.current = true;
     setIsListening(false);
     setSpeechError(true);
     if (errCode === 'not-allowed') setMicPermissionBlocked(true);
-    setSpeechNotice(formatSpeechErrorMessage(errCode, vi));
+    setSpeechNotice(
+      formatSpeechErrorMessage(errCode, vi, { noAudioDetected: !heardAudioRef.current }),
+    );
   });
 
   const handleToggleMic = async () => {
     if (!houseId || guide.locked) return;
-    if (isListening) {
+    if (isListening || micStartingRef.current) {
+      const wasStarting = micStartingRef.current;
       speechErrorRef.current = false;
-      stopSpeechRecognition();
+      micStartingRef.current = false;
       setIsListening(false);
       setSpeechError(false);
       setSpeechNotice('');
+      if (wasStarting) {
+        receivingVoice.current = false;
+        abortSpeechRecognition();
+      } else {
+        stopSpeechRecognition();
+      }
       return;
     }
 
@@ -334,14 +368,20 @@ export const RobotAssistantScreen: React.FC<RobotAssistantScreenProps> = ({
     speechErrorRef.current = false;
     setSpeechError(false);
     setMicPermissionBlocked(false);
+    micStartingRef.current = true;
+    heardAudioRef.current = false;
     receivingVoice.current = true;
     voiceDraftBaseRef.current = inputText.trim();
+    setIsListening(true);
+    setSpeechNotice(vi ? 'Đang bật micro...' : 'Starting microphone...');
     Keyboard.dismiss();
     try {
       startSpeechRecognition(vi);
     } catch {
       const msg = formatSpeechErrorMessage('audio-capture', vi);
       speechErrorRef.current = true;
+      micStartingRef.current = false;
+      receivingVoice.current = false;
       setIsListening(false);
       setSpeechError(true);
       setSpeechNotice(msg);
@@ -452,8 +492,9 @@ export const RobotAssistantScreen: React.FC<RobotAssistantScreenProps> = ({
 
   const displayConversation = (detail: ConversationDetail | null) => {
     void replyVoice.stop();
+    micStartingRef.current = false;
     receivingVoice.current = false;
-    if (isListening) stopSpeechRecognition();
+    abortSpeechRecognition();
     setIsListening(false);
     setSpeechNotice('');
     setSpeechError(false);
@@ -563,13 +604,15 @@ export const RobotAssistantScreen: React.FC<RobotAssistantScreenProps> = ({
   };
 
   const waitForMissionCancellation = async (
-    missionId: number,
+    expected: import('../../services/runtimeClient').Mission,
     onStatus: (missionName: string, status: string) => void,
   ): Promise<void> => {
     const deadline = Date.now() + 60_000;
     while (Date.now() < deadline) {
       if (!mountedRef.current) throw new Error('ABORTED');
-      const mission = await runtimeApi.mission(missionId);
+      const mission = await runtimeApi.mission(expected.id);
+      if (mission.id !== expected.id || mission.robotId !== expected.robotId || mission.houseId !== expected.houseId)
+        throw new ReviewError('changed');
       onStatus(mission.name, mission.status);
       if (mission.status === 'CANCELLED' || mission.status === 'CANCELED') return;
       if (['COMPLETED', 'SUCCEEDED', 'FAILED'].includes(mission.status)) {
@@ -597,7 +640,10 @@ export const RobotAssistantScreen: React.FC<RobotAssistantScreenProps> = ({
   ) => {
     const trimmed = rawText.trim();
     if (!houseId || !canUseAssistant || !trimmed || sendingRef.current || historyOpen) return;
-    if (isListening) stopSpeechRecognition();
+    if (isListening || micStartingRef.current || receivingVoice.current) {
+      abortSpeechRecognition();
+    }
+    micStartingRef.current = false;
     receivingVoice.current = false;
     void replyVoice.stop();
 
@@ -771,7 +817,7 @@ export const RobotAssistantScreen: React.FC<RobotAssistantScreenProps> = ({
             : `Waiting for robot to stop “${result.activeMission?.name ?? 'current task'}”…`,
           'CANCELLING',
         );
-        await waitForMissionCancellation(missionId, (name, status) => {
+        await waitForMissionCancellation(plan.replace, (name, status) => {
           updateProgress(
             vi
               ? `Đang chờ Robot dừng nhiệm vụ “${name}”… (${formatMissionStatusForUser(status, true)})`
@@ -1120,7 +1166,7 @@ export const RobotAssistantScreen: React.FC<RobotAssistantScreenProps> = ({
     house, vi, history:canReadHistory, run:canRunMission, enabled:canUseAssistant && !historyOpen,
     statuses:snapshot?.statuses, online:robotConnected, refresh:refreshRobot, retry:onRetryAccess, sending,
     say:text=>{void replyVoice.read(makeCorrelationId(),text);},
-    stopReading:()=>{void replyVoice.stop();if(receivingVoice.current){receivingVoice.current=false;stopSpeechRecognition();setIsListening(false);}},
+    stopReading:()=>{void replyVoice.stop();if(receivingVoice.current||micStartingRef.current){micStartingRef.current=false;receivingVoice.current=false;abortSpeechRecognition();setIsListening(false);}},
     reply:(text,answer,type)=>dispatchCommand(text,undefined,type,answer),
     legacy:(text,type)=>dispatchCommand(text,undefined,type),
     waitForStop:id=>waitForMissionCancellation(id,()=>{}),
@@ -1567,12 +1613,12 @@ export const RobotAssistantScreen: React.FC<RobotAssistantScreenProps> = ({
 
             <View style={styles.composerBar}>
               <TouchableOpacity
-                disabled={!houseId || sending}
+                disabled={!houseId || guide.locked}
                 onPress={() => void handleToggleMic()}
                 style={[
                   styles.micBtn,
                   isListening && styles.micBtnListening,
-                  (!houseId || sending) && styles.disabledBtn,
+                  (!houseId || guide.locked) && styles.disabledBtn,
                 ]}
                 accessibilityLabel={
                   isListening
@@ -1596,7 +1642,7 @@ export const RobotAssistantScreen: React.FC<RobotAssistantScreenProps> = ({
                 onChangeText={(txt) => {
                   if (!txt.trim()) voiceDraft.current = false;
                   setInputText(txt);
-                  if (isListening) voiceDraftBaseRef.current = txt;
+                  if (!receivingVoice.current) voiceDraftBaseRef.current = txt;
                 }}
                 editable={!guide.locked && Boolean(houseId)}
                 placeholder={

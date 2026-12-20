@@ -1,5 +1,6 @@
 import { useAppTheme, ThemeContext, ThemeProvider } from './src/theme/ThemeProvider';
 import { watchHouseEvents } from './src/services/houseEvents';
+import { alertTarget, matchesAlert, type AlertTarget } from './src/services/alertTarget';
 import { configureBackgroundAlerts, alertCursor, notifyAlert } from './src/services/backgroundAlerts';
 import { PasswordRecovery } from './src/components/auth/PasswordRecovery';
 import React, { useState, useEffect, useRef, useCallback } from 'react';
@@ -89,6 +90,7 @@ import {
   authApi, 
   accountApi, 
   GoogleLinkError,
+  SessionStorageError,
   authStorage, 
   accountToMobileUser,
   initApiBaseUrl, 
@@ -574,6 +576,60 @@ function MobileApp() {
     });
   }, [isAuthenticated, displayedHouseId, appActive, historyAccess]);
 
+  const [pendingAlert, setPendingAlert] = useState<AlertTarget | null>(null);
+  const lastResponse = useRef<string>('');
+  const selectTabRef = useRef(selectTab);
+  selectTabRef.current = selectTab;
+  useEffect(() => {
+    if (Platform.OS === 'web') return;
+    const receive = (response: Notifications.NotificationResponse | null) => {
+      if (!response || response.actionIdentifier !== Notifications.DEFAULT_ACTION_IDENTIFIER) return;
+      const { request, date } = response.notification;
+      const key = request.identifier + ':' + date;
+      if (lastResponse.current === key) return;
+      lastResponse.current = key;
+      const target = alertTarget(request.content.data);
+      if (target) setPendingAlert(target);
+      else if (request.identifier.startsWith('house-alert-'))
+        toast.info(isVIRef.current ? 'Mở Nhật ký để xem lại cảnh báo này.' : 'Open the incident log to review this alert.');
+      Notifications.clearLastNotificationResponse();
+    };
+    const subscription = Notifications.addNotificationResponseReceivedListener(receive);
+    receive(Notifications.getLastNotificationResponse());
+    return () => subscription.remove();
+  }, []);
+
+  // A cold launch may restore the account and the selected house after Android delivers the tap.
+  useEffect(() => {
+    if (!pendingAlert || !appActive || !isAuthReady || !isAuthenticated || !userAccount || isHouseLoading) return;
+    const target = pendingAlert;
+    const unavailable = () => {
+      setPendingAlert(null);
+      toast.warning(isVIRef.current ? 'Không thể mở cảnh báo này. Hãy kiểm tra lại nhà và quyền xem Nhật ký.'
+        : 'Unable to open this alert. Check your home and incident log access.');
+    };
+    if (target.accountId !== userAccount.accountId || target.server !== getApiBaseUrl()) return unavailable();
+    if (displayedHouseId !== target.houseId) {
+      const other = myHouses.find(h => h.house.houseId === target.houseId && h.membership.status === 'ACTIVE');
+      if (other) void loadHouseContext({preferredHouse: other});
+      else if (displayedHouseId || myHouses.length) unavailable();
+      return;
+    }
+    if (historyAccess === 'checking') return;
+    if (historyAccess !== 'allowed') return unavailable();
+    let cancelled = false;
+    void alertApi.getAlert(target.alertId).then(item => {
+      if (cancelled || selectedHouseIdRef.current !== target.houseId) return;
+      if (!matchesAlert(target, item)) return unavailable();
+      setPendingAlert(null);
+      setIncomingBannerAlert(null);
+      setFocusAlert(item);
+      selectTabRef.current('alerts');
+    }).catch(() => { if (!cancelled) unavailable(); });
+    return () => { cancelled = true; };
+  }, [pendingAlert, appActive, isAuthReady, isAuthenticated, userAccount?.accountId, isHouseLoading,
+    displayedHouseId, myHouses, historyAccess]);
+
   const pollAlertsRef = useRef<(() => void) | null>(null);
   useEffect(() => {
     if (!isAuthenticated || !displayedHouseId || !appActive || backendConn.unavailable) return;
@@ -673,7 +729,7 @@ function MobileApp() {
 
           if (Platform.OS !== 'web') {
             for (const alert of incoming.values()) {
-              void notifyAlert(alert, isVIRef.current).catch(() => {});
+              void notifyAlert(alert, { vi: isVIRef.current, accountId: userAccount.accountId, houseId, server: getApiBaseUrl() }).catch(() => {});
             }
           }
 
@@ -793,6 +849,12 @@ function MobileApp() {
     };
   }, []);
 
+  useEffect(() => {
+    if (isAuthenticated && authStorage.isTemporary()) {
+      toast.warning(t('auth.temporarySession'));
+    }
+  }, [isAuthenticated, t]);
+
   // 1. Session check on mount & init Server URL
   useEffect(() => {
     const checkSession = async () => {
@@ -819,6 +881,7 @@ function MobileApp() {
           void loadHouseContext({ accountId: acc.accountId });
         }
       } catch (err: any) {
+        if (err instanceof SessionStorageError) throw err;
         const status = typeof err?.status === 'number' ? err.status : null;
         const msg = String(err?.message || '');
         const [remAccess, remRefresh] = await Promise.all([
@@ -851,11 +914,12 @@ function MobileApp() {
               : 'Could not reach the server to verify your session. Keeping your current session.'
           );
         }
-      } finally {
-        setIsAuthReady(true);
       }
     };
-    checkSession();
+    checkSession().catch((err) => {
+      setIsAuthenticated(false);
+      if (err instanceof SessionStorageError) toast.warning(err.message);
+    }).finally(() => setIsAuthReady(true));
   }, []);
 
   // 2. Cooldown timer for OTP resend
@@ -1486,11 +1550,13 @@ function MobileApp() {
     setUserAccount(null);
     setSubScreen('none');
     void configureBackgroundAlerts(null).catch(() => {});
+    setPendingAlert(null);
+    setFocusAlert(null);
     void Notifications.dismissAllNotificationsAsync().catch(() => {});
     houseSessionRef.current += 1;
     houseLoadSeqRef.current += 1;
     if (options?.skipApi) {
-      await authStorage.clearAll();
+      await authStorage.clearAll().catch(() => {});
     } else {
       await authApi.logout().catch(() => {});
     }
@@ -3170,6 +3236,8 @@ function MobileApp() {
             style={styles.liveAlertBanner}
             activeOpacity={0.9}
             onPress={() => {
+              setPendingAlert(null);
+              setFocusAlert(incomingBannerAlert);
               setIncomingBannerAlert(null);
               selectTab('alerts');
             }}

@@ -310,6 +310,7 @@ export const AlertsPanel: React.FC<AlertsPanelProps> = ({
   const openDetail = async (item: AlertItem) => {
     const optimisticReadAt = item.readAt || new Date().toISOString();
     const initialSelected = item.readAt ? item : { ...item, readAt: optimisticReadAt };
+    setPreviewPhoto(null);
     setSelected(initialSelected);
     setMediaList([]);
     setMediaPreviews({});

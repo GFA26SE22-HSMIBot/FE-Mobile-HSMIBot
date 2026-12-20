@@ -30,12 +30,12 @@ export async function alertCursor(context: Context, current: number): Promise<nu
   return previous === null ? null : Number(previous);
 }
 
-export async function notifyAlert(alert: AlertItem, vi: boolean) {
+export async function notifyAlert(alert: AlertItem, { vi, accountId, houseId, server }: Context) {
   await Notifications.scheduleNotificationAsync({
     identifier: 'house-alert-' + alert.id,
     content: {
       title: alert.title, body: sanitizeAlertMessage(alert, vi),
-      ...(Platform.OS === 'ios' ? {sound: 'default'} : {}), data: { alertId: alert.id },
+      ...(Platform.OS === 'ios' ? {sound: 'default'} : {}), data: { alertId: alert.id, accountId, houseId, server },
     },
     trigger: Platform.OS === 'android' ? {channelId:'hsmibot-alerts'} : null,
   });
@@ -58,7 +58,7 @@ if (Platform.OS !== 'web') TaskManager.defineTask(TASK, async () => {
     if (prev !== null) {
       for (const alert of page.content.filter(a => a.id > prev).reverse()) {
         if (await AsyncStorage.getItem(CONTEXT) !== raw) break;
-        await notifyAlert(alert, c.vi);
+        await notifyAlert(alert, c);
       }
     }
     return Success;

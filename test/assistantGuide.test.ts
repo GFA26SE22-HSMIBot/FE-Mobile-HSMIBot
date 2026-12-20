@@ -1,6 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {
+  answerPlaces, completeRoute, missionReply, resolveRoute,
   available,
   catalog,
   choices,
@@ -103,4 +104,32 @@ test('a switch confirmation only covers the same unfinished mission on the same 
   ]) {
     assert.equal(sameActivity(current, { busy: true, mission: { ...current, ...change } }), false);
   }
+});
+
+test('a follow-up uses the current options and never authorizes an unconfirmed cancellation', () => {
+  const all = ['Phòng khách', 'Phòng ngủ 1', 'Phòng ngủ 2', 'Sân trước'].map((name,i) => ({name, id: String(i), key: String(i)}));
+  const picker = { action: 'patrol' as const, all, items: all.slice(1, 3), mapId: 2 };
+  assert.deepEqual(answerPlaces(picker, 'Mình chọn phòng thứ hai nhé'), [all[2]]);
+  assert.deepEqual(answerPlaces(picker, 'cả hai'), [all[1],all[2]]);
+  assert.deepEqual(answerPlaces(picker, 'the first one'), [all[1]]);
+  assert.deepEqual(answerPlaces(picker, 'phòng khách và sân trước'), [all[0], all[3]]);
+  assert.equal(answerPlaces(picker, 'ok'), null);
+  assert.deepEqual(answerPlaces({...picker, items: [all[1]], suggestion: true}, 'đúng rồi'), [all[1]]);
+  assert.equal(answerPlaces(picker, 'thời tiết hôm nay'), null);
+  assert.equal(missionReply('không hủy'), 'keep');
+  assert.equal(missionReply('Hủy nhiệm vụ hiện tại'), 'review-stop');
+  assert.equal(missionReply('Đúng rồi'), null);
+});
+test('ordered routes keep known stops, clarify ambiguous stops and reject duplicates or overflow', () => {
+  const all = ['Phòng khách', 'Phòng ngủ 1', 'Phòng ngủ 2', 'Sân trước'].map((name,i) => ({name, id: String(i), key: String(i)}));
+  assert.deepEqual(resolveRoute(all,'Sân trước, phòng khách rồi đến phòng ngủ hai'),{kind:'route',places:[all[3],all[0],all[2]]});
+  assert.deepEqual(resolveRoute(all,'Phòng khách and then Sân trước'),{kind:'route',places:[all[0],all[3]]});
+  assert.equal(resolveRoute(all,'Phòng khách và phòng khách')?.kind,'invalid');
+  const issue = resolveRoute(all,'Sân trước, phòng ngủ và phòng khách');
+  assert.ok(issue?.kind === 'clarify');
+  assert.deepEqual(completeRoute({action:'patrol',mapId:2,items:issue.options,all,prefix:issue.prefix,suffix:issue.suffix},[all[1]]),
+    [all[3],all[1],all[0]]);
+  assert.equal(resolveRoute(all,'Phòng khách và phòng gym')?.kind,'clarify');
+  const many = Array.from({length: 13}, (_,i) => ({name:'Khu '+i,id:String(i),key:String(i)}));
+  assert.equal(resolveRoute(many,many.map(p=>p.name).join(', '))?.kind,'invalid');
 });
