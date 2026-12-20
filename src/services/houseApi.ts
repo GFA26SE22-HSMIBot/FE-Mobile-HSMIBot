@@ -1,5 +1,6 @@
 import { authApi } from './authApi';
 import { RuntimeApiError } from './runtimeClient';
+import type { HouseDefaults, MemberUpdate } from './memberPermissions';
 
 export type MemberRole = 'OWNER' | 'MEMBER';
 export type MemberStatus = 'ACTIVE' | 'LEFT' | 'REMOVED';
@@ -151,11 +152,22 @@ export const houseApi = {
   getHouse(houseId: number) {
     return read<HouseDetail>(`/api/houses/${houseId}`);
   },
+  getHouseDefaults(houseId: number, signal?: AbortSignal) {
+    return read<HouseDefaults>(`/api/houses/${houseId}/access-policy`, { signal, cache: 'no-store' });
+  },
+  updateHouseDefaults(houseId: number, data: HouseDefaults, signal?: AbortSignal) {
+    return read<HouseDefaults>(`/api/houses/${houseId}/access-policy`, { method: 'PUT', signal, ...jsonBody(data) });
+  },
+  listMemberPermissions(houseId: number, signal?: AbortSignal) {
+    return read<MemberPermissionView[]>(`/api/houses/${houseId}/member-permissions`, { signal, cache: 'no-store' });
+  },
+  updateMemberPermissions(houseId: number, memberId: number, data: MemberUpdate, signal?: AbortSignal) {
+    return read<MemberPermissionView>(`/api/houses/${houseId}/member-permissions/${memberId}`, {
+      method: 'PUT', signal, ...jsonBody(data),
+    });
+  },
   async getAccessPolicy(houseId: number, signal?: AbortSignal): Promise<HouseAccessPolicy> {
-    const policy = await read<HouseAccessPolicy>(`/api/houses/${houseId}/access-policy`, {
-      signal,
-      cache: 'no-store',
-    }).catch((error) => {
+    const policy = await this.getHouseDefaults(houseId, signal).catch((error) => {
       if (error instanceof RuntimeApiError && error.status === 403) {
         return { memberLiveViewEnabled: false, memberHistoryEnabled: false, memberMediaEnabled: false };
       }
@@ -206,10 +218,10 @@ export const houseApi = {
         const legacy = await this.getAccessPolicy(houseId, signal);
         return {
           ...legacy,
-          memberTeleopEnabled: false,
-          memberMissionRunEnabled: false,
-          memberRobotCommandEnabled: false,
-          memberWorkflowManageEnabled: false,
+          memberTeleopEnabled: legacy.memberTeleopEnabled === true,
+          memberMissionRunEnabled: legacy.memberMissionRunEnabled === true,
+          memberRobotCommandEnabled: legacy.memberRobotCommandEnabled === true,
+          memberWorkflowManageEnabled: legacy.memberWorkflowManageEnabled === true,
         };
       }
       throw error;

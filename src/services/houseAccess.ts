@@ -206,13 +206,13 @@ const FEATURE_ACCESS_COPY: Record<HouseAccessFeature, {
   },
   missionRun: {
     vi: {
-      checking: 'Đang kiểm tra quyền chạy nhiệm vụ…',
-      denied: 'Bạn chưa được cấp quyền tạo hoặc chạy nhiệm vụ tuần tra. Gia chủ có thể bật mục “Chạy Nhiệm vụ & Gọi Robot”.',
-      unavailable: 'Không thể kiểm tra quyền chạy nhiệm vụ.',
+      checking: 'Đang kiểm tra quyền thực hiện nhiệm vụ…',
+      denied: 'Bạn chưa có quyền thực hiện nhiệm vụ. Hãy nhờ gia chủ bật mục “Thực hiện nhiệm vụ” cho bạn.',
+      unavailable: 'Không thể kiểm tra quyền thực hiện nhiệm vụ.',
     },
     en: {
       checking: 'Checking access to patrol missions…',
-      denied: 'You don\'t have access to create or run missions. The homeowner can turn on “Run Missions & Direct Go-To”.',
+      denied: 'Ask the homeowner to turn on “Run missions” for you.',
       unavailable: 'Couldn\'t check access to patrol missions.',
     },
   },

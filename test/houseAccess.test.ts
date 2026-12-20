@@ -203,7 +203,7 @@ test('featureAccessMessage names the exact permission setting and keeps states d
     alertHistory: 'Xem Lịch Sử Tuần Tra & Cảnh Báo',
     alertEvidence: 'Xem & Tải Thư Viện Ảnh',
     teleop: 'Lái Robot thủ công',
-    missionRun: 'Chạy Nhiệm vụ & Gọi Robot',
+    missionRun: 'Thực hiện nhiệm vụ',
     robotCommand: 'Ra lệnh cho Robot',
     workflowManage: 'Quản lý Quy trình & Lịch trình',
   };
@@ -216,7 +216,7 @@ test('featureAccessMessage names the exact permission setting and keeps states d
     alertHistory: 'Mission History & Incident Alerts',
     alertEvidence: 'Photo Gallery & Downloads',
     teleop: 'Manual Driving & E-Stop',
-    missionRun: 'Run Missions & Direct Go-To',
+    missionRun: 'Run missions',
     robotCommand: 'Voice & Assistant Commands',
     workflowManage: 'Workflow & Schedule Management',
   };
