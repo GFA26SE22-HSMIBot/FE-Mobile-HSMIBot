@@ -109,7 +109,7 @@ function Picker({ g }: { g: Guide }) {
             </Text>
           </Pressable>
         )}
-        {patrol && picker.all.length > 1 && (
+        {!['dock','wait'].includes(picker.action) && picker.all.length > 1 && (
           <Pressable
             disabled={locked}
             style={s.small}
@@ -138,7 +138,7 @@ function Picker({ g }: { g: Guide }) {
       {multi && (
         <>
           <Text style={s.hint}>
-            {vi ? 'Chọn tối đa 12 khu vực theo thứ tự tuần tra.' : 'Select up to 12 areas in patrol order.'}
+            {vi ? 'Chọn tối đa 12 địa điểm theo thứ tự bạn muốn.' : 'Choose up to 12 places in visit order.'}
           </Text>
           <Pressable
             disabled={locked || !selected.length}

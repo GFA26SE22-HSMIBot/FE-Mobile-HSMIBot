@@ -288,3 +288,28 @@ test('day dividers, smart timestamps, quick templates, and localization errors r
   assert.doesNotMatch(autoNoMatchVi, JARGON_PATTERN);
   assert.doesNotMatch(autoNoMatchEn, JARGON_PATTERN);
 });
+
+test('formatSpeechErrorMessage handles noAudioDetected and extra error codes in friendly VI & EN', () => {
+  const noAudioVi = formatSpeechErrorMessage('no-speech', true, { noAudioDetected: true });
+  const noAudioEn = formatSpeechErrorMessage('no-speech', false, { noAudioDetected: true });
+  assert.match(noAudioVi, /cuộc gọi|ứng dụng thoại/i);
+  assert.match(noAudioEn, /call|voice app/i);
+  assert.doesNotMatch(noAudioVi, JARGON_PATTERN);
+  assert.doesNotMatch(noAudioEn, JARGON_PATTERN);
+
+  const timeoutNoAudioVi = formatSpeechErrorMessage('speech-timeout', true, { noAudioDetected: true });
+  const timeoutNoAudioEn = formatSpeechErrorMessage('speech-timeout', false, { noAudioDetected: true });
+  assert.equal(timeoutNoAudioVi, noAudioVi);
+  assert.equal(timeoutNoAudioEn, noAudioEn);
+
+  for (const code of ['speech-timeout', 'busy', 'interrupted', 'too-many-requests', 'client']) {
+    const viMsg = formatSpeechErrorMessage(code, true);
+    const enMsg = formatSpeechErrorMessage(code, false);
+    assert.ok(viMsg.length > 0, code);
+    assert.ok(enMsg.length > 0, code);
+    assert.notEqual(viMsg, formatSpeechErrorMessage('unknown-code', true), code);
+    assert.notEqual(enMsg, formatSpeechErrorMessage('unknown-code', false), code);
+    assert.doesNotMatch(viMsg, JARGON_PATTERN, code);
+    assert.doesNotMatch(enMsg, JARGON_PATTERN, code);
+  }
+});

@@ -324,3 +324,23 @@ test('TC_3_4_33 | Confirm Robot Localization and Send a Direct Navigation Goal |
   assert.equal(rows[0].targets[0].status, 'ACTIVE');
   assert.equal(rows[0].targets[1].status, 'PLANNED');
 });
+
+test('Drive only when the selected robot is free, without exposing a private task', async () => {
+  const signal = new AbortController().signal;
+  const check = (status: string, activeMission: unknown) => createRuntimeClient(async (path, init) => {
+    assert.equal(path, '/api/houses/3/robots/9/teleop/preflight');
+    assert.equal(init?.signal, signal);
+    return Response.json({data: {status, activeMission}});
+  }).drivingMission(3, 9, signal);
+  const mission = {id: 4, robotId: 9, houseId: 3, status: 'RUNNING'};
+  const needsReview = 'NEEDS_CANCELLATION_CONFIRMATION';
+  assert.deepEqual(await check('READY_FOR_TELEOP', null), {busy: false, mission: null});
+  assert.deepEqual(await check('ROBOT_BUSY', mission), {busy: true, mission: null});
+  assert.deepEqual(await check(needsReview, mission), {busy: true, mission});
+  await assert.rejects(check('READY_FOR_TELEOP', mission));
+  await assert.rejects(check('UNKNOWN', null));
+  for (const invalid of [null, {...mission, robotId: 10}, {...mission, houseId: 4},
+    {...mission, id: -1}, {...mission, status: 'COMPLETED'}]) {
+    await assert.rejects(check(needsReview, invalid));
+  }
+});

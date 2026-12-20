@@ -2,6 +2,12 @@
 
 Ứng dụng di động React Native (Expo) giúp gia chủ và thành viên giám sát, điều phối Robot HSMIBot và nhận cảnh báo an ninh/an toàn theo thời gian thực.
 
+## Trợ lý, điều khiển và Nhật ký (20/12/2026)
+
+- Người dùng có thể nói hoặc gõ nhiều địa điểm theo thứ tự, chọn theo số thứ tự hoặc sửa riêng điểm chưa rõ. Xem lại lộ trình rồi xác nhận trước khi robot di chuyển.
+- Khi robot đang làm nhiệm vụ, ứng dụng khóa điều khiển tay. Người được phép có thể xác nhận hủy sau khi xem nhiệm vụ hiện tại. Không tiết lộ chi tiết nếu thiếu quyền xem Nhật ký.
+- Chạm thông báo mở đúng sự cố trong nhà khi tài khoản còn quyền xem. Nếu không xác minh được thông báo, ứng dụng hướng dẫn người dùng kiểm tra lại.
+
 ## 5 Màn hình Chính (Thanh điều hướng dưới cùng)
 1. **Tổng quan (`overview`)** — `src/components/overview/OverviewPanel.tsx`
    - Giao diện nền trắng sáng, hiển thị trạng thái Robot (Pin, Tọa độ, Thời gian cập nhật), nút thao tác nhanh (`Xem Stream`, `Chạy Workflow`), 4 thẻ cảm biến môi trường (`Nhiệt độ`, `Khói`, `Độ ẩm`, `Không khí`), và tóm tắt hoạt động/cảnh báo gần nhất.

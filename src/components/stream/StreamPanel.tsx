@@ -91,10 +91,12 @@ export const StreamPanel: React.FC<StreamPanelProps> = ({
   const canViewEvidence = canReadHistory && mediaAccess === 'allowed';
 
   const [activity, setActivity] = useState<Mission | null>(null);
+  const [driveCheck, setDriveCheck] = useState<{robot: number; house: number; state: 'ready' | 'busy' | 'failed'}>();
   const [activityRevision, refreshActivity] = React.useReducer((n: number) => n + 1, 0);
   const retryStream = useRef(false);
   const [robotId, setRobotId] = useState<number | null>(null);
-  const current = activity?.robotId === robotId ? activity : null;
+  const current = canReadHistory && activity?.robotId === robotId && activity?.houseId === houseId ? activity : null;
+  const driveState = driveCheck?.robot === robotId && driveCheck?.house === houseId ? driveCheck.state : 'checking';
   const [robotStatus, setRobotStatus] = useState<RobotStatus | null>(null);
   const [streaming, setStreaming] = useState<boolean>(false);
   const [connecting, setConnecting] = useState<boolean>(false);
@@ -255,6 +257,7 @@ export const StreamPanel: React.FC<StreamPanelProps> = ({
   }, [canViewLive, canReadHistory, foreground, houseId, loadMetadata]);
 
   useEffect(() => {
+    setDriveCheck(undefined);
     if (!robotId || !houseId || !foreground || !canViewLive ||
         (teleopAccess !== 'allowed' && missionRunAccess !== 'allowed')) {
       setActivity(null);
@@ -266,7 +269,10 @@ export const StreamPanel: React.FC<StreamPanelProps> = ({
       try {
         let active: Mission | null = null;
         if (teleopAccess === 'allowed') {
-          active = await runtimeApi.drivingMission(houseId, robotId, ctrl.signal);
+          const check = await runtimeApi.drivingMission(houseId, robotId, ctrl.signal);
+          if (ctrl.signal.aborted) return;
+          setDriveCheck({robot: robotId, house: houseId, state: check.busy ? 'busy' : 'ready'});
+          active = canReadHistory ? check.mission : null;
         } else if (canReadHistory) {
           const list = await runtimeApi.missions(houseId, 0, ctrl.signal, {robotId, size: 50});
           active = list.content.find(m => ['RUNNING','PAUSED','CANCEL_REQUESTED','RECONCILING'].includes(m.status))
@@ -276,6 +282,7 @@ export const StreamPanel: React.FC<StreamPanelProps> = ({
       } catch (e) {
         if (ctrl.signal.aborted) return;
         setActivity(null);
+        setDriveCheck({robot: robotId, house: houseId, state: 'failed'});
         if (isHousePolicyDenied(e)) onRetryAccess();
       }
       if (!ctrl.signal.aborted) timer = setTimeout(read, 4000);
@@ -623,17 +630,30 @@ export const StreamPanel: React.FC<StreamPanelProps> = ({
                   ) : null
                 )}
                 {/* Compact Teleop right below Camera — Pattern 1: Hide when TELEOP is not allowed */}
-                {teleopAccess === 'allowed' && (
+                {teleopAccess === 'allowed' && (driveState !== 'ready' || robotStatus?.navigation?.armed || current ? (
+                  <View style={{padding: 16, borderRadius: 16, backgroundColor: ink('#EFF6FF')}}>
+                    <Text accessibilityLiveRegion="polite" style={{color: ink('#1E40AF'), textAlign: 'center', lineHeight: 20}}>
+                      {driveState === 'failed'
+                        ? (vi ? 'Chưa kiểm tra được trạng thái robot. Chức năng lái đang tạm khóa.' : 'Unable to check the robot. Driving is temporarily locked.')
+                        : driveState === 'checking'
+                          ? (vi ? 'Đang kiểm tra trạng thái robot…' : 'Checking the robot…')
+                          : (vi ? 'Robot đang bận. Bạn có thể lái sau khi robot hoàn tất nhiệm vụ hoặc xác nhận đã dừng.' : 'Driving will be available when the robot finishes its task or confirms it has stopped.')}
+                    </Text>
+                    {driveState === 'failed' && <Pressable onPress={refreshActivity}>
+                      <Text style={{color: ink('#2563EB'), textAlign: 'center', padding: 8}}>{vi ? 'Thử lại' : 'Retry'}</Text>
+                    </Pressable>}
+                  </View>
+                ) : (
                   <CompactTeleopPad
                     houseId={houseId}
                     robotId={robotId}
                     robotOnline={foreground && !connecting && Boolean(robotStatus?.online)}
                     key={robotId}
-                    robotBusy={Boolean(robotStatus?.navigation?.armed || (current && current.status !== 'QUEUED' && current.status !== 'CANCELLED'))}
+                    robotBusy={false}
                     lang={lang}
                     onPolicyDenied={onRetryAccess}
                   />
-                )}
+                ))}
               </>
             )}
 

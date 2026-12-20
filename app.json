@@ -42,7 +42,9 @@
           "microphonePermission": "Cho phép HSMIBot sử dụng micro để nhận lệnh bằng giọng nói.",
           "speechRecognitionPermission": "Cho phép HSMIBot chuyển giọng nói thành văn bản để ra lệnh cho Robot.",
           "androidSpeechServicePackages": [
-            "com.google.android.googlequicksearchbox"
+            "com.google.android.googlequicksearchbox",
+            "com.google.android.tts",
+            "com.google.android.as"
           ]
         }
       ],

@@ -2,9 +2,11 @@ import * as SecureStore from 'expo-secure-store';
 import { Platform } from 'react-native';
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import { BackendAccount, MobileUserProfile } from '../types';
+import i18n from '../i18n';
+import { ACCESS_TOKEN_KEY, REFRESH_TOKEN_KEY, createAndroidSession } from './androidSession';
 
-const ACCESS_TOKEN_KEY = 'hsmibot_mobile_access_token';
-const REFRESH_TOKEN_KEY = 'hsmibot_mobile_refresh_token';
+const android = Platform.OS === 'android' ? createAndroidSession(SecureStore, AsyncStorage) : null;
+export class SessionStorageError extends Error {}
 const USER_KEY = 'hsmibot_mobile_user_profile';
 const ACCOUNT_KEY = 'hsmibot_mobile_backend_account';
 const selectedHouseKey = (accountId: number, serverUrl: string) =>
@@ -13,11 +15,17 @@ const selectedHouseKey = (accountId: number, serverUrl: string) =>
 // Serialize migration, rotation and logout so a late migration cannot restore a removed token.
 let queue = Promise.resolve();
 function serial<T>(operation: () => Promise<T>): Promise<T> {
-  const result = queue.then(operation);
+  const result = queue.then(operation).catch(() => {
+    throw new SessionStorageError(i18n.t('auth.sessionStorageError'));
+  });
   queue = result.then(() => undefined, () => undefined);
   return result;
 }
 async function readToken(key: string) {
+  if (android) {
+    const tokens = await android.read();
+    return key === ACCESS_TOKEN_KEY ? tokens.access : tokens.refresh;
+  }
   if (Platform.OS === 'web') return AsyncStorage.getItem(key);
   const secure = await SecureStore.getItemAsync(key);
   if (secure) return secure;
@@ -32,16 +40,26 @@ async function writeToken(key: string, value: string) {
 }
 
 export const authStorage = {
+  isTemporary: () => android?.isTemporary() ?? false,
+  saveTokens: (access: string, refresh?: string) => serial(async () => {
+    if (!access) throw new SessionStorageError();
+    if (android) return android.signIn(access, refresh);
+    await writeToken(ACCESS_TOKEN_KEY, access);
+    if (refresh) await writeToken(REFRESH_TOKEN_KEY, refresh);
+    else {
+      await AsyncStorage.removeItem(REFRESH_TOKEN_KEY);
+      if (Platform.OS !== 'web') await SecureStore.deleteItemAsync(REFRESH_TOKEN_KEY);
+    }
+  }),
   rotateTokens: (expected: string, access: string, refresh?: string) => serial(async () => {
+    if (android) return android.rotate(expected, access, refresh);
     if (!access || await readToken(REFRESH_TOKEN_KEY) !== expected) return false;
     if (refresh) await writeToken(REFRESH_TOKEN_KEY, refresh);
     await writeToken(ACCESS_TOKEN_KEY, access);
     return true;
   }),
   getAccessToken: () => serial(() => readToken(ACCESS_TOKEN_KEY)),
-  setAccessToken: (value: string) => serial(() => writeToken(ACCESS_TOKEN_KEY, value)),
   getRefreshToken: () => serial(() => readToken(REFRESH_TOKEN_KEY)),
-  setRefreshToken: (value: string) => serial(() => writeToken(REFRESH_TOKEN_KEY, value)),
 
   async getUser(): Promise<MobileUserProfile | null> {
     try {
@@ -96,10 +114,15 @@ export const authStorage = {
 
   clearAll: (expected?: string | null) => serial(async () => {
     if (expected !== undefined && await readToken(REFRESH_TOKEN_KEY) !== expected) return false;
-    await Promise.all([
-      AsyncStorage.multiRemove([ACCESS_TOKEN_KEY, REFRESH_TOKEN_KEY, USER_KEY, ACCOUNT_KEY]),
-      ...(Platform.OS === 'web' ? [] : [ACCESS_TOKEN_KEY, REFRESH_TOKEN_KEY].map(key => SecureStore.deleteItemAsync(key))),
-    ]);
+    if (android) {
+      await android.clear();
+      await AsyncStorage.multiRemove([USER_KEY, ACCOUNT_KEY]);
+    } else {
+      await Promise.all([
+        AsyncStorage.multiRemove([ACCESS_TOKEN_KEY, REFRESH_TOKEN_KEY, USER_KEY, ACCOUNT_KEY]),
+        ...(Platform.OS === 'web' ? [] : [ACCESS_TOKEN_KEY, REFRESH_TOKEN_KEY].map(key => SecureStore.deleteItemAsync(key))),
+      ]);
+    }
     return true;
   }),
 };

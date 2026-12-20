@@ -1,5 +1,10 @@
 # Kiến Trúc Mobile (`FE-Mobile-HSMIBot`)
 
+## Điều hướng cảnh báo và kiểm tra nhiệm vụ
+
+- App.tsx nhận thao tác từ thông báo đang mở hoặc khi khởi động. alertTarget kiểm tra tài khoản, máy chủ, nhà và mã cảnh báo. Sau khi khôi phục phiên và xác minh quyền Nhật ký, ứng dụng lấy chi tiết theo mã và chuyển cho AlertsPanel. Bỏ kết quả đến muộn khi đổi nhà.
+- StreamPanel lấy trạng thái từ máy chủ trước khi mở điều khiển. RobotAssistantScreen kiểm tra đúng nhà, robot và nhiệm vụ khi xử lý kết quả hủy. assistantGuide giữ thứ tự các điểm đã chọn và vị trí còn thiếu trong câu trả lời tiếp nối.
+
 ## Cấu trúc Thư mục Chính
 - `App.tsx`: Entry point, Auth Gate, Google OAuth (`expo-auth-session`), Header kết nối Robot, Live Incoming Alert Banner (poll mỗi 6s), điều hướng 5 tab mượt với `Animated`, và Settings.
 - `src/components/overview/OverviewPanel.tsx`: Màn hình Tổng quan.
