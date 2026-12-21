@@ -1,6 +1,11 @@
 # Tiến Độ & Nhật Ký Kiểm Tra (`FE-Mobile-HSMIBot`)
 
-Cập nhật ngày 20/12/2026 (Asia/Ho_Chi_Minh).
+Cập nhật ngày 21/12/2026 (Asia/Ho_Chi_Minh).
+
+## Ba quyền mặc định (21/12/2026)
+
+- Cài đặt → Phân quyền thành viên → Quyền mặc định cho phép gia chủ thay đổi ba quyền xem cơ bản. Giữ bảy quyền và lựa chọn nhanh khi chỉnh từng thành viên. Tải lại danh sách sau khi lưu để cập nhật những người đang dùng mặc định.
+- Kiểm tra kiểu dữ liệu và 148 bài kiểm thử đạt, gồm cả tám tổ hợp quyền mặc định. Đã tạo APK Android chạy độc lập.
 
 ## Trợ lý Robot và chọn khu vực (20/12/2026)
 

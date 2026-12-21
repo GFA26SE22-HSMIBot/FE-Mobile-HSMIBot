@@ -11,10 +11,6 @@ export interface HouseDefaults {
   memberLiveViewEnabled: boolean;
   memberHistoryEnabled: boolean;
   memberMediaEnabled: boolean;
-  memberTeleopEnabled: boolean;
-  memberMissionRunEnabled: boolean;
-  memberRobotCommandEnabled: boolean;
-  memberWorkflowManageEnabled: boolean;
   revision: number;
 }
 
@@ -54,10 +50,10 @@ export function defaultFlags(policy: HouseDefaults): Flags {
     liveViewEnabled: policy.memberLiveViewEnabled,
     historyEnabled: policy.memberHistoryEnabled,
     mediaEnabled: policy.memberMediaEnabled,
-    teleopEnabled: policy.memberTeleopEnabled,
-    missionRunEnabled: policy.memberMissionRunEnabled,
-    robotCommandEnabled: policy.memberRobotCommandEnabled,
-    workflowManageEnabled: policy.memberWorkflowManageEnabled,
+    teleopEnabled: false,
+    missionRunEnabled: false,
+    robotCommandEnabled: false,
+    workflowManageEnabled: false,
   });
 }
 
@@ -68,10 +64,6 @@ export function defaultUpdate(policy: HouseDefaults, draft: Flags): HouseDefault
     memberLiveViewEnabled: draft.liveViewEnabled,
     memberHistoryEnabled: draft.historyEnabled,
     memberMediaEnabled: draft.mediaEnabled,
-    memberTeleopEnabled: draft.teleopEnabled,
-    memberMissionRunEnabled: draft.missionRunEnabled,
-    memberRobotCommandEnabled: draft.robotCommandEnabled,
-    memberWorkflowManageEnabled: draft.workflowManageEnabled,
     revision: policy.revision,
   };
 }

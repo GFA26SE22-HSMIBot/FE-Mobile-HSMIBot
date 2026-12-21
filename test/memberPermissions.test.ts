@@ -45,19 +45,20 @@ test('save sends only permission flags and the original revision, never an owner
   assert.deepEqual(memberUpdate({...member, revision:0}, member), {...draft, revision:0});
 });
 
-test('house defaults support every permission independently and preserve the revision', () => {
-  const defaults = {
-    memberLiveViewEnabled:true, memberHistoryEnabled:true, memberMediaEnabled:true,
-    memberTeleopEnabled:false, memberMissionRunEnabled:false, memberRobotCommandEnabled:false,
-    memberWorkflowManageEnabled:false, revision:5,
-  };
-  assert.deepEqual(defaultFlags(defaults), preset('view'));
-  for (let mask = 0; mask < 128; mask++) {
-    const draft = preset('none');
-    permissionKeys.forEach((key, i) => { draft[key] = Boolean(mask & (1 << i)); });
-    const payload = defaultUpdate(defaults, draft);
-    assert.equal(payload.revision, 5);
-    assert.deepEqual(defaultFlags(payload), draft);
+test('all eight combinations of the three house defaults round-trip without member-only rights', () => {
+  for (let mask = 0; mask < 8; mask++) {
+    const defaults = {
+      memberLiveViewEnabled: !!(mask & 1), memberHistoryEnabled: !!(mask & 2),
+      memberMediaEnabled: !!(mask & 4), revision: 5,
+    };
+    const flags = defaultFlags(defaults);
+    assert.deepEqual(flags, {...preset('none'), liveViewEnabled: !!(mask & 1),
+      historyEnabled: !!(mask & 2), mediaEnabled: !!(mask & 4)});
+    assert.deepEqual(defaultUpdate(defaults, flags), defaults);
+    assert.deepEqual(defaultUpdate(defaults, preset('all')), {
+      memberLiveViewEnabled:true, memberHistoryEnabled:true, memberMediaEnabled:true, revision:5,
+    });
+    assert.throws(() => defaultFlags({...defaults, revision: -1}));
+    assert.throws(() => defaultFlags({...defaults, memberMediaEnabled: undefined!}));
   }
-  assert.deepEqual(defaultUpdate(defaults, preset('view')), defaults);
 });

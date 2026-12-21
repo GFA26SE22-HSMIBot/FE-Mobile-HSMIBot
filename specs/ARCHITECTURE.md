@@ -30,7 +30,7 @@ Với thành viên, Mobile đọc `GET /api/houses/{houseId}/access-policy` theo
 
 ## Phân quyền thành viên
 
-Màn hình phân quyền chỉ mở cho gia chủ đang hoạt động trong nhà được chọn. Ứng dụng dùng GET và PUT tại `/api/houses/{houseId}/access-policy` cho bảy quyền mặc định. Máy chủ cũ chỉ trả ba quyền thì ứng dụng tạm khóa chỉnh mặc định. GET `/api/houses/{houseId}/member-permissions` lấy quyền từng người và PUT `/api/houses/{houseId}/member-permissions/{houseMemberId}` lưu bảy quyền riêng. Cả hai yêu cầu lưu gửi kèm phiên bản đã đọc. Khi dữ liệu xung đột, ứng dụng tải lại thay vì tự gửi đè. Máy chủ kiểm tra vai trò cho từng yêu cầu.
+Màn hình phân quyền chỉ mở cho gia chủ đang hoạt động trong nhà được chọn. Ứng dụng dùng GET và PUT tại `/api/houses/{houseId}/access-policy` cho ba quyền mặc định gồm camera trực tiếp, cảnh báo và nhật ký, ảnh đã lưu. Khi lưu chỉ gửi ba lựa chọn này cùng phiên bản cấu hình. GET `/api/houses/{houseId}/member-permissions` lấy quyền từng người và PUT `/api/houses/{houseId}/member-permissions/{houseMemberId}` lưu bảy quyền riêng. Cả hai yêu cầu lưu gửi kèm phiên bản đã đọc. Khi dữ liệu xung đột, ứng dụng tải lại thay vì tự gửi đè. Máy chủ kiểm tra vai trò cho từng yêu cầu.
 
 ## Lịch sử Trợ lý Robot
 
