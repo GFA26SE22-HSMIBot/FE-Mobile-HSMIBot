@@ -37,7 +37,8 @@
 ## Quyền xem của thành viên
 
 - Chỉ gia chủ của nhà đang chọn thấy Cài đặt → Phân quyền thành viên. Tìm theo tên hoặc email, chọn một người để xem và chỉnh quyền. Gia chủ luôn có toàn quyền.
-- Gia chủ có thể bật hoặc tắt từng quyền trong bảy quyền mặc định. Nhà mới bật sẵn ba quyền xem camera trực tiếp, cảnh báo và nhật ký, ảnh đã lưu. Gia chủ có thể chọn nhanh chỉ xem, xem và điều khiển, bật tất cả hoặc tắt tất cả. Thay đổi áp dụng cho thành viên mới và người chưa có quyền riêng.
+- Gia chủ có thể bật hoặc tắt ba quyền mặc định gồm xem camera trực tiếp, xem cảnh báo và nhật ký, xem ảnh đã lưu. Ứng dụng hiển thị đúng lựa chọn đã lưu cho từng nhà. Thay đổi áp dụng cho thành viên mới và người chưa có quyền riêng.
+- Mỗi thành viên có thể được cấp riêng bảy quyền. Các lựa chọn nhanh chỉ xuất hiện khi gia chủ chỉnh quyền cho một người.
 - Bốn quyền còn lại gồm “Lái robot”, “Thực hiện nhiệm vụ”, “Trợ lý Robot” và “Quy trình và lịch tuần tra”. Quyền “Thực hiện nhiệm vụ” cho phép thành viên tạo, chạy và hủy nhiệm vụ của mình, đồng thời chọn điểm đến cho robot trên bản đồ web.
 - Các thay đổi chỉ có hiệu lực khi lưu thành công. Hoàn tác khôi phục lựa chọn trước khi chỉnh. Nếu rời màn hình khi chưa lưu, ứng dụng hỏi lại.
 - Lịch sử nhiệm vụ và nhật ký sự cố dùng quyền xem lịch sử. Thành viên đang hoạt động vẫn có thể xem các quy trình đang hoạt động được phép sử dụng.

@@ -21,8 +21,8 @@ type Props = { house: HouseDetail; vi: boolean; onBack: () => void };
 type Directory = { defaults: HouseDefaults | null; members: MemberPermissionView[] };
 type Editor = { member: MemberPermissionView | null; original: Flags; draft: Flags };
 type Item = [PermissionKey, typeof Camera, string, string, string, string];
-const groups: { title: string; en: string; items: Item[] }[] = [
-  { title: 'Theo dõi', en: 'Monitoring', items: [
+const groups: { monitoring?: boolean; title: string; en: string; items: Item[] }[] = [
+  { monitoring: true, title: 'Theo dõi', en: 'Monitoring', items: [
     ['liveViewEnabled', Camera, 'Camera trực tiếp', 'Live camera', 'Xem hình ảnh trực tiếp từ robot.', 'Watch the live camera feed.'],
     ['historyEnabled', History, 'Cảnh báo và nhật ký', 'Alerts and history', 'Nhận cảnh báo, xem sự cố và lịch sử tuần tra.', 'Receive alerts and view incidents and patrol history.'],
     ['mediaEnabled', Photo, 'Ảnh đã lưu', 'Saved photos', 'Xem và tải ảnh sự cố, ảnh tuần tra.', 'View and download incident and patrol photos.'],
@@ -69,12 +69,10 @@ export function MemberPermissionsScreen({house, vi, onBack}: Props) {
         houseApi.getHouseDefaults(houseId, signal), houseApi.listMemberPermissions(houseId, signal),
       ]);
       if (signal.aborted) return;
-      // A server still returning three flags must not appear to accept a seven-flag update.
-      const supportsDefaults = defaults && typeof defaults.memberTeleopEnabled === 'boolean';
-      if (supportsDefaults) defaultFlags(defaults);
+      if (defaults) defaultFlags(defaults);
       const members = rows.filter(row => row.role === 'MEMBER');
       members.forEach(row => memberUpdate(row, row));
-      setDirectory({ defaults: supportsDefaults ? defaults : null, members });
+      setDirectory({ defaults, members });
     } catch (err) {
       if (!signal.aborted) setProblem(err instanceof RuntimeApiError && err.status === 403 ? 'denied' : 'network');
     }
@@ -168,7 +166,7 @@ export function MemberPermissionsScreen({house, vi, onBack}: Props) {
     </Text></View>
   );
   const icon = <View style={s.shield}><ShieldCheck size={22} color={ink(colors.successDark)} /></View>;
-  const count = (flags: Flags) => <Text style={s.count}>{countFlags(flags)}/7 {vi ? 'quyền' : 'on'}</Text>;
+  const count = (flags: Flags, total = 7) => <Text style={s.count}>{countFlags(flags)}/{total} {vi ? 'quyền' : 'on'}</Text>;
   return (
     <View style={s.page}>
       <View style={s.header}>
@@ -201,7 +199,7 @@ export function MemberPermissionsScreen({house, vi, onBack}: Props) {
                 ? (vi ? 'Dành cho người mới và thành viên chưa có quyền riêng.' : 'For new members and anyone without individual settings.')
                 : (vi ? 'Chưa thể chỉnh quyền mặc định. Bạn vẫn có thể chỉnh riêng cho từng người.' : 'Defaults are unavailable. You can still edit individual permissions.')}</Text>
             </View>
-            {directory.defaults && count(defaultFlags(directory.defaults))}
+            {directory.defaults && count(defaultFlags(directory.defaults), 3)}
             {directory.defaults && <ChevronRight size={17} color={ink(colors.textMuted)}/>}
           </Pressable>
           <Text style={s.section}>{vi ? 'Thành viên' : 'Members'} ({directory.members.length})</Text>
@@ -247,11 +245,12 @@ export function MemberPermissionsScreen({house, vi, onBack}: Props) {
               <View style={[s.card, s.row]}>
                 {icon}
                 <Text style={[s.grow, s.description]}>{vi
-                  ? 'Áp dụng cho thành viên mới và người đang dùng quyền mặc định. Quyền riêng của từng người được giữ nguyên.'
-                  : 'Applies to new members and those using defaults. Individual settings stay the same.'}</Text>
-                {count(editor.draft)}
+                  ? 'Áp dụng cho thành viên mới và người chưa có quyền riêng. Bạn có thể cấp thêm quyền cho từng người.'
+                  : 'For new members and those without custom permissions. You can grant more access individually.'}</Text>
+                {count(editor.draft, 3)}
               </View>
             )}
+            {editor.member && <>
             <Text style={s.section}>{vi ? 'Chọn nhanh' : 'Quick choices'}</Text>
             <View style={s.choices}>
               {choices.map(([id, label, en]) => {
@@ -266,7 +265,8 @@ export function MemberPermissionsScreen({house, vi, onBack}: Props) {
                 );
               })}
             </View>
-            {groups.map(group => (
+            </>}
+            {groups.filter(group => editor.member || group.monitoring).map(group => (
               <View key={group.en}>
                 <Text style={s.section}>{vi ? group.title : group.en}</Text>
                 <View style={s.card}>
